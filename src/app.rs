@@ -6,6 +6,8 @@ use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::WindowAttributes;
 
+use tracing::debug;
+
 use crate::gfx::RenderState;
 
 const INITIAL_SIZE: PhysicalSize<u32> = PhysicalSize::new(1280, 720);
@@ -37,6 +39,13 @@ impl ApplicationHandler for App {
                     .with_inner_size(INITIAL_SIZE),
             )
             .expect("failed to create the window");
+        debug!(
+            window_id = ?window.id(),
+            width = window.inner_size().width,
+            height = window.inner_size().height,
+            scale_factor = window.scale_factor(),
+            "window created"
+        );
 
         // `Arc` provides shared ownership. RenderState and wgpu's Surface each
         // need the window handle to stay alive, so cloning the Arc lets both
@@ -70,6 +79,7 @@ impl ApplicationHandler for App {
         // handling belongs at the application layer because it controls the
         // event loop; rendering and resize handling belong to RenderState.
         if matches!(event, WindowEvent::CloseRequested) {
+            debug!("close requested");
             event_loop.exit();
             return;
         }

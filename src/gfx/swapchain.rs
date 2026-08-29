@@ -79,7 +79,6 @@ pub fn select_surface(
             SurfaceMode::SdrFallback,
         )
     };
-
     // The preferred mode avoids tearing and falls back to whatever mode the
     // surface advertises if AutoVsync is unavailable.
     let present_mode = capabilities

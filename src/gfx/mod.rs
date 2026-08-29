@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use egui_wgpu::wgpu;
 use egui_winit::State as EguiWinitState;
+use tracing::{debug, info, warn};
 use winit::dpi::PhysicalSize;
 use winit::event::WindowEvent;
 use winit::window::{Window, WindowId};
@@ -97,6 +98,15 @@ impl RenderState {
                 "the adapter reported no usable surface configuration",
             )
         })?;
+        info!(
+            mode = ?selection.mode,
+            format = ?selection.config.format,
+            color_space = ?selection.config.color_space,
+            width = selection.config.width,
+            height = selection.config.height,
+            scale_factor = window.scale_factor(),
+            "initial surface configured"
+        );
         let surface_config = selection.config;
         surface.configure(&device, &surface_config);
 
@@ -178,10 +188,16 @@ impl RenderState {
 
         let Some(selection) = swapchain::select_surface(&self.surface, &self.adapter, new_size)
         else {
-            eprintln!("no usable surface configuration for the current monitor");
+            warn!(
+                width = new_size.width,
+                height = new_size.height,
+                "no usable surface configuration for the current monitor"
+            );
             return;
         };
         let next_config = selection.config;
+        let previous_format = self.surface_config.format;
+        let previous_color_space = self.surface_config.color_space;
         let format_changed = self.surface_config.format != next_config.format;
         let config_changed = format_changed
             || self.surface_config.color_space != next_config.color_space
@@ -194,6 +210,16 @@ impl RenderState {
             return;
         }
 
+        debug!(
+            old_format = ?previous_format,
+            new_format = ?next_config.format,
+            old_color_space = ?previous_color_space,
+            new_color_space = ?next_config.color_space,
+            width = next_config.width,
+            height = next_config.height,
+            mode = ?selection.mode,
+            "surface configuration changed"
+        );
         self.surface_config = next_config;
         self.surface_mode = selection.mode;
         self.surface.configure(&self.device, &self.surface_config);
@@ -216,6 +242,8 @@ impl RenderState {
         surface_mode: SurfaceMode,
         surface_format: wgpu::TextureFormat,
         color_space: wgpu::SurfaceColorSpace,
+        window_size: PhysicalSize<u32>,
+        scale_factor: f64,
         hdr_multiplier: &mut f32,
         frame_time: f32,
     ) {
@@ -232,6 +260,12 @@ impl RenderState {
         ui.label(format!("Surface: {}", surface_mode.label()));
         ui.label(format!("Format: {surface_format:?}"));
         ui.label(format!("Color space: {color_space:?}"));
+        let logical_size = window_size.to_logical::<f64>(scale_factor);
+        ui.label(format!(
+            "Window: {} x {} px ({:.0} x {:.0} pt)",
+            window_size.width, window_size.height, logical_size.width, logical_size.height
+        ));
+        ui.label(format!("Scale factor: {scale_factor:.2}"));
         ui.add(egui::Slider::new(hdr_multiplier, 1.0..=10.0).text("HDR Multiplier"));
     }
 
@@ -262,6 +296,8 @@ impl RenderState {
         let surface_mode = self.surface_mode;
         let surface_format = self.surface_config.format;
         let color_space = self.surface_config.color_space;
+        let window_size = self.window.inner_size();
+        let scale_factor = self.window.scale_factor();
         let frame_time = self.frame_time;
         let mut hdr_multiplier = self.hdr_multiplier;
         let mut full_output = self.egui_context.run_ui(raw_input, |ui| {
@@ -274,6 +310,8 @@ impl RenderState {
                         surface_mode,
                         surface_format,
                         color_space,
+                        window_size,
+                        scale_factor,
                         &mut hdr_multiplier,
                         frame_time,
                     )
@@ -377,9 +415,22 @@ impl RenderState {
         let response = self.egui_state.on_window_event(&self.window, event);
 
         match event {
-            WindowEvent::Resized(size) => self.reconfigure_surface(*size),
-            WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
+            WindowEvent::Resized(size) => {
+                debug!(width = size.width, height = size.height, "window resized");
+                self.reconfigure_surface(*size);
+            }
+            WindowEvent::Moved(_) => {
                 self.reconfigure_surface(self.window.inner_size());
+            }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                let current_size = self.window.inner_size();
+                debug!(
+                    scale_factor,
+                    width = current_size.width,
+                    height = current_size.height,
+                    "window scale factor changed"
+                );
+                self.reconfigure_surface(current_size);
             }
             WindowEvent::RedrawRequested if !response.consumed => {
                 self.update();
