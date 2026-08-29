@@ -35,7 +35,7 @@ impl ApplicationHandler for App {
         let window = event_loop
             .create_window(
                 WindowAttributes::default()
-                    .with_title("Theia HDR Viewer - Step 2 scRGB Prototype")
+                    .with_title("Theia HDR Viewer - Step 3 Color Engine")
                     .with_inner_size(INITIAL_SIZE),
             )
             .expect("failed to create the window");

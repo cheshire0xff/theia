@@ -1,14 +1,17 @@
 use egui_wgpu::wgpu;
 
 // Uniform buffers commonly use 16-byte alignment. The padding makes the Rust
-// representation match the WGSL representation exactly and leaves room for
-// more HDR controls in a later step.
+// representation match the WGSL representation exactly.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct HdrUniform {
+struct ColorUniform {
     // A vec4 in WGSL maps directly to four contiguous f32 values and has the
     // required 16-byte uniform alignment.
     hdr_multiplier: [f32; 4],
+    // WGSL stores a mat3x3 as three 16-byte columns. Each column is therefore
+    // represented by four f32 values on the Rust side; the fourth value is
+    // padding and is ignored by the shader.
+    color_matrix: [f32; 12],
 }
 
 pub struct HdrPipeline {
@@ -24,7 +27,8 @@ impl HdrPipeline {
         let shader = device.create_shader_module(wgpu::include_wgsl!("../shader.wgsl"));
 
         // The bind-group layout is the contract between Rust and WGSL. Binding
-        // zero is a fragment-visible uniform buffer containing the multiplier.
+        // zero is a fragment-visible uniform buffer containing both the HDR
+        // multiplier and the source-to-scRGB color matrix.
         let uniform_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("HDR Uniform Bind Group Layout"),
@@ -43,8 +47,8 @@ impl HdrPipeline {
         // The buffer is created once. `COPY_DST` grants the Queue permission to
         // update its bytes later without destroying and recreating the buffer.
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("HDR Brightness Uniform Buffer"),
-            size: std::mem::size_of::<HdrUniform>() as u64,
+            label: Some("Color and HDR Uniform Buffer"),
+            size: std::mem::size_of::<ColorUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -101,12 +105,17 @@ impl HdrPipeline {
     }
 
     // `write_buffer` copies these CPU bytes into the existing GPU buffer. The
-    // buffer handle and bind group remain valid, so the pipeline does not need
-    // to be rebuilt when the slider changes. wgpu schedules the copy and makes
-    // the new value visible to subsequent GPU work.
-    pub fn update_uniform(&self, queue: &wgpu::Queue, hdr_multiplier: f32) {
-        let uniform = HdrUniform {
+    // buffer handle and bind group remain valid, so changing the profile or
+    // slider does not require rebuilding the render pipeline.
+    pub fn update_uniform(
+        &self,
+        queue: &wgpu::Queue,
+        hdr_multiplier: f32,
+        color_matrix: [f32; 12],
+    ) {
+        let uniform = ColorUniform {
             hdr_multiplier: [hdr_multiplier, 0.0, 0.0, 0.0],
+            color_matrix,
         };
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
     }

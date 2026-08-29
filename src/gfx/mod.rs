@@ -16,7 +16,11 @@ use winit::dpi::PhysicalSize;
 use winit::event::WindowEvent;
 use winit::window::{Window, WindowId};
 
+use crate::color::ColorProfile;
+
 use self::pipeline::HdrPipeline;
+
+const TEST_SOURCE_RGB: [f64; 3] = [1.0, 0.35, 0.1];
 
 // RenderState owns the resources that must stay alive for the renderer. Keeping
 // this state in gfx/mod.rs gives app.rs a small event-facing API while all
@@ -39,6 +43,7 @@ pub struct RenderState {
     egui_state: EguiWinitState,
     egui_renderer: egui_wgpu::Renderer,
     hdr_pipeline: HdrPipeline,
+    source_profile: ColorProfile,
     hdr_multiplier: f32,
     last_frame: Instant,
     frame_time: f32,
@@ -126,7 +131,7 @@ impl RenderState {
         // trigger expensive pipeline creation.
         let hdr_pipeline = HdrPipeline::new(&device, surface_config.format);
 
-        Ok(Self {
+        let state = Self {
             window,
             _instance: instance,
             adapter,
@@ -139,10 +144,12 @@ impl RenderState {
             egui_state,
             egui_renderer,
             hdr_pipeline,
+            source_profile: ColorProfile::Srgb,
             hdr_multiplier: 3.0,
             last_frame: Instant::now(),
             frame_time: 0.0,
-        })
+        };
+        Ok(state)
     }
 
     pub fn window_id(&self) -> WindowId {
@@ -244,10 +251,11 @@ impl RenderState {
         color_space: wgpu::SurfaceColorSpace,
         window_size: PhysicalSize<u32>,
         scale_factor: f64,
+        source_profile: &mut ColorProfile,
         hdr_multiplier: &mut f32,
         frame_time: f32,
     ) {
-        ui.heading("Theia HDR Viewer - Step 2 Prototype");
+        ui.heading("Theia HDR Viewer - Step 3 Color Engine");
         ui.separator();
 
         let fps = if frame_time > 0.0 {
@@ -266,7 +274,39 @@ impl RenderState {
             window_size.width, window_size.height, logical_size.width, logical_size.height
         ));
         ui.label(format!("Scale factor: {scale_factor:.2}"));
+        egui::ComboBox::from_label("Source Color Profile")
+            .selected_text(source_profile.label())
+            .show_ui(ui, |ui| {
+                for profile in ColorProfile::ALL {
+                    ui.selectable_value(source_profile, profile, profile.label());
+                }
+            });
+
+        ui.label("Source -> linear scRGB matrix:");
+        for row in source_profile.matrix_to_scrgb().to_f32_rows() {
+            ui.monospace(format!("[ {:+.6} {:+.6} {:+.6} ]", row[0], row[1], row[2]));
+        }
         ui.add(egui::Slider::new(hdr_multiplier, 1.0..=10.0).text("HDR Multiplier"));
+        let source_linear_rgb = TEST_SOURCE_RGB;
+        let hdr_multiplied_rgb =
+            source_linear_rgb.map(|channel| channel * f64::from(*hdr_multiplier));
+        let scrgb_linear_rgb = source_profile
+            .matrix_to_scrgb()
+            .multiply_vector(hdr_multiplied_rgb);
+        ui.separator();
+        ui.label("Color pipeline (linear RGB):");
+        ui.monospace(format!(
+            "Source:             [{:+.6} {:+.6} {:+.6}]",
+            source_linear_rgb[0], source_linear_rgb[1], source_linear_rgb[2]
+        ));
+        ui.monospace(format!(
+            "HDR multiplied:     [{:+.6} {:+.6} {:+.6}]",
+            hdr_multiplied_rgb[0], hdr_multiplied_rgb[1], hdr_multiplied_rgb[2]
+        ));
+        ui.monospace(format!(
+            "scRGB adjusted:     [{:+.6} {:+.6} {:+.6}]",
+            scrgb_linear_rgb[0], scrgb_linear_rgb[1], scrgb_linear_rgb[2]
+        ));
     }
 
     // `CurrentSurfaceTexture` is an enum in wgpu 30. Successful variants carry
@@ -298,6 +338,7 @@ impl RenderState {
         let color_space = self.surface_config.color_space;
         let window_size = self.window.inner_size();
         let scale_factor = self.window.scale_factor();
+        let mut source_profile = self.source_profile;
         let frame_time = self.frame_time;
         let mut hdr_multiplier = self.hdr_multiplier;
         let mut full_output = self.egui_context.run_ui(raw_input, |ui| {
@@ -312,11 +353,13 @@ impl RenderState {
                         color_space,
                         window_size,
                         scale_factor,
+                        &mut source_profile,
                         &mut hdr_multiplier,
                         frame_time,
                     )
                 });
         });
+        self.source_profile = source_profile;
         self.hdr_multiplier = hdr_multiplier;
 
         self.egui_state
@@ -329,10 +372,11 @@ impl RenderState {
             pixels_per_point: self.window.scale_factor() as f32,
         };
 
-        // This is the per-frame CPU-to-GPU update requested by the slider. The
+        // The profile selection changes the matrix before this upload. The
         // pipeline keeps the same uniform buffer and only replaces its bytes.
+        let color_matrix = self.source_profile.matrix_to_scrgb().to_wgsl_columns();
         self.hdr_pipeline
-            .update_uniform(&self.queue, self.hdr_multiplier);
+            .update_uniform(&self.queue, self.hdr_multiplier, color_matrix);
 
         for (texture_id, image_deltas) in &full_output.textures_delta.set {
             for image_delta in image_deltas {

@@ -1,14 +1,18 @@
-// This shader writes linear extended-sRGB values directly to the selected
-// surface. On the FP16 scRGB path, values greater than 1.0 can use display HDR
-// headroom above the 80-nit SDR reference white. An SDR fallback may clamp them.
+// This shader converts linear source RGB through CIE XYZ-derived matrix data
+// into linear scRGB before writing to the selected surface. On the FP16 scRGB
+// path, values greater than 1.0 can use display HDR headroom above the 80-nit
+// SDR reference white. An SDR fallback may clamp them.
 
-struct HdrUniform {
+struct ColorUniform {
     // A vec4 keeps the Rust and WGSL uniform layouts at exactly 16 bytes.
     hdr_multiplier: vec4<f32>,
+    // WGSL gives each mat3x3 column a 16-byte stride, matching the three
+    // padded vec4 columns in the Rust [f32; 12] payload.
+    color_matrix: mat3x3<f32>,
 };
 
 @group(0) @binding(0)
-var<uniform> hdr: HdrUniform;
+var<uniform> color: ColorUniform;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -44,7 +48,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         return sdr_white;
     }
 
-    // 3.0, 5.0, or 10.0 are deliberately above reference white. On a display
-    // configured for ExtendedSrgbLinear, these values exercise HDR headroom.
-    return vec4<f32>(sdr_white.rgb * hdr.hdr_multiplier.x, 1.0);
+    // This saturated test color stands in for a linear source image sample.
+    // The selected profile matrix converts it to the linear scRGB primaries.
+    let source_rgb = vec3<f32>(1.0, 0.35, 0.1) * color.hdr_multiplier.x;
+    let scrgb_rgb = color.color_matrix * source_rgb;
+    return vec4<f32>(scrgb_rgb, 1.0);
 }

@@ -6,6 +6,7 @@
 // such as the re-export in `gfx/mod.rs`, can expose a nested type at a shorter
 // module path without moving its implementation into another file.
 mod app;
+mod color;
 mod gfx;
 
 use app::App;
@@ -15,7 +16,11 @@ use tracing_subscriber::EnvFilter;
 use winit::event_loop::EventLoop;
 
 #[derive(Debug, Parser)]
-#[command(name = "theia", version, about = "Theia HDR image viewer prototype")]
+#[command(
+    name = "theia",
+    version,
+    about = "Theia HDR image viewer and converter"
+)]
 struct Arguments {
     /// Enable detailed monitor, DPI, surface, and rendering diagnostics.
     #[arg(long)]
