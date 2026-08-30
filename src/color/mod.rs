@@ -23,6 +23,41 @@ pub struct RgbPrimaries {
     pub blue: Chromaticity,
 }
 
+/// Complete RGB colorimetry extracted from an ICC profile. Unlike the
+/// standard enum, this value preserves custom camera, browser, and display
+/// calibrator primaries without reducing them to a profile name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Primaries {
+    pub red: Chromaticity,
+    pub green: Chromaticity,
+    pub blue: Chromaticity,
+    pub white: WhitePoint,
+}
+
+impl Primaries {
+    pub const fn new(
+        red: Chromaticity,
+        green: Chromaticity,
+        blue: Chromaticity,
+        white: WhitePoint,
+    ) -> Self {
+        Self {
+            red,
+            green,
+            blue,
+            white,
+        }
+    }
+
+    pub const fn rgb(self) -> RgbPrimaries {
+        RgbPrimaries {
+            red: self.red,
+            green: self.green,
+            blue: self.blue,
+        }
+    }
+}
+
 pub const D65: WhitePoint = WhitePoint {
     x: 0.3127,
     y: 0.3290,
@@ -88,6 +123,15 @@ impl ColorProfile {
             Self::AdobeRgb => ADOBE_RGB_PRIMARIES,
             Self::Rec2020 => REC2020_PRIMARIES,
         }
+    }
+
+    pub const fn definition(self) -> Primaries {
+        Primaries::new(
+            self.primaries().red,
+            self.primaries().green,
+            self.primaries().blue,
+            self.white_point(),
+        )
     }
 
     pub const fn white_point(self) -> WhitePoint {
@@ -263,16 +307,40 @@ pub fn xyz_to_rgb_matrix(primaries: RgbPrimaries, white_point: WhitePoint) -> Ma
 }
 
 pub fn source_to_scrgb_matrix(source_profile: ColorProfile) -> Matrix3 {
+    source_to_scrgb_matrix_for_primaries(source_profile.definition())
+}
+
+/// Build the source-to-scRGB transform from the actual colorants in an ICC
+/// profile. Keeping the white point with the primaries ensures custom profiles
+/// are transformed from their measured XYZ basis instead of a guessed label.
+pub fn source_to_scrgb_matrix_for_primaries(source_primaries: Primaries) -> Matrix3 {
     // CIE 1931 XYZ is device-independent: it describes tristimulus values
     // relative to a reference observer rather than the behavior of one display.
     // Keeping XYZ as an unclipped intermediate lets us translate between wide
     // gamuts before the final result is represented in linear scRGB.
-    let source_to_xyz = rgb_to_xyz_matrix(source_profile.primaries(), source_profile.white_point());
+    let source_to_xyz = rgb_to_xyz_matrix(source_primaries.rgb(), source_primaries.white);
 
     // Linear scRGB uses the sRGB primaries and D65 white point, with floating
     // point values allowed outside the SDR [0, 1] range for HDR headroom.
     let xyz_to_scrgb = xyz_to_rgb_matrix(SRGB_PRIMARIES, D65);
     xyz_to_scrgb.multiply(source_to_xyz)
+}
+
+/// Return a standard label when all three RGB primaries are close to that
+/// standard. The white point is excluded because ICC profiles commonly encode
+/// colorants in D50 PCS coordinates even when their media white is D65.
+pub fn known_profile_for_primaries(primaries: Primaries) -> Option<ColorProfile> {
+    const EPSILON: f64 = 0.002;
+    ColorProfile::ALL.into_iter().find(|profile| {
+        let standard = profile.definition();
+        close(primaries.red, standard.red, EPSILON)
+            && close(primaries.green, standard.green, EPSILON)
+            && close(primaries.blue, standard.blue, EPSILON)
+    })
+}
+
+fn close(left: Chromaticity, right: Chromaticity, epsilon: f64) -> bool {
+    (left.x - right.x).abs() <= epsilon && (left.y - right.y).abs() <= epsilon
 }
 
 pub fn linearize_channel(encoded: f32, profile: ColorProfile) -> f32 {

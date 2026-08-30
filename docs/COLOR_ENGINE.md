@@ -21,26 +21,66 @@ being calculated. This matters for wide-gamut and HDR work: negative or
 above-one destination channel values can carry information that a later gamut
 mapping or display stage must decide how to handle.
 
-The current engine assumes that input values are already **linear RGB**. It
-does not yet implement sRGB, P3, or Rec.2020 transfer-function decoding. A
-future image decoder must convert encoded file values to linear RGB before
-using these matrices.
+The reusable engine provides transfer-function decoding for sRGB/Rec.709,
+Display P3, Adobe RGB (1998), and Rec.2020 through `linearize_channel` and
+`linearize_rgb`. The decoder keeps both encoded and linear normalized RGBA
+buffers. The CPU `pixels` buffer is linear; the GPU viewer uploads
+`encoded_pixels` and applies the selected EOTF in WGSL so the same source data
+is not linearized twice.
+
+When an image contains an ICC profile, the decoder uses `moxcms` to parse the
+binary `rXYZ`, `gXYZ`, `bXYZ`, and `wtpt` tags. ICC matrix colorants are stored
+in the D50 PCS, so the decoder applies Bradford adaptation to the profile media
+white point before deriving dynamic `Primaries`. This preserves custom camera
+and display profiles instead of reducing them to a name-based guess. Invalid
+or incomplete ICC data falls back to sRGB.
 
 ## Primaries and white points
 
-The supported profiles use these CIE 1931 2-degree chromaticities. Each
-primary is represented by its $(x,y)$ coordinate. All profiles in this
-prototype use the D65 reference white:
+The fixed standard profiles use these CIE 1931 2-degree chromaticities. Each
+primary is represented by its $(x,y)$ coordinate and the standard definitions
+use a D65 reference white:
 
 | Profile | Red $(x,y)$ | Green $(x,y)$ | Blue $(x,y)$ | White |
 | --- | --- | --- | --- | --- |
 | sRGB / Rec.709 | (0.640, 0.330) | (0.300, 0.600) | (0.150, 0.060) | D65 (0.3127, 0.3290) |
 | Display P3 | (0.680, 0.320) | (0.265, 0.690) | (0.150, 0.060) | D65 (0.3127, 0.3290) |
+| Adobe RGB (1998) | (0.640, 0.330) | (0.210, 0.710) | (0.150, 0.060) | D65 (0.3127, 0.3290) |
 | Rec.2020 | (0.708, 0.292) | (0.170, 0.797) | (0.131, 0.046) | D65 (0.3127, 0.3290) |
 
 The values are defined as `SRGB_PRIMARIES`, `DISPLAY_P3_PRIMARIES`,
-`REC2020_PRIMARIES`, and the corresponding white-point constants in
+`ADOBE_RGB_PRIMARIES`, `REC2020_PRIMARIES`, and the corresponding white-point
+constants in
 [src/color/mod.rs](../src/color/mod.rs).
+
+ICC-loaded images carry a complete `Primaries` value, including the parsed
+white point. The viewer uses those dynamic primaries by default. The inspector
+also exposes the fixed `ColorProfile` values as an explicit source-profile
+override.
+
+## Transfer functions
+
+The decoder and shader use the same profile selection for encoded RGB values:
+
+| Profile | Transfer function used by the implementation |
+| --- | --- |
+| sRGB / Rec.709 | sRGB inverse transfer function |
+| Display P3 | sRGB inverse transfer function |
+| Adobe RGB (1998) | Power function with gamma $563/256$ |
+| Rec.2020 | ITU-R BT.2020 inverse OETF constants |
+
+For sRGB and Display P3, the inverse transfer function is:
+
+$$
+L = \begin{cases}
+C/12.92, & C \le 0.04045 \\
+((C+0.055)/1.055)^{2.4}, & C > 0.04045
+\end{cases}
+$$
+
+The profile enum also supplies a compact shader identifier: sRGB/P3 is `0`,
+Adobe RGB is `1`, and Rec.2020 is `2`. These values are stored in the
+`source_transfer` `vec4` in the GPU uniform.
 
 ## From chromaticity to XYZ
 
@@ -140,7 +180,7 @@ $$
 M_{final} = M_{XYZ\rightarrow scRGB}\,M_{source\rightarrow XYZ}
 $$
 
-Since scRGB uses the sRGB chromaticities in this prototype:
+Since scRGB uses the sRGB chromaticities in this implementation:
 
 $$
 M_{XYZ\rightarrow scRGB} =
@@ -218,6 +258,16 @@ Display P3 -> scRGB
 [-0.019637555  -0.078636046   1.098273600 ]
 ```
 
+Adobe RGB shares sRGB red and blue primaries but has a different green
+primary, so its transform is also computed from the XYZ construction:
+
+```text
+Adobe RGB (1998) -> scRGB
+[ 1.398355744  -0.398355744   0.000000000 ]
+[ 0.000000000   1.000000000   0.000000000 ]
+[ 0.000000000   0.000000000   1.000000000 ]
+```
+
 ```text
 Rec.2020 -> scRGB
 [ 1.660491002  -0.587641139  -0.072849863 ]
@@ -229,8 +279,13 @@ Rec.2020 -> scRGB
 
 `Matrix3` stores readable row-major CPU values. `to_wgsl_columns` changes the
 byte order for WGSL by emitting the matrix column by column, with one padding
-`f32` after each three-value column. `ColorProfile` is an enum, so a `match`
-selects a complete, known profile and its associated primaries and white point.
+`f32` after each three-value column. `ColorProfile` remains an enum for the
+fixed transfer functions and manual overrides. `Primaries` carries parsed ICC
+chromaticities and white points, so the matrix path can represent profiles
+that do not match one of the standard definitions.
 
-The matrix is calculated on the CPU and uploaded together with the HDR
-multiplier. The shader then performs the final matrix-vector multiplication.
+The active matrix is calculated on the CPU and uploaded together with the HDR
+multiplier and transfer-function selector. The shader applies the selected
+EOTF, then performs the final matrix-vector multiplication. The fallback chain
+is: parsed ICC primaries, fixed standard classification when the primaries
+match, and sRGB when the ICC payload cannot be parsed.

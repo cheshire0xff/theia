@@ -13,7 +13,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowAttributes, WindowId};
 
 use theia::assets::AssetScanner;
-use theia::color::{ColorProfile, linearize_rgb};
+use theia::color::{ColorProfile, Primaries, linearize_rgb, source_to_scrgb_matrix_for_primaries};
 use theia::decoder::{LoadedImage, load_image_from_path};
 use theia::gfx::pipeline::HdrPipeline;
 use theia::gfx::swapchain::{self, SurfaceMode};
@@ -48,7 +48,7 @@ struct RenderState {
     detected_profile: ColorProfile,
     local_assets: Vec<PathBuf>,
     cursor_position: Option<PhysicalPosition<f64>>,
-    source_profile: ColorProfile,
+    profile_override: Option<ColorProfile>,
     hdr_multiplier: f32,
     last_frame: Instant,
     frame_time: f32,
@@ -139,7 +139,7 @@ impl RenderState {
             detected_profile,
             local_assets,
             cursor_position: None,
-            source_profile: detected_profile,
+            profile_override: None,
             hdr_multiplier: 3.0,
             last_frame: Instant::now(),
             frame_time: 0.0,
@@ -241,7 +241,7 @@ impl RenderState {
                     "image loaded"
                 );
                 self.detected_profile = image.color_profile;
-                self.source_profile = image.color_profile;
+                self.profile_override = None;
                 self.image_texture = image_texture;
                 self.loaded_image = image;
             }
@@ -266,8 +266,13 @@ impl RenderState {
         let y = ((position.y / f64::from(size.height)) * f64::from(self.loaded_image.height))
             .floor() as u32;
         let source = self.loaded_image.sample_source_rgb(x, y)?;
-        let linear = linearize_rgb(source, self.source_profile);
-        let transformed = self.source_profile.matrix_to_scrgb().multiply_vector(
+        let transfer_profile = self.profile_override.unwrap_or(self.detected_profile);
+        let primaries = self
+            .profile_override
+            .map(ColorProfile::definition)
+            .unwrap_or(self.loaded_image.primaries);
+        let linear = linearize_rgb(source, transfer_profile);
+        let transformed = source_to_scrgb_matrix_for_primaries(primaries).multiply_vector(
             linear
                 .map(f64::from)
                 .map(|channel| channel * f64::from(self.hdr_multiplier)),
@@ -294,9 +299,9 @@ impl RenderState {
         window_size: PhysicalSize<u32>,
         scale_factor: f64,
         loaded_image: &LoadedImage,
-        detected_profile: ColorProfile,
+        detected_primaries: Primaries,
         local_assets: &[PathBuf],
-        source_profile: &mut ColorProfile,
+        profile_override: &mut Option<ColorProfile>,
         hdr_multiplier: &mut f32,
         frame_time: f32,
         pixel_sample: Option<PixelSample>,
@@ -340,26 +345,66 @@ impl RenderState {
             loaded_image.bit_depth.bits()
         ));
         ui.label(format!(
-            "Detected profile: {}{}",
-            detected_profile.label(),
-            if loaded_image.embedded_profile {
-                " (embedded ICC)"
+            "Detected color space: {}",
+            loaded_image.profile_name
+        ));
+        ui.label(format!(
+            "ICC: {}",
+            if !loaded_image.embedded_profile {
+                "not embedded"
+            } else if loaded_image.icc_profile_parsed {
+                "parsed from XYZ tags"
             } else {
-                " (default)"
+                "present, sRGB fallback"
             }
         ));
+        ui.label("Parsed primary chromaticities:");
+        ui.monospace(format!(
+            "Red:   ({:.6}, {:.6})",
+            detected_primaries.red.x, detected_primaries.red.y
+        ));
+        ui.monospace(format!(
+            "Green: ({:.6}, {:.6})",
+            detected_primaries.green.x, detected_primaries.green.y
+        ));
+        ui.monospace(format!(
+            "Blue:  ({:.6}, {:.6})",
+            detected_primaries.blue.x, detected_primaries.blue.y
+        ));
+        ui.monospace(format!(
+            "White: ({:.6}, {:.6})",
+            detected_primaries.white.x, detected_primaries.white.y
+        ));
+        let active_profile = profile_override.unwrap_or(loaded_image.color_profile);
         egui::ComboBox::from_label("Source Color Profile Override")
-            .selected_text(source_profile.label())
+            .selected_text(
+                profile_override
+                    .map(ColorProfile::label)
+                    .unwrap_or("Use embedded ICC primaries"),
+            )
             .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(profile_override.is_none(), "Use embedded ICC primaries")
+                    .clicked()
+                {
+                    *profile_override = None;
+                }
                 for profile in ColorProfile::ALL {
-                    ui.selectable_value(source_profile, profile, profile.label());
+                    ui.selectable_value(profile_override, Some(profile), profile.label());
                 }
             });
 
         ui.label("Source -> linear scRGB matrix:");
-        for row in source_profile.matrix_to_scrgb().to_f32_rows() {
+        let active_primaries = profile_override
+            .map(ColorProfile::definition)
+            .unwrap_or(detected_primaries);
+        for row in source_to_scrgb_matrix_for_primaries(active_primaries).to_f32_rows() {
             ui.monospace(format!("[ {:+.6} {:+.6} {:+.6} ]", row[0], row[1], row[2]));
         }
+        ui.label(format!(
+            "Active transfer function: {}",
+            active_profile.label()
+        ));
         ui.add(egui::Slider::new(hdr_multiplier, 1.0..=10.0).text("HDR Multiplier"));
 
         let fps = if frame_time > 0.0 {
@@ -435,9 +480,9 @@ impl RenderState {
         let window_size = self.window.inner_size();
         let scale_factor = self.window.scale_factor();
         let loaded_image = &self.loaded_image;
-        let detected_profile = self.detected_profile;
+        let detected_primaries = loaded_image.primaries;
         let local_assets = &self.local_assets;
-        let mut source_profile = self.source_profile;
+        let mut profile_override = self.profile_override;
         let mut hdr_multiplier = self.hdr_multiplier;
         let frame_time = self.frame_time;
         let pixel_sample = self.pixel_sample();
@@ -455,9 +500,9 @@ impl RenderState {
                         window_size,
                         scale_factor,
                         loaded_image,
-                        detected_profile,
+                        detected_primaries,
                         local_assets,
-                        &mut source_profile,
+                        &mut profile_override,
                         &mut hdr_multiplier,
                         frame_time,
                         pixel_sample,
@@ -465,7 +510,7 @@ impl RenderState {
                     );
                 });
         });
-        self.source_profile = source_profile;
+        self.profile_override = profile_override;
         self.hdr_multiplier = hdr_multiplier;
         if let Some(path) = open_path {
             self.load_image_path(&path);
@@ -480,12 +525,17 @@ impl RenderState {
             size_in_pixels: [self.surface_config.width, self.surface_config.height],
             pixels_per_point: self.window.scale_factor() as f32,
         };
-        let color_matrix = self.source_profile.matrix_to_scrgb().to_wgsl_columns();
+        let active_profile = self.profile_override.unwrap_or(self.detected_profile);
+        let active_primaries = self
+            .profile_override
+            .map(ColorProfile::definition)
+            .unwrap_or(self.loaded_image.primaries);
+        let color_matrix = source_to_scrgb_matrix_for_primaries(active_primaries).to_wgsl_columns();
         self.hdr_pipeline.update_uniform(
             &self.queue,
             self.hdr_multiplier,
             color_matrix,
-            self.source_profile.transfer_function(),
+            active_profile.transfer_function(),
         );
 
         for (texture_id, image_deltas) in &full_output.textures_delta.set {

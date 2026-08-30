@@ -14,6 +14,7 @@ The current uniform is declared in Rust as:
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct ColorUniform {
     hdr_multiplier: [f32; 4],
+  source_transfer: [f32; 4],
     color_matrix: [f32; 12],
 }
 ```
@@ -23,12 +24,15 @@ The matching WGSL declaration is:
 ```wgsl
 struct ColorUniform {
     hdr_multiplier: vec4<f32>,
+  source_transfer: vec4<f32>,
     color_matrix: mat3x3<f32>,
 };
 ```
 
-The bind group exposes that one buffer at group 0, binding 0. The Rust side
-updates it with `queue.write_buffer` and the shader reads it as `color`.
+The uniform bind group exposes that buffer at group 0, binding 0. Group 1 is a
+separate image bind group containing the sampled `texture_2d<f32>` at binding 0
+and filtering `sampler` at binding 1. The Rust side updates the uniform with
+`queue.write_buffer`; image bytes are uploaded with `queue.write_texture`.
 
 ## Alignment rules used here
 
@@ -48,17 +52,18 @@ The fourth float-sized slot is padding.
 
 ## Byte map for `ColorUniform`
 
-The current structure occupies 64 bytes:
+The current structure occupies 80 bytes:
 
 ```text
 Byte offset  Size       Meaning
 -----------  ---------  ---------------------------------
 0            16 bytes   hdr_multiplier = vec4<f32>
-16           16 bytes   color_matrix column 0: m00, m10, m20, padding
-32           16 bytes   color_matrix column 1: m01, m11, m21, padding
-48           16 bytes   color_matrix column 2: m02, m12, m22, padding
+16           16 bytes   source_transfer = vec4<f32>
+32           16 bytes   color_matrix column 0: m00, m10, m20, padding
+48           16 bytes   color_matrix column 1: m01, m11, m21, padding
+64           16 bytes   color_matrix column 2: m02, m12, m22, padding
 -----------  ---------
-0..63        64 bytes   complete uniform payload
+0..79        80 bytes   complete uniform payload
 ```
 
 The padding is not optional. Sending only nine tightly packed matrix floats
@@ -90,8 +95,8 @@ zero values in the array are padding, not color data.
 `#[repr(C)]` makes Rust preserve the declared field order. `bytemuck::Pod`
 and `bytemuck::Zeroable` allow the structure to be safely viewed as its raw
 bytes for `write_buffer`. In this implementation the array contains its own
-per-column padding, and the preceding `hdr_multiplier` field already occupies
-the first 16-byte slot.
+per-column padding, and the preceding `hdr_multiplier` and `source_transfer`
+fields occupy the first two 16-byte slots.
 
 ## Upload sequence
 
@@ -105,7 +110,7 @@ Matrix3::to_wgsl_columns()
 [f32; 12] with 3 padded columns
           |
           v
-ColorUniform = [f32; 4] + [f32; 12]
+ColorUniform = [f32; 4] + [f32; 4] + [f32; 12]
           |
           v
 bytemuck::bytes_of(&uniform)
@@ -114,13 +119,13 @@ bytemuck::bytes_of(&uniform)
 queue.write_buffer(&uniform_buffer, 0, bytes)
           |
           v
-WGSL color.color_matrix * source_rgb
+WGSL color.source_transfer + color.color_matrix * source_rgb
 ```
 
 The buffer is created with `UNIFORM | COPY_DST`. `COPY_DST` is what permits
 `Queue::write_buffer` to replace the bytes without rebuilding the bind group or
-render pipeline. The matrix and HDR multiplier can therefore change as the
-user changes the inspector controls.
+render pipeline. The matrix, transfer selector, and HDR multiplier can
+therefore change as the user changes the inspector controls.
 
 ## Practical pitfalls
 
@@ -133,8 +138,17 @@ column form before uploading.
 ### Keep struct fields in the same order
 
 The Rust `hdr_multiplier` field begins at byte 0 because WGSL expects the first
-member to be a 16-byte `vec4`. The matrix begins at byte 16. Reordering fields
-would change those offsets and cause shader validation or incorrect rendering.
+member to be a 16-byte `vec4`. `source_transfer` begins at byte 16 and the
+matrix begins at byte 32. Reordering fields would change those offsets and
+cause shader validation or incorrect rendering.
+
+### Keep encoded and linear image values distinct
+
+`LoadedImage::pixels` is a normalized linear RGBA buffer for CPU consumers.
+`LoadedImage::encoded_pixels` is the normalized file representation uploaded
+to the FP16 sampled texture. The shader applies the EOTF selected by
+`source_transfer` before multiplying by the HDR multiplier and matrix. Do not
+upload the linear buffer to this shader path or it would be linearized twice.
 
 ### Remember that a uniform value is not a display measurement
 
@@ -143,9 +157,16 @@ valid for the FP16 scRGB path and represents HDR headroom above the SDR
 reference white. An SDR surface or later display processing may clamp or map
 that value differently.
 
+### Texture layout and row stride
+
+`GfxTexture` uses `Rgba16Float` with four FP16 channels per pixel. The upload
+row stride is `width * 4 * 2` bytes, and the texture is bound with a filtering
+sampler. A replacement image creates a new texture and bind group while the
+render pipeline remains unchanged.
+
 ### Prefer a storage buffer for large diagnostic data
 
-The current 64-byte uniform is ideal for a few constants. It is not a good
+The current 80-byte uniform is ideal for a few constants. It is not a good
 place for a complete image or readback result. Larger arrays belong in a
 storage buffer or sampled texture, with their own layout and synchronization
 rules.
@@ -153,8 +174,12 @@ rules.
 ## Related implementation
 
 - [src/gfx/pipeline.rs](../src/gfx/pipeline.rs) defines `ColorUniform`, the
-  bind group, and the upload call.
-- [src/color/mod.rs](../src/color/mod.rs) performs the matrix math and produces
-  the padded column array.
+  group 0 bind group, and the uniform upload call.
+- [src/gfx/texture.rs](../src/gfx/texture.rs) defines the group 1 texture and
+  sampler resources and uploads decoded pixels.
+- [src/color/mod.rs](../src/color/mod.rs) performs the matrix math, produces
+  the padded column array, and owns the shared transfer functions.
+- [src/decoder/mod.rs](../src/decoder/mod.rs) expands files to RGBA and keeps
+  encoded and linear CPU representations.
 - [src/shader.wgsl](../src/shader.wgsl) declares the matching WGSL structure
-  and multiplies the selected linear source sample by the matrix.
+  and samples, linearizes, scales, and transforms the image.

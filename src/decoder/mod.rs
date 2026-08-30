@@ -3,7 +3,11 @@ use std::path::{Path, PathBuf};
 
 use image::{DynamicImage, ImageDecoder, ImageReader};
 
-use crate::color::{ColorProfile, linearize_channel};
+use crate::color::{ColorProfile, Primaries, known_profile_for_primaries, linearize_channel};
+
+pub mod icc;
+
+use self::icc::parse_icc_primaries;
 
 #[derive(Debug)]
 pub enum EngineError {
@@ -63,7 +67,10 @@ pub struct LoadedImage {
     /// Encoded source values retained for GPU-side EOTF conversion.
     pub encoded_pixels: Vec<f32>,
     pub color_profile: ColorProfile,
+    pub profile_name: String,
+    pub primaries: Primaries,
     pub embedded_profile: bool,
+    pub icc_profile_parsed: bool,
 }
 
 impl LoadedImage {
@@ -77,7 +84,10 @@ impl LoadedImage {
             pixels: vec![0.0, 0.0, 0.0, 1.0],
             encoded_pixels: vec![0.0, 0.0, 0.0, 1.0],
             color_profile: ColorProfile::Srgb,
+            profile_name: ColorProfile::Srgb.label().to_owned(),
+            primaries: ColorProfile::Srgb.definition(),
             embedded_profile: false,
+            icc_profile_parsed: false,
         }
     }
 
@@ -129,7 +139,7 @@ pub fn load_image_from_path(path: &Path) -> Result<LoadedImage, EngineError> {
         }
     };
 
-    let color_profile = detect_profile(embedded_icc.as_deref());
+    let detected = detect_profile(embedded_icc.as_deref());
     let pixel_count = image.width() as usize * image.height() as usize;
     let mut encoded_pixels = Vec::with_capacity(pixel_count * 4);
     let mut pixels = Vec::with_capacity(pixel_count * 4);
@@ -146,7 +156,7 @@ pub fn load_image_from_path(path: &Path) -> Result<LoadedImage, EngineError> {
                         pixel[2] as f32 / 255.0,
                         pixel[3] as f32 / 255.0,
                     ],
-                    color_profile,
+                    detected.color_profile,
                 );
             }
         }
@@ -162,7 +172,7 @@ pub fn load_image_from_path(path: &Path) -> Result<LoadedImage, EngineError> {
                         pixel[2] as f32 / 65535.0,
                         pixel[3] as f32 / 65535.0,
                     ],
-                    color_profile,
+                    detected.color_profile,
                 );
             }
         }
@@ -176,8 +186,11 @@ pub fn load_image_from_path(path: &Path) -> Result<LoadedImage, EngineError> {
         bit_depth,
         pixels,
         encoded_pixels,
-        color_profile,
+        color_profile: detected.color_profile,
+        profile_name: detected.profile_name,
+        primaries: detected.primaries,
         embedded_profile: embedded_icc.is_some(),
+        icc_profile_parsed: detected.icc_profile_parsed,
     })
 }
 
@@ -196,27 +209,43 @@ fn append_pixel(
     ]);
 }
 
-fn detect_profile(icc_profile: Option<&[u8]>) -> ColorProfile {
+struct DetectedProfile {
+    color_profile: ColorProfile,
+    profile_name: String,
+    primaries: Primaries,
+    icc_profile_parsed: bool,
+}
+
+fn detect_profile(icc_profile: Option<&[u8]>) -> DetectedProfile {
+    let fallback = ColorProfile::Srgb;
     let Some(icc_profile) = icc_profile else {
-        return ColorProfile::Srgb;
+        return DetectedProfile {
+            color_profile: fallback,
+            profile_name: fallback.label().to_owned(),
+            primaries: fallback.definition(),
+            icc_profile_parsed: false,
+        };
     };
 
-    // ICC descriptions are stored in profile tags. Searching the profile bytes
-    // keeps this small decoder dependency-free while handling common profile
-    // names emitted by PNG and JPEG encoders.
-    let description = String::from_utf8_lossy(icc_profile).to_ascii_lowercase();
-    if description.contains("display p3") || description.contains("displayp3") {
-        ColorProfile::DisplayP3
-    } else if description.contains("rec. 2020")
-        || description.contains("rec.2020")
-        || description.contains("bt.2020")
-        || description.contains("bt2020")
-    {
-        ColorProfile::Rec2020
-    } else if description.contains("adobe rgb") || description.contains("adobergb") {
-        ColorProfile::AdobeRgb
-    } else {
-        ColorProfile::Srgb
+    let Some(primaries) = parse_icc_primaries(icc_profile) else {
+        return DetectedProfile {
+            color_profile: fallback,
+            profile_name: "sRGB / Rec.709 (ICC fallback)".to_owned(),
+            primaries: fallback.definition(),
+            icc_profile_parsed: false,
+        };
+    };
+
+    let color_profile = known_profile_for_primaries(primaries).unwrap_or(fallback);
+    let profile_name = known_profile_for_primaries(primaries)
+        .map(ColorProfile::label)
+        .unwrap_or("Custom ICC profile")
+        .to_owned();
+    DetectedProfile {
+        color_profile,
+        profile_name,
+        primaries,
+        icc_profile_parsed: true,
     }
 }
 
@@ -234,6 +263,9 @@ mod tests {
 
     #[test]
     fn missing_profile_defaults_to_srgb() {
-        assert_eq!(detect_profile(None), ColorProfile::Srgb);
+        let detected = detect_profile(None);
+        assert_eq!(detected.color_profile, ColorProfile::Srgb);
+        assert_eq!(detected.primaries, ColorProfile::Srgb.definition());
+        assert!(!detected.icc_profile_parsed);
     }
 }

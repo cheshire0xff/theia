@@ -50,6 +50,28 @@ fn preserves_sixteen_bit_sample_metadata() {
 }
 
 #[test]
+fn parses_adobe_rgb_colorant_tags() {
+    let image = load_image_from_path(&test_assets_dir().join("Shoes-AdobeRGB.jpg"))
+        .expect("Adobe RGB JPEG should decode");
+    assert!(image.embedded_profile);
+    assert!(image.icc_profile_parsed);
+    assert_eq!(image.color_profile, ColorProfile::AdobeRgb);
+    assert!((image.primaries.red.x - 0.6400).abs() <= 0.002);
+    assert!((image.primaries.red.y - 0.3300).abs() <= 0.002);
+}
+
+#[test]
+fn parses_display_p3_colorant_tags() {
+    let image = load_image_from_path(&test_assets_dir().join("P3-sRGB-color-ring.png"))
+        .expect("Display P3 PNG should decode");
+    assert!(image.embedded_profile);
+    assert!(image.icc_profile_parsed);
+    assert_eq!(image.color_profile, ColorProfile::DisplayP3);
+    assert!((image.primaries.red.x - 0.6800).abs() <= 0.002);
+    assert!((image.primaries.red.y - 0.3200).abs() <= 0.002);
+}
+
+#[test]
 fn creates_a_matrix_for_every_supported_profile() {
     for profile in ColorProfile::ALL {
         let matrix = profile.matrix_to_scrgb();

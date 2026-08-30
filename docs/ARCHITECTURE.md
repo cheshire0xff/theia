@@ -3,52 +3,48 @@
 ## Scope
 
 Theia is a Rust application using `winit` for the native window, `wgpu` for GPU
-rendering, and `egui` for the inspector UI. The current implementation is a
-Step 3 color-engine prototype. It renders a procedural test color rather than
-loading an image file yet; the future decoder fits at the input boundary shown
-below.
+rendering, and `egui` for the inspector UI. The viewer loads PNG, JPEG, and
+WebP images, including 16-bit PNG samples, into a reusable library boundary.
+The binary owns the native window and UI; the library exposes image decoding,
+asset discovery, color math, and GPU texture/pipeline building blocks for a
+future headless `theia-cli`.
 
 ## High-level data flow
 
 ```text
 +---------------------+
-| Image file bytes    |  future input path
-| PNG / JPEG / ...    |
+| Image file bytes    |
+| PNG / JPEG / WebP   |
 +----------+----------+
            |
            v
 +---------------------+
 | CPU image decoder   |
-| decode pixels       |
-| read profile        |
+| RGBA expansion      |
+| ICC/profile metadata|
+| encoded + linear f32|
 +----------+----------+
-           | linear source RGB + ColorProfile metadata
+           | LoadedImage
            v
 +---------------------+       +-------------------------+
 | Color engine        |       | egui inspector          |
 | RGB -> XYZ          |<------| profile + HDR controls  |
-| XYZ -> scRGB        |       | matrix + stage readout  |
+| XYZ -> scRGB        |       | metadata + pixel sample |
 +----------+----------+       +------------+------------+
-           | source-to-scRGB matrix                 |
-           | [f32; 12]                               | HDR multiplier
-           +------------------+---------------------+
+           | matrix [f32; 12]                    | uniform values
+           +------------------+------------------+
                               v
                     +---------------------+
-                    | wgpu Queue          |
-                    | write_buffer        |
-                    +----------+----------+
-                               |
-                               v
-                    +---------------------+
-                    | GPU ColorUniform    |
-                    | vec4 HDR multiplier  |
-                    | mat3x3 color matrix |
+                    | GPU image texture   |
+                    | Rgba16Float encoded |
+                    | texture + sampler   |
                     +----------+----------+
                                |
                                v
                     +---------------------+
                     | WGSL fragment       |
-                    | linear source RGB   |
+                    | sample texture      |
+                    | apply source EOTF   |
                     | * HDR multiplier    |
                     | * color matrix      |
                     +----------+----------+
@@ -67,11 +63,12 @@ below.
                     +---------------------+
 ```
 
-The current procedural source is the `TEST_SOURCE_RGB` constant in
-[src/gfx/mod.rs](../src/gfx/mod.rs). It is currently defined as the linear test
-sample `[1.0, 0.35, 0.1]` in the shader and mirrored in the UI for inspection.
-A future decoder should replace that shader constant with a texture or buffer
-containing decoded linear pixels.
+`LoadedImage` retains two normalized RGBA buffers. `pixels` contains linear
+values for CPU-side consumers, while `encoded_pixels` is uploaded as FP16 to
+the GPU so the shader can apply the selected source transfer function exactly
+once. Alpha is expanded and passed through unchanged. The current GPU path
+fills the viewport with the sampled image; aspect-ratio fitting is not yet a
+separate display mode.
 
 ## Runtime modules
 
@@ -80,44 +77,69 @@ src/main.rs
     |
     +--> src/app.rs
     |       winit ApplicationHandler
-    |       creates the native window
-    |       forwards WindowEvent values
+    |       creates the native window and egui UI
+    |       discovers local assets
+    |       handles open/drop events
+    |       owns RenderState and frame submission
     |
-    +--> src/color/mod.rs
-    |       ColorProfile enum
-    |       primaries and D65 white points
-    |       RGB/XYZ matrix construction
-    |
-    +--> src/gfx/mod.rs
-            RenderState
-            egui integration
-            surface selection and reconfiguration
-            per-frame uniform update
+    +--> src/lib.rs
+            reusable library boundary
             |
-            +--> src/gfx/pipeline.rs
-            |       ColorUniform
-            |       bind group and fullscreen pipeline
+            +--> src/assets.rs
+            |       local test-asset discovery
             |
-            +--> src/gfx/swapchain.rs
-                    FP16 scRGB selection
-                    SDR fallback selection
+            +--> src/decoder/mod.rs
+            |       PNG/JPEG/WebP decoding
+            |       normalized RGBA buffers and metadata
+            |
+            +--> src/color/mod.rs
+            |       ColorProfile enum
+            |       standard and dynamic primaries
+            |       RGB/XYZ matrix construction and EOTFs
+            |
+            +--> src/gfx/mod.rs
+                    reusable wgpu modules only
+                    |
+                    +--> src/gfx/pipeline.rs
+                    |       ColorUniform
+                    |       uniform and texture bind groups
+                    |       fullscreen image pipeline
+                    |
+                    +--> src/gfx/texture.rs
+                    |       FP16 texture upload and sampler
+                    |
+                    +--> src/gfx/swapchain.rs
+                            FP16 scRGB selection
+                            SDR fallback selection
 ```
 
 ## Frame sequence
 
-1. `App::resumed` creates the native window and constructs `RenderState`.
-2. `RenderState::new` creates the `wgpu` instance, surface, adapter, device,
-   queue, surface configuration, egui renderer, and fullscreen test pipeline.
-3. `App::about_to_wait` requests a redraw.
-4. `RenderState::render` gathers egui input and builds the inspector UI.
-5. The UI edits the selected `ColorProfile` and HDR multiplier on local copies.
-6. Those values are copied back into `RenderState`.
-7. The selected matrix is converted to the padded `[f32; 12]` representation.
-8. `HdrPipeline::update_uniform` uploads the multiplier and matrix with
-   `Queue::write_buffer`.
-9. The fullscreen WGSL pass produces the test color.
-10. egui draws its inspector on top of that pass.
-11. The command encoder is submitted and the surface texture is presented.
+1. `App::resumed` creates the native window and scans `test_assets/`.
+2. The first discovered sample is decoded when available; otherwise a 1x1
+   placeholder is used.
+3. `RenderState::new` creates the `wgpu` instance, surface, adapter, device,
+   queue, surface configuration, egui renderer, image texture, and pipeline.
+4. `App::about_to_wait` requests a redraw.
+5. `RenderState::render` gathers egui input and builds the inspector UI.
+6. The UI edits the optional fixed `ColorProfile` override and HDR multiplier
+  on local copies; embedded ICC primaries are used when no override is set.
+7. The selected matrix, transfer-function identifier, and multiplier are
+   uploaded to group 0 with `Queue::write_buffer`.
+8. The fullscreen WGSL pass samples the group 1 FP16 texture, applies the
+   source EOTF, HDR multiplier, and source-to-scRGB matrix.
+9. egui draws its inspector on top of the image pass.
+10. The command encoder is submitted and the surface texture is presented.
+
+## Input and interaction
+
+The Open dialog accepts PNG, JPEG, and WebP files. `DroppedFile` events use the
+same decoder and texture replacement path. Files in `test_assets/` are shown in
+the local sample picker. The inspector reports dimensions, source channel
+count, bit depth, detected profile, parsed chromaticities, and whether an ICC
+payload was present. The profile selector is a manual override for the shader
+and CPU pixel readout; loading a new image resets it so the embedded ICC
+primaries are active again.
 
 ## Surface and monitor changes
 
@@ -137,12 +159,18 @@ application-level resize hack.
 
 ## Ownership and boundaries
 
-- `App` owns the winit lifecycle and event-loop decisions.
-- `RenderState` owns the window handle, GPU resources, UI state, and current
-  rendering settings.
+- `App` owns the winit lifecycle, event-loop decisions, asset discovery, and
+  initial image loading.
+- Binary-only `RenderState` owns the window handle, egui state, GPU resources,
+  current image, and rendering settings.
+- The public library does not publish winit or egui code. `src/gfx` contains
+  only reusable wgpu resources and surface policy.
 - `ColorProfile` is value-like metadata. Copying it into the UI closure avoids
   borrowing the whole renderer while egui builds a frame.
-- `HdrPipeline` owns the GPU uniform buffer and bind group. Updating values does
-  not rebuild the render pipeline.
+- `HdrPipeline` owns the GPU uniform buffer, image pipeline, and bind groups.
+  Updating values or replacing `GfxTexture` does not rebuild the render
+  pipeline.
+- `LoadedImage` is the decoder/engine boundary. It owns CPU pixel buffers and
+  metadata without depending on a window or GPU device.
 - The surface configuration is negotiated at runtime because capabilities can
   differ between adapters, backends, and monitors.

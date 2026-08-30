@@ -1404,7 +1404,7 @@ dependencies = [
  "bytemuck",
  "byteorder-lite",
  "image-webp",
- "moxcms",
+ "moxcms 0.8.1",
  "num-traits",
  "png",
  "tiff",
@@ -1691,6 +1691,15 @@ checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
 dependencies = [
  "adler2",
  "simd-adler32",
+]
+
+[[package]]
+name = "moxcms"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8bd914367c30336242ac984b3408a8863b9d131a80470d3b5f3a31db692bc4f0"
+dependencies = [
+ "num-traits",
 ]
 
 [[package]]
@@ -2948,6 +2957,7 @@ dependencies = [
  "egui-winit",
  "half",
  "image",
+ "moxcms 0.2.3",
  "pollster",
  "rfd",
  "tracing",
