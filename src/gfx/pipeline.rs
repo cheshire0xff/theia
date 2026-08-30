@@ -12,8 +12,8 @@ struct ColorUniform {
     hdr_multiplier: [f32; 4],
     // x selects the shader EOTF: linear/sRGB = 0, PQ = 1, HLG = 2.
     eotf_type: [f32; 4],
-    // x preserves the legacy SDR source-transfer selector for profile
-    // overrides: sRGB/P3 = 0, Adobe RGB = 1, Rec.2020 = 2.
+    // x selects the SDR transfer: sRGB = 0, Adobe RGB = 1, Rec.2020 = 2,
+    // linear = 3, or unknown passthrough = 4.
     source_transfer: [f32; 4],
     // WGSL stores a mat3x3 as three 16-byte columns. Each column is therefore
     // represented by four f32 values on the Rust side; the fourth value is

@@ -22,19 +22,20 @@ above-one destination channel values can carry information that a later gamut
 mapping or display stage must decide how to handle.
 
 The reusable engine provides transfer-function decoding for sRGB/Rec.709,
-Display P3, Adobe RGB (1998), and Rec.2020 through `linearize_channel` and
-`linearize_rgb`. It also decodes AVIF CICP transfer characteristics into
-linear, PQ, or HLG EOTFs. The decoder keeps both encoded and linear normalized
-RGBA buffers. The CPU `pixels` buffer is linear; the GPU viewer uploads
-`encoded_pixels` and applies the selected EOTF in WGSL so the same source data
-is not linearized twice.
+Adobe RGB (1998), and Rec.2020 through `linearize_channel` and `linearize_rgb`.
+It also decodes AVIF CICP transfer characteristics into linear, PQ, or HLG
+EOTFs. The decoder keeps both encoded and linear normalized RGBA buffers. The
+CPU `pixels` buffer is linear when its transfer function is known and preserves
+encoded values otherwise; the GPU viewer uploads `encoded_pixels` and applies
+the selected EOTF in WGSL so the same source data is not linearized twice.
 
 When an image contains an ICC profile, the decoder uses `moxcms` to parse the
 binary `rXYZ`, `gXYZ`, `bXYZ`, and `wtpt` tags. ICC matrix colorants are stored
 in the D50 PCS, so the decoder applies Bradford adaptation to the profile media
 white point before deriving dynamic `Primaries`. This preserves custom camera
 and display profiles instead of reducing them to a name-based guess. Invalid
-or incomplete ICC data falls back to sRGB.
+or incomplete ICC data remains explicitly unknown rather than being relabeled
+as sRGB.
 
 ## Primaries and white points
 
@@ -54,16 +55,17 @@ The values are defined as `SRGB_PRIMARIES`, `DISPLAY_P3_PRIMARIES`,
 constants in
 [src/color/mod.rs](../src/color/mod.rs).
 
-ICC-loaded images carry a complete `Primaries` value, including the parsed
-white point. The viewer uses those dynamic primaries by default. The inspector
-also exposes the fixed `ColorProfile` values as an explicit source-profile
-override.
+ICC-loaded images carry an optional complete `Primaries` value, including the
+parsed white point. The viewer uses those dynamic primaries by default when
+available. The inspector exposes the fixed `ProfilePreset` values as explicit
+source-colorimetry overrides.
 
 ## Transfer functions
 
-The decoder and shader use the same profile selection for encoded RGB values:
+The decoder and shader use the same transfer selection for encoded RGB values
+when a named preset is explicitly selected:
 
-| Profile | Transfer function used by the implementation |
+| Preset | Transfer function used by the implementation |
 | --- | --- |
 | sRGB / Rec.709 | sRGB inverse transfer function |
 | Display P3 | sRGB inverse transfer function |
@@ -79,9 +81,11 @@ C/12.92, & C \le 0.04045 \\
 \end{cases}
 $$
 
-The profile enum also supplies a compact shader identifier: sRGB/P3 is `0`,
-Adobe RGB is `1`, and Rec.2020 is `2`. These values are stored in the
-`source_transfer` `vec4` in the GPU uniform.
+`ProfilePreset` supplies primaries and a transfer function for explicit UI
+overrides. `TransferFunction` supplies the compact shader identifier: sRGB is
+`0`, Adobe RGB is `1`, Rec.2020 is `2`, linear is `3`, and unknown passthrough
+is `4`. These values are stored in the `source_transfer` `vec4` in the GPU
+uniform.
 
 ## AVIF bit depth and CICP
 
@@ -103,17 +107,18 @@ $$
 
 Thus the high-depth denominators are 1023 and 4095, not 65535. `encoded_pixels`
 retains this normalized source value for GPU EOTF conversion. `pixels` contains
-the CPU-side linear result, and alpha remains normalized but is never passed
-through an RGB EOTF.
+the CPU-side linear result when the transfer is known and the encoded value
+when it is unknown. Alpha remains normalized but is never passed through an
+RGB EOTF.
 
 CICP transfer characteristic `8` is treated as linear, `16` selects PQ, and
 `18` selects HLG. Characteristics `14` and `15` use the Rec.2020 SDR transfer
-function; other unrecognized transfer values fall back to the sRGB transfer
-function and linear/sRGB EOTF. Internally, characteristic `8` uses the
-`source_transfer` marker `3.0`, which tells WGSL to preserve the encoded value
-without applying another transfer function. CICP primaries `1`, `9`, and `12`
-map to sRGB/Rec.709, Rec.2020, and Display P3 respectively. An embedded ICC
-profile still supplies the actual primaries when present; CICP remains
+function; transfer values that are not handled remain `Unknown` and use
+identity passthrough. Internally, characteristic `8` uses the
+`source_transfer` marker `3.0`, while unknown transfer data uses `4.0`; both
+tell WGSL to leave the sampled value unchanged. CICP primaries `1`, `9`, and
+`12` map to sRGB/Rec.709, Rec.2020, and Display P3 respectively. An embedded
+ICC profile still supplies the actual primaries when present; CICP remains
 available as source metadata.
 
 ## From chromaticity to XYZ
@@ -313,17 +318,19 @@ Rec.2020 -> scRGB
 
 `Matrix3` stores readable row-major CPU values. `to_wgsl_columns` changes the
 byte order for WGSL by emitting the matrix column by column, with one padding
-`f32` after each three-value column. `ColorProfile` remains an enum for the
-fixed transfer functions and manual overrides. `Primaries` carries parsed ICC
-chromaticities and white points, so the matrix path can represent profiles
-that do not match one of the standard definitions.
+`f32` after each three-value column. `ProfilePreset` is limited to fixed UI
+overrides, while `TransferFunction` represents detected transfer state,
+including `Unknown`. `Primaries` carries parsed ICC chromaticities and white
+points, so the matrix path can represent profiles that do not match one of the
+standard definitions.
 
 The active matrix is calculated on the CPU and uploaded together with the HDR
 multiplier and transfer-function selectors. The shader's `eotf_type` uses
-`0 = Linear/sRGB`, `1 = PQ`, and `2 = HLG`. It applies the selected EOTF, then
-performs the final matrix-vector multiplication. The fallback chain is: parsed
-ICC primaries, fixed standard classification when the primaries match, and
-sRGB when the ICC payload cannot be parsed.
+`0 = Linear/sRGB`, `1 = PQ`, and `2 = HLG`; unknown transfer data is represented
+by `eotf_type = 0` with `source_transfer = 4`. It applies the selected EOTF,
+then performs the final matrix-vector multiplication. Parsed ICC or CICP
+primaries are used when available; otherwise the matrix is identity and the
+source remains explicitly unmanaged until the user selects a preset.
 
 ## HDR EOTFs and scRGB units
 

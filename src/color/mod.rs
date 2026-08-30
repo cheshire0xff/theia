@@ -23,9 +23,9 @@ pub struct RgbPrimaries {
     pub blue: Chromaticity,
 }
 
-/// Complete RGB colorimetry extracted from an ICC profile. Unlike the
-/// standard enum, this value preserves custom camera, browser, and display
-/// calibrator primaries without reducing them to a profile name.
+/// Complete RGB colorimetry extracted from an ICC profile. This value
+/// preserves custom camera, browser, and display calibrator primaries without
+/// reducing them to a profile name.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Primaries {
     pub red: Chromaticity,
@@ -95,11 +95,42 @@ pub const REC2020_WHITE_POINT: WhitePoint = D65;
 pub const ADOBE_RGB_WHITE_POINT: WhitePoint = D65;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ColorProfile {
+pub enum ProfilePreset {
     Srgb,
     DisplayP3,
     AdobeRgb,
     Rec2020,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TransferFunction {
+    Srgb,
+    AdobeRgb,
+    Rec2020,
+    Linear,
+    Unknown,
+}
+
+impl TransferFunction {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Srgb => "sRGB / Rec.709",
+            Self::AdobeRgb => "Adobe RGB (1998)",
+            Self::Rec2020 => "Rec.2020",
+            Self::Linear => "Linear",
+            Self::Unknown => "Unknown",
+        }
+    }
+
+    pub const fn uniform_value(self) -> f32 {
+        match self {
+            Self::Srgb => 0.0,
+            Self::AdobeRgb => 1.0,
+            Self::Rec2020 => 2.0,
+            Self::Linear => 3.0,
+            Self::Unknown => 4.0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -127,7 +158,7 @@ impl EotfType {
     }
 }
 
-impl ColorProfile {
+impl ProfilePreset {
     pub const ALL: [Self; 4] = [Self::Srgb, Self::DisplayP3, Self::AdobeRgb, Self::Rec2020];
 
     pub const fn label(self) -> &'static str {
@@ -172,11 +203,11 @@ impl ColorProfile {
         source_to_scrgb_matrix(self)
     }
 
-    pub const fn transfer_function(self) -> f32 {
+    pub const fn transfer_function(self) -> TransferFunction {
         match self {
-            Self::Srgb | Self::DisplayP3 => 0.0,
-            Self::AdobeRgb => 1.0,
-            Self::Rec2020 => 2.0,
+            Self::Srgb | Self::DisplayP3 => TransferFunction::Srgb,
+            Self::AdobeRgb => TransferFunction::AdobeRgb,
+            Self::Rec2020 => TransferFunction::Rec2020,
         }
     }
 }
@@ -191,7 +222,6 @@ impl Matrix3 {
         Self { values }
     }
 
-    #[cfg(test)]
     pub const fn identity() -> Self {
         Self::new([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
     }
@@ -331,7 +361,7 @@ pub fn xyz_to_rgb_matrix(primaries: RgbPrimaries, white_point: WhitePoint) -> Ma
         .expect("RGB to XYZ matrix must be invertible")
 }
 
-pub fn source_to_scrgb_matrix(source_profile: ColorProfile) -> Matrix3 {
+pub fn source_to_scrgb_matrix(source_profile: ProfilePreset) -> Matrix3 {
     source_to_scrgb_matrix_for_primaries(source_profile.definition())
 }
 
@@ -351,35 +381,18 @@ pub fn source_to_scrgb_matrix_for_primaries(source_primaries: Primaries) -> Matr
     xyz_to_scrgb.multiply(source_to_xyz)
 }
 
-/// Return a standard label when all three RGB primaries are close to that
-/// standard. The white point is excluded because ICC profiles commonly encode
-/// colorants in D50 PCS coordinates even when their media white is D65.
-pub fn known_profile_for_primaries(primaries: Primaries) -> Option<ColorProfile> {
-    const EPSILON: f64 = 0.002;
-    ColorProfile::ALL.into_iter().find(|profile| {
-        let standard = profile.definition();
-        close(primaries.red, standard.red, EPSILON)
-            && close(primaries.green, standard.green, EPSILON)
-            && close(primaries.blue, standard.blue, EPSILON)
-    })
-}
-
-fn close(left: Chromaticity, right: Chromaticity, epsilon: f64) -> bool {
-    (left.x - right.x).abs() <= epsilon && (left.y - right.y).abs() <= epsilon
-}
-
-pub fn linearize_channel(encoded: f32, profile: ColorProfile) -> f32 {
+pub fn linearize_channel(encoded: f32, transfer: TransferFunction) -> f32 {
     let encoded = encoded.clamp(0.0, 1.0);
-    match profile {
-        ColorProfile::Srgb | ColorProfile::DisplayP3 => {
+    match transfer {
+        TransferFunction::Srgb => {
             if encoded <= 0.04045 {
                 encoded / 12.92
             } else {
                 ((encoded + 0.055) / 1.055).powf(2.4)
             }
         }
-        ColorProfile::AdobeRgb => encoded.powf(563.0 / 256.0),
-        ColorProfile::Rec2020 => {
+        TransferFunction::AdobeRgb => encoded.powf(563.0 / 256.0),
+        TransferFunction::Rec2020 => {
             const ALPHA: f32 = 1.09929682680944;
             const BETA: f32 = 0.018053968510807;
             if encoded < BETA * 4.5 {
@@ -388,11 +401,12 @@ pub fn linearize_channel(encoded: f32, profile: ColorProfile) -> f32 {
                 ((encoded + (ALPHA - 1.0)) / ALPHA).powf(1.0 / 0.45)
             }
         }
+        TransferFunction::Linear | TransferFunction::Unknown => encoded,
     }
 }
 
-pub fn linearize_rgb(encoded: [f32; 3], profile: ColorProfile) -> [f32; 3] {
-    encoded.map(|channel| linearize_channel(channel, profile))
+pub fn linearize_rgb(encoded: [f32; 3], transfer: TransferFunction) -> [f32; 3] {
+    encoded.map(|channel| linearize_channel(channel, transfer))
 }
 
 /// Decode a normalized AVIF transfer signal into linear scRGB units.
@@ -403,7 +417,7 @@ pub fn linearize_rgb(encoded: [f32; 3], profile: ColorProfile) -> [f32; 3] {
 pub fn eotf_channel(encoded: f32, eotf: EotfType) -> f32 {
     let encoded = encoded.max(0.0);
     match eotf {
-        EotfType::LinearSrgb => linearize_channel(encoded, ColorProfile::Srgb),
+        EotfType::LinearSrgb => linearize_channel(encoded, TransferFunction::Srgb),
         EotfType::Pq => eotf_pq(encoded) * 125.0,
         EotfType::Hlg => eotf_hlg(encoded),
     }
@@ -448,7 +462,7 @@ mod tests {
 
     #[test]
     fn srgb_to_scrgb_is_identity() {
-        let matrix = source_to_scrgb_matrix(ColorProfile::Srgb);
+        let matrix = source_to_scrgb_matrix(ProfilePreset::Srgb);
         for (row_index, row) in matrix.rows().iter().enumerate() {
             for (column_index, value) in row.iter().enumerate() {
                 let expected = if row_index == column_index { 1.0 } else { 0.0 };
@@ -459,7 +473,7 @@ mod tests {
 
     #[test]
     fn display_p3_transform_is_explicit() {
-        let red = source_to_scrgb_matrix(ColorProfile::DisplayP3).multiply_vector([1.0, 0.0, 0.0]);
+        let red = source_to_scrgb_matrix(ProfilePreset::DisplayP3).multiply_vector([1.0, 0.0, 0.0]);
         assert_close(red[0], 1.2249401762805598);
         assert_close(red[1], -0.04205695470968812);
         assert_close(red[2], -0.01963755459033444);
@@ -467,7 +481,7 @@ mod tests {
 
     #[test]
     fn adobe_rgb_transform_is_explicit() {
-        let red = source_to_scrgb_matrix(ColorProfile::AdobeRgb).multiply_vector([1.0, 0.0, 0.0]);
+        let red = source_to_scrgb_matrix(ProfilePreset::AdobeRgb).multiply_vector([1.0, 0.0, 0.0]);
         assert_close(red[0], 1.3983557439607786);
         assert_close(red[1], -0.00000000000000002949029909160572);
         assert_close(red[2], 0.0);
@@ -475,7 +489,7 @@ mod tests {
 
     #[test]
     fn rec2020_transform_is_explicit() {
-        let red = source_to_scrgb_matrix(ColorProfile::Rec2020).multiply_vector([1.0, 0.0, 0.0]);
+        let red = source_to_scrgb_matrix(ProfilePreset::Rec2020).multiply_vector([1.0, 0.0, 0.0]);
         assert_close(red[0], 1.660491002108889);
         assert_close(red[1], -0.124550474521262);
         assert_close(red[2], -0.018150763354329);
@@ -510,5 +524,15 @@ mod tests {
         assert!((eotf_pq(1.0) - 1.0).abs() < 0.000_001);
         assert_eq!(eotf_hlg(0.0), 0.0);
         assert!((eotf_hlg(1.0) - 1.0).abs() < 0.000_001);
+    }
+
+    #[test]
+    fn unknown_and_linear_transfers_preserve_encoded_values() {
+        let encoded = [0.1, 0.5, 0.9];
+
+        assert_eq!(linearize_rgb(encoded, TransferFunction::Linear), encoded);
+        assert_eq!(linearize_rgb(encoded, TransferFunction::Unknown), encoded);
+        assert_eq!(TransferFunction::Linear.uniform_value(), 3.0);
+        assert_eq!(TransferFunction::Unknown.uniform_value(), 4.0);
     }
 }

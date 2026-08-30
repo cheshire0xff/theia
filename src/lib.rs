@@ -9,7 +9,7 @@ pub mod color;
 pub mod decoder;
 pub mod gfx;
 
-pub use color::EotfType;
+pub use color::{EotfType, ProfilePreset, TransferFunction};
 pub use decoder::{
     BitDepth, CicpMetadata, DecodedImage, EngineError, LoadedImage, load_image_from_path,
 };

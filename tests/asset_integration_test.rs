@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use theia::assets::AssetScanner;
-use theia::color::{ColorProfile, EotfType};
+use theia::color::{EotfType, ProfilePreset, TransferFunction};
 use theia::decoder::{BitDepth, CicpMetadata, load_image_from_path};
 
 fn test_assets_dir() -> std::path::PathBuf {
@@ -53,7 +53,7 @@ fn decodes_hdr_avif_cicp_metadata() {
     .expect("HDR AVIF should decode");
 
     assert_eq!(image.bit_depth, BitDepth::Ten);
-    assert_eq!(image.color_profile, ColorProfile::Rec2020);
+    assert_eq!(image.primaries, Some(ProfilePreset::Rec2020.definition()));
     assert_eq!(image.eotf, EotfType::Pq);
     assert_eq!(
         image.cicp,
@@ -66,7 +66,7 @@ fn decodes_hdr_avif_cicp_metadata() {
     );
     assert!(image.encoded_pixels.iter().all(|sample| sample.is_finite()));
     assert!(image.pixels.iter().all(|sample| sample.is_finite()));
-    assert!(image.profile_name.contains("PQ"));
+    assert!(image.color_description.contains("PQ"));
 }
 
 #[test]
@@ -86,9 +86,10 @@ fn parses_adobe_rgb_colorant_tags() {
         .expect("Adobe RGB JPEG should decode");
     assert!(image.embedded_profile);
     assert!(image.icc_profile_parsed);
-    assert_eq!(image.color_profile, ColorProfile::AdobeRgb);
-    assert!((image.primaries.red.x - 0.6400).abs() <= 0.002);
-    assert!((image.primaries.red.y - 0.3300).abs() <= 0.002);
+    assert_eq!(image.source_transfer, TransferFunction::Unknown);
+    let primaries = image.primaries.expect("ICC primaries should be parsed");
+    assert!((primaries.red.x - 0.6400).abs() <= 0.002);
+    assert!((primaries.red.y - 0.3300).abs() <= 0.002);
 }
 
 #[test]
@@ -97,17 +98,17 @@ fn parses_display_p3_colorant_tags() {
         .expect("Display P3 PNG should decode");
     assert!(image.embedded_profile);
     assert!(image.icc_profile_parsed);
-    assert_eq!(image.color_profile, ColorProfile::DisplayP3);
-    assert!((image.primaries.red.x - 0.6800).abs() <= 0.002);
-    assert!((image.primaries.red.y - 0.3200).abs() <= 0.002);
+    let primaries = image.primaries.expect("ICC primaries should be parsed");
+    assert!((primaries.red.x - 0.6800).abs() <= 0.002);
+    assert!((primaries.red.y - 0.3200).abs() <= 0.002);
 }
 
 #[test]
 fn creates_a_matrix_for_every_supported_profile() {
-    for profile in ColorProfile::ALL {
+    for profile in ProfilePreset::ALL {
         let matrix = profile.matrix_to_scrgb();
         let transformed = matrix.multiply_vector([1.0, 0.0, 0.0]);
         assert!(transformed.iter().all(|value| value.is_finite()));
-        assert!(profile.transfer_function().is_finite());
+        assert!(profile.transfer_function().uniform_value().is_finite());
     }
 }

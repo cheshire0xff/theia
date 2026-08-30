@@ -4,9 +4,9 @@ use rgb::{Rgb, Rgba};
 use zenavif::{DecoderConfig, ImageInfo, ManagedAvifDecoder, PixelBuffer, Unstoppable};
 use zenpixels::PixelDescriptor;
 
-use crate::color::{ColorProfile, EotfType, Primaries, eotf_rgb, known_profile_for_primaries};
+use crate::color::{EotfType, Primaries, ProfilePreset, TransferFunction, eotf_rgb, linearize_rgb};
 
-use super::{BitDepth, CicpMetadata, DecodedImage, EngineError, detect_profile};
+use super::{BitDepth, CicpMetadata, DecodedImage, EngineError, detect_colorimetry};
 
 const AVIF_DECODE_STACK_SIZE: usize = 8 * 1024 * 1024;
 
@@ -58,22 +58,31 @@ fn decode_pixels(
     let eotf = eotf_for_transfer(cicp.transfer_characteristics);
     let source_transfer = source_transfer_for_cicp(cicp.transfer_characteristics);
     let cicp_primaries = primaries_for_cicp(cicp.color_primaries);
-    let (primaries, color_profile, profile_name, icc_profile_parsed) =
+    let (primaries, color_description, icc_profile_parsed) =
         if let Some(icc) = info.icc_profile.as_deref() {
-            let detected = detect_profile(Some(icc));
-            (
-                detected.primaries,
-                detected.color_profile,
-                detected.profile_name,
-                detected.icc_profile_parsed,
-            )
+            let detected = detect_colorimetry(Some(icc));
+            if detected.primaries.is_some() {
+                (
+                    detected.primaries,
+                    detected.color_description,
+                    detected.icc_profile_parsed,
+                )
+            } else if cicp_primaries.is_some() {
+                (
+                    cicp_primaries,
+                    format!(
+                        "{} (invalid ICC profile)",
+                        cicp_primaries_label(cicp.color_primaries)
+                    ),
+                    false,
+                )
+            } else {
+                (None, detected.color_description, false)
+            }
         } else {
-            let color_profile =
-                known_profile_for_primaries(cicp_primaries).unwrap_or(ColorProfile::Srgb);
             (
                 cicp_primaries,
-                color_profile,
-                color_profile.label().to_owned(),
+                cicp_primaries_label(cicp.color_primaries).to_owned(),
                 false,
             )
         };
@@ -98,8 +107,7 @@ fn decode_pixels(
         bit_depth,
         pixels: linear_pixels,
         encoded_pixels,
-        color_profile,
-        profile_name: format!("{profile_name} / {}", eotf.label()),
+        color_description: format!("{color_description} / {}", eotf.label()),
         primaries,
         eotf,
         source_transfer,
@@ -113,7 +121,7 @@ fn append_pixel_buffer(
     pixels: &PixelBuffer,
     bit_depth: u8,
     eotf: EotfType,
-    source_transfer: f32,
+    source_transfer: TransferFunction,
     encoded_pixels: &mut Vec<f32>,
     linear_pixels: &mut Vec<f32>,
 ) -> Result<(), EngineError> {
@@ -207,13 +215,13 @@ fn append_pixel_buffer(
 fn append_encoded_pixel(
     encoded: [f32; 4],
     eotf: EotfType,
-    source_transfer: f32,
+    source_transfer: TransferFunction,
     encoded_pixels: &mut Vec<f32>,
     linear_pixels: &mut Vec<f32>,
 ) {
     encoded_pixels.extend_from_slice(&encoded);
-    let linear = if eotf == EotfType::LinearSrgb && source_transfer > 2.5 {
-        [encoded[0], encoded[1], encoded[2]]
+    let linear = if eotf == EotfType::LinearSrgb {
+        linearize_rgb([encoded[0], encoded[1], encoded[2]], source_transfer)
     } else {
         eotf_rgb([encoded[0], encoded[1], encoded[2]], eotf)
     };
@@ -230,12 +238,21 @@ fn normalize_high_depth_sample(expanded: u16, bit_depth: u8) -> f32 {
     f32::from(native) / maximum as f32
 }
 
-fn primaries_for_cicp(value: u8) -> Primaries {
+fn primaries_for_cicp(value: u8) -> Option<Primaries> {
     match value {
-        9 => ColorProfile::Rec2020.definition(),
-        12 => ColorProfile::DisplayP3.definition(),
-        1 => ColorProfile::Srgb.definition(),
-        _ => ColorProfile::Srgb.definition(),
+        9 => Some(ProfilePreset::Rec2020.definition()),
+        12 => Some(ProfilePreset::DisplayP3.definition()),
+        1 => Some(ProfilePreset::Srgb.definition()),
+        _ => return None,
+    }
+}
+
+fn cicp_primaries_label(value: u8) -> &'static str {
+    match value {
+        1 => "CICP sRGB / Rec.709",
+        9 => "CICP Rec.2020",
+        12 => "CICP Display P3",
+        _ => "Unknown CICP primaries",
     }
 }
 
@@ -247,11 +264,12 @@ fn eotf_for_transfer(value: u8) -> EotfType {
     }
 }
 
-fn source_transfer_for_cicp(value: u8) -> f32 {
+fn source_transfer_for_cicp(value: u8) -> TransferFunction {
     match value {
-        8 => 3.0,
-        14 | 15 => ColorProfile::Rec2020.transfer_function(),
-        _ => ColorProfile::Srgb.transfer_function(),
+        1 | 6 | 13 => TransferFunction::Srgb,
+        8 => TransferFunction::Linear,
+        14 | 15 => TransferFunction::Rec2020,
+        _ => TransferFunction::Unknown,
     }
 }
 

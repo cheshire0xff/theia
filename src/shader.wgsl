@@ -8,8 +8,8 @@ struct ColorUniform {
     hdr_multiplier: vec4<f32>,
     // x selects linear/sRGB = 0, PQ = 1, or HLG = 2.
     eotf_type: vec4<f32>,
-    // x selects the legacy SDR transfer: sRGB/P3 = 0, Adobe RGB = 1,
-    // or Rec.2020 = 2.
+    // x selects the SDR transfer: sRGB = 0, Adobe RGB = 1, Rec.2020 = 2,
+    // linear = 3, or unknown passthrough = 4.
     source_transfer: vec4<f32>,
     // WGSL gives each mat3x3 column a 16-byte stride, matching the three
     // padded vec4 columns in the Rust [f32; 12] payload.

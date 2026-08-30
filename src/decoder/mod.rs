@@ -3,9 +3,7 @@ use std::path::{Path, PathBuf};
 
 use image::{DynamicImage, ImageDecoder, ImageReader};
 
-use crate::color::{
-    ColorProfile, EotfType, Primaries, known_profile_for_primaries, linearize_channel,
-};
+use crate::color::{EotfType, Primaries, ProfilePreset, TransferFunction, linearize_channel};
 
 pub mod avif;
 pub mod icc;
@@ -69,15 +67,16 @@ pub struct DecodedImage {
     pub height: u32,
     pub channels: u8,
     pub bit_depth: BitDepth,
-    /// Pixels are tightly packed normalized linear RGBA values in row-major order.
+    /// Pixels are tightly packed normalized RGBA values in row-major order.
+    /// They are linear when the source transfer is known and otherwise retain
+    /// the encoded source values.
     pub pixels: Vec<f32>,
     /// Encoded source values retained for GPU-side EOTF conversion.
     pub encoded_pixels: Vec<f32>,
-    pub color_profile: ColorProfile,
-    pub profile_name: String,
-    pub primaries: Primaries,
+    pub color_description: String,
+    pub primaries: Option<Primaries>,
     pub eotf: EotfType,
-    pub source_transfer: f32,
+    pub source_transfer: TransferFunction,
     pub cicp: Option<CicpMetadata>,
     pub embedded_profile: bool,
     pub icc_profile_parsed: bool,
@@ -103,11 +102,10 @@ impl DecodedImage {
             bit_depth: BitDepth::Eight,
             pixels: vec![0.0, 0.0, 0.0, 1.0],
             encoded_pixels: vec![0.0, 0.0, 0.0, 1.0],
-            color_profile: ColorProfile::Srgb,
-            profile_name: ColorProfile::Srgb.label().to_owned(),
-            primaries: ColorProfile::Srgb.definition(),
+            color_description: "Generated placeholder (sRGB)".to_owned(),
+            primaries: Some(ProfilePreset::Srgb.definition()),
             eotf: EotfType::LinearSrgb,
-            source_transfer: ColorProfile::Srgb.transfer_function(),
+            source_transfer: TransferFunction::Srgb,
             cicp: None,
             embedded_profile: false,
             icc_profile_parsed: false,
@@ -170,7 +168,7 @@ pub fn load_image_from_path(path: &Path) -> Result<DecodedImage, EngineError> {
         }
     };
 
-    let detected = detect_profile(embedded_icc.as_deref());
+    let detected = detect_colorimetry(embedded_icc.as_deref());
     let pixel_count = image.width() as usize * image.height() as usize;
     let mut encoded_pixels = Vec::with_capacity(pixel_count * 4);
     let mut pixels = Vec::with_capacity(pixel_count * 4);
@@ -187,7 +185,7 @@ pub fn load_image_from_path(path: &Path) -> Result<DecodedImage, EngineError> {
                         pixel[2] as f32 / 255.0,
                         pixel[3] as f32 / 255.0,
                     ],
-                    detected.color_profile,
+                    detected.source_transfer,
                 );
             }
         }
@@ -203,7 +201,7 @@ pub fn load_image_from_path(path: &Path) -> Result<DecodedImage, EngineError> {
                         pixel[2] as f32 / 65535.0,
                         pixel[3] as f32 / 65535.0,
                     ],
-                    detected.color_profile,
+                    detected.source_transfer,
                 );
             }
         }
@@ -222,11 +220,10 @@ pub fn load_image_from_path(path: &Path) -> Result<DecodedImage, EngineError> {
         bit_depth,
         pixels,
         encoded_pixels,
-        color_profile: detected.color_profile,
-        profile_name: detected.profile_name,
+        color_description: detected.color_description,
         primaries: detected.primaries,
         eotf: EotfType::LinearSrgb,
-        source_transfer: detected.color_profile.transfer_function(),
+        source_transfer: detected.source_transfer,
         cicp: None,
         embedded_profile: embedded_icc.is_some(),
         icc_profile_parsed: detected.icc_profile_parsed,
@@ -237,53 +234,47 @@ fn append_pixel(
     encoded_pixels: &mut Vec<f32>,
     linear_pixels: &mut Vec<f32>,
     encoded: [f32; 4],
-    profile: ColorProfile,
+    transfer: TransferFunction,
 ) {
     encoded_pixels.extend_from_slice(&encoded);
     linear_pixels.extend_from_slice(&[
-        linearize_channel(encoded[0], profile),
-        linearize_channel(encoded[1], profile),
-        linearize_channel(encoded[2], profile),
+        linearize_channel(encoded[0], transfer),
+        linearize_channel(encoded[1], transfer),
+        linearize_channel(encoded[2], transfer),
         encoded[3],
     ]);
 }
 
-struct DetectedProfile {
-    color_profile: ColorProfile,
-    profile_name: String,
-    primaries: Primaries,
+struct DetectedColorimetry {
+    color_description: String,
+    primaries: Option<Primaries>,
+    source_transfer: TransferFunction,
     icc_profile_parsed: bool,
 }
 
-fn detect_profile(icc_profile: Option<&[u8]>) -> DetectedProfile {
-    let fallback = ColorProfile::Srgb;
+fn detect_colorimetry(icc_profile: Option<&[u8]>) -> DetectedColorimetry {
     let Some(icc_profile) = icc_profile else {
-        return DetectedProfile {
-            color_profile: fallback,
-            profile_name: fallback.label().to_owned(),
-            primaries: fallback.definition(),
+        return DetectedColorimetry {
+            color_description: "Unknown color space (no embedded ICC profile)".to_owned(),
+            primaries: None,
+            source_transfer: TransferFunction::Unknown,
             icc_profile_parsed: false,
         };
     };
 
     let Some(primaries) = parse_icc_primaries(icc_profile) else {
-        return DetectedProfile {
-            color_profile: fallback,
-            profile_name: "sRGB / Rec.709 (ICC fallback)".to_owned(),
-            primaries: fallback.definition(),
+        return DetectedColorimetry {
+            color_description: "Unknown color space (invalid ICC profile)".to_owned(),
+            primaries: None,
+            source_transfer: TransferFunction::Unknown,
             icc_profile_parsed: false,
         };
     };
 
-    let color_profile = known_profile_for_primaries(primaries).unwrap_or(fallback);
-    let profile_name = known_profile_for_primaries(primaries)
-        .map(ColorProfile::label)
-        .unwrap_or("Custom ICC profile")
-        .to_owned();
-    DetectedProfile {
-        color_profile,
-        profile_name,
-        primaries,
+    DetectedColorimetry {
+        color_description: "ICC profile primaries (transfer curve unavailable)".to_owned(),
+        primaries: Some(primaries),
+        source_transfer: TransferFunction::Unknown,
         icc_profile_parsed: true,
     }
 }
@@ -294,17 +285,21 @@ mod tests {
 
     #[test]
     fn transfer_functions_map_black_and_white() {
-        for profile in ColorProfile::ALL {
-            assert_eq!(linearize_channel(0.0, profile), 0.0);
-            assert!((linearize_channel(1.0, profile) - 1.0).abs() < 0.000_001);
+        for transfer in [
+            TransferFunction::Srgb,
+            TransferFunction::AdobeRgb,
+            TransferFunction::Rec2020,
+        ] {
+            assert_eq!(linearize_channel(0.0, transfer), 0.0);
+            assert!((linearize_channel(1.0, transfer) - 1.0).abs() < 0.000_001);
         }
     }
 
     #[test]
-    fn missing_profile_defaults_to_srgb() {
-        let detected = detect_profile(None);
-        assert_eq!(detected.color_profile, ColorProfile::Srgb);
-        assert_eq!(detected.primaries, ColorProfile::Srgb.definition());
+    fn missing_profile_stays_unknown() {
+        let detected = detect_colorimetry(None);
+        assert_eq!(detected.primaries, None);
+        assert_eq!(detected.source_transfer, TransferFunction::Unknown);
         assert!(!detected.icc_profile_parsed);
     }
 }

@@ -14,7 +14,7 @@ use winit::window::{Window, WindowAttributes, WindowId};
 
 use theia::assets::AssetScanner;
 use theia::color::{
-    ColorProfile, EotfType, Primaries, eotf_rgb, linearize_rgb,
+    EotfType, Matrix3, Primaries, ProfilePreset, eotf_rgb, linearize_rgb,
     source_to_scrgb_matrix_for_primaries,
 };
 use theia::decoder::{LoadedImage, load_image_from_path};
@@ -50,10 +50,9 @@ struct RenderState {
     hdr_pipeline: HdrPipeline,
     image_texture: GfxTexture,
     loaded_image: LoadedImage,
-    detected_profile: ColorProfile,
     local_assets: Vec<PathBuf>,
     cursor_position: Option<PhysicalPosition<f64>>,
-    profile_override: Option<ColorProfile>,
+    profile_override: Option<ProfilePreset>,
     hdr_multiplier: f32,
     last_frame: Instant,
     frame_time: f32,
@@ -123,7 +122,6 @@ impl RenderState {
         );
         let hdr_pipeline =
             HdrPipeline::new(&device, surface_config.format, &texture_bind_group_layout);
-        let detected_profile = loaded_image.color_profile;
 
         Ok(Self {
             window,
@@ -141,7 +139,6 @@ impl RenderState {
             hdr_pipeline,
             image_texture,
             loaded_image,
-            detected_profile,
             local_assets,
             cursor_position: None,
             profile_override: None,
@@ -242,10 +239,9 @@ impl RenderState {
                     path = %path.display(),
                     width = image.width,
                     height = image.height,
-                    profile = image.color_profile.label(),
+                    color = %image.color_description,
                     "image loaded"
                 );
-                self.detected_profile = image.color_profile;
                 self.profile_override = None;
                 self.image_texture = image_texture;
                 self.loaded_image = image;
@@ -271,25 +267,27 @@ impl RenderState {
         let y = ((position.y / f64::from(size.height)) * f64::from(self.loaded_image.height))
             .floor() as u32;
         let source = self.loaded_image.sample_source_rgb(x, y)?;
-        let transfer_profile = self.profile_override.unwrap_or(self.detected_profile);
+        let transfer = self
+            .profile_override
+            .map(ProfilePreset::transfer_function)
+            .unwrap_or(self.loaded_image.source_transfer);
         let primaries = self
             .profile_override
-            .map(ColorProfile::definition)
-            .unwrap_or(self.loaded_image.primaries);
+            .map(ProfilePreset::definition)
+            .or(self.loaded_image.primaries);
         let linear = if self.loaded_image.eotf == EotfType::LinearSrgb {
-            if self.loaded_image.source_transfer > 2.5 {
-                source
-            } else {
-                linearize_rgb(source, transfer_profile)
-            }
+            linearize_rgb(source, transfer)
         } else {
             eotf_rgb(source, self.loaded_image.eotf)
         };
-        let transformed = source_to_scrgb_matrix_for_primaries(primaries).multiply_vector(
-            linear
-                .map(f64::from)
-                .map(|channel| channel * f64::from(self.hdr_multiplier)),
-        );
+        let transformed = primaries
+            .map(source_to_scrgb_matrix_for_primaries)
+            .unwrap_or_else(Matrix3::identity)
+            .multiply_vector(
+                linear
+                    .map(f64::from)
+                    .map(|channel| channel * f64::from(self.hdr_multiplier)),
+            );
         let linear_scrgb = transformed.map(|channel| channel as f32);
         Some(PixelSample {
             x,
@@ -315,9 +313,9 @@ impl RenderState {
         window_size: PhysicalSize<u32>,
         scale_factor: f64,
         loaded_image: &LoadedImage,
-        detected_primaries: Primaries,
+        detected_primaries: Option<Primaries>,
         local_assets: &[PathBuf],
-        profile_override: &mut Option<ColorProfile>,
+        profile_override: &mut Option<ProfilePreset>,
         hdr_multiplier: &mut f32,
         frame_time: f32,
         pixel_sample: Option<PixelSample>,
@@ -362,7 +360,7 @@ impl RenderState {
         ));
         ui.label(format!(
             "Detected color space: {}",
-            loaded_image.profile_name
+            loaded_image.color_description
         ));
         ui.label(format!("EOTF: {}", loaded_image.eotf.label()));
         if let Some(cicp) = loaded_image.cicp {
@@ -381,56 +379,66 @@ impl RenderState {
             } else if loaded_image.icc_profile_parsed {
                 "parsed from XYZ tags"
             } else {
-                "present, sRGB fallback"
+                "present, color data unavailable"
             }
         ));
-        ui.label("Parsed primary chromaticities:");
-        ui.monospace(format!(
-            "Red:   ({:.6}, {:.6})",
-            detected_primaries.red.x, detected_primaries.red.y
-        ));
-        ui.monospace(format!(
-            "Green: ({:.6}, {:.6})",
-            detected_primaries.green.x, detected_primaries.green.y
-        ));
-        ui.monospace(format!(
-            "Blue:  ({:.6}, {:.6})",
-            detected_primaries.blue.x, detected_primaries.blue.y
-        ));
-        ui.monospace(format!(
-            "White: ({:.6}, {:.6})",
-            detected_primaries.white.x, detected_primaries.white.y
-        ));
-        let active_profile = profile_override.unwrap_or(loaded_image.color_profile);
+        if let Some(primaries) = detected_primaries {
+            ui.label("Parsed primary chromaticities:");
+            ui.monospace(format!(
+                "Red:   ({:.6}, {:.6})",
+                primaries.red.x, primaries.red.y
+            ));
+            ui.monospace(format!(
+                "Green: ({:.6}, {:.6})",
+                primaries.green.x, primaries.green.y
+            ));
+            ui.monospace(format!(
+                "Blue:  ({:.6}, {:.6})",
+                primaries.blue.x, primaries.blue.y
+            ));
+            ui.monospace(format!(
+                "White: ({:.6}, {:.6})",
+                primaries.white.x, primaries.white.y
+            ));
+        } else {
+            ui.label("Primary chromaticities: unavailable");
+        }
         egui::ComboBox::from_label("Source Color Profile Override")
             .selected_text(
                 profile_override
-                    .map(ColorProfile::label)
-                    .unwrap_or("Use embedded ICC primaries"),
+                    .map(ProfilePreset::label)
+                    .unwrap_or("Use detected colorimetry"),
             )
             .show_ui(ui, |ui| {
                 if ui
-                    .selectable_label(profile_override.is_none(), "Use embedded ICC primaries")
+                    .selectable_label(profile_override.is_none(), "Use detected colorimetry")
                     .clicked()
                 {
                     *profile_override = None;
                 }
-                for profile in ColorProfile::ALL {
+                for profile in ProfilePreset::ALL {
                     ui.selectable_value(profile_override, Some(profile), profile.label());
                 }
             });
 
-        ui.label("Source -> linear scRGB matrix:");
         let active_primaries = profile_override
-            .map(ColorProfile::definition)
-            .unwrap_or(detected_primaries);
-        for row in source_to_scrgb_matrix_for_primaries(active_primaries).to_f32_rows() {
+            .map(ProfilePreset::definition)
+            .or(detected_primaries);
+        ui.label("Source -> linear scRGB matrix:");
+        for row in active_primaries
+            .map(source_to_scrgb_matrix_for_primaries)
+            .unwrap_or_else(Matrix3::identity)
+            .to_f32_rows()
+        {
             ui.monospace(format!("[ {:+.6} {:+.6} {:+.6} ]", row[0], row[1], row[2]));
         }
         ui.label(format!(
             "Active transfer function: {}",
             if loaded_image.eotf == EotfType::LinearSrgb {
-                active_profile.label()
+                profile_override
+                    .map(ProfilePreset::transfer_function)
+                    .unwrap_or(loaded_image.source_transfer)
+                    .label()
             } else {
                 loaded_image.eotf.label()
             }
@@ -558,19 +566,19 @@ impl RenderState {
             size_in_pixels: [self.surface_config.width, self.surface_config.height],
             pixels_per_point: self.window.scale_factor() as f32,
         };
-        let active_profile = self.profile_override.unwrap_or(self.detected_profile);
         let active_primaries = self
             .profile_override
-            .map(ColorProfile::definition)
-            .unwrap_or(self.loaded_image.primaries);
-        let color_matrix = source_to_scrgb_matrix_for_primaries(active_primaries).to_wgsl_columns();
+            .map(ProfilePreset::definition)
+            .or(self.loaded_image.primaries);
+        let color_matrix = active_primaries
+            .map(source_to_scrgb_matrix_for_primaries)
+            .unwrap_or_else(Matrix3::identity)
+            .to_wgsl_columns();
         let active_eotf = self.loaded_image.eotf;
         let active_source_transfer = if active_eotf == EotfType::LinearSrgb {
-            if self.loaded_image.source_transfer > 2.5 {
-                self.loaded_image.source_transfer
-            } else {
-                active_profile.transfer_function()
-            }
+            self.profile_override
+                .map(ProfilePreset::transfer_function)
+                .unwrap_or(self.loaded_image.source_transfer)
         } else {
             self.loaded_image.source_transfer
         };
@@ -579,7 +587,7 @@ impl RenderState {
             self.hdr_multiplier,
             color_matrix,
             active_eotf.uniform_value(),
-            active_source_transfer,
+            active_source_transfer.uniform_value(),
         );
 
         for (texture_id, image_deltas) in &full_output.textures_delta.set {

@@ -14,6 +14,7 @@ The current uniform is declared in Rust as:
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct ColorUniform {
     hdr_multiplier: [f32; 4],
+  eotf_type: [f32; 4],
   source_transfer: [f32; 4],
     color_matrix: [f32; 12],
 }
@@ -24,6 +25,7 @@ The matching WGSL declaration is:
 ```wgsl
 struct ColorUniform {
     hdr_multiplier: vec4<f32>,
+  eotf_type: vec4<f32>,
   source_transfer: vec4<f32>,
     color_matrix: mat3x3<f32>,
 };
@@ -52,18 +54,19 @@ The fourth float-sized slot is padding.
 
 ## Byte map for `ColorUniform`
 
-The current structure occupies 80 bytes:
+The current structure occupies 96 bytes:
 
 ```text
 Byte offset  Size       Meaning
 -----------  ---------  ---------------------------------
 0            16 bytes   hdr_multiplier = vec4<f32>
-16           16 bytes   source_transfer = vec4<f32>
-32           16 bytes   color_matrix column 0: m00, m10, m20, padding
-48           16 bytes   color_matrix column 1: m01, m11, m21, padding
-64           16 bytes   color_matrix column 2: m02, m12, m22, padding
+16           16 bytes   eotf_type = vec4<f32>
+32           16 bytes   source_transfer = vec4<f32>
+48           16 bytes   color_matrix column 0: m00, m10, m20, padding
+64           16 bytes   color_matrix column 1: m01, m11, m21, padding
+80           16 bytes   color_matrix column 2: m02, m12, m22, padding
 -----------  ---------
-0..79        80 bytes   complete uniform payload
+0..95        96 bytes   complete uniform payload
 ```
 
 The padding is not optional. Sending only nine tightly packed matrix floats
@@ -95,8 +98,8 @@ zero values in the array are padding, not color data.
 `#[repr(C)]` makes Rust preserve the declared field order. `bytemuck::Pod`
 and `bytemuck::Zeroable` allow the structure to be safely viewed as its raw
 bytes for `write_buffer`. In this implementation the array contains its own
-per-column padding, and the preceding `hdr_multiplier` and `source_transfer`
-fields occupy the first two 16-byte slots.
+per-column padding, and the preceding `hdr_multiplier`, `eotf_type`, and
+`source_transfer` fields occupy the first three 16-byte slots.
 
 ## Upload sequence
 
@@ -110,7 +113,7 @@ Matrix3::to_wgsl_columns()
 [f32; 12] with 3 padded columns
           |
           v
-ColorUniform = [f32; 4] + [f32; 4] + [f32; 12]
+ColorUniform = [f32; 4] + [f32; 4] + [f32; 4] + [f32; 12]
           |
           v
 bytemuck::bytes_of(&uniform)
@@ -119,7 +122,7 @@ bytemuck::bytes_of(&uniform)
 queue.write_buffer(&uniform_buffer, 0, bytes)
           |
           v
-WGSL color.source_transfer + color.color_matrix * source_rgb
+WGSL color.eotf_type + color.source_transfer + color.color_matrix * source_rgb
 ```
 
 The buffer is created with `UNIFORM | COPY_DST`. `COPY_DST` is what permits
@@ -138,15 +141,16 @@ column form before uploading.
 ### Keep struct fields in the same order
 
 The Rust `hdr_multiplier` field begins at byte 0 because WGSL expects the first
-member to be a 16-byte `vec4`. `source_transfer` begins at byte 16 and the
-matrix begins at byte 32. Reordering fields would change those offsets and
-cause shader validation or incorrect rendering.
+member to be a 16-byte `vec4`. `eotf_type` begins at byte 16, `source_transfer`
+at byte 32, and the matrix begins at byte 48. Reordering fields would change
+those offsets and cause shader validation or incorrect rendering.
 
 ### Keep encoded and linear image values distinct
 
-`LoadedImage::pixels` is a normalized linear RGBA buffer for CPU consumers.
-`LoadedImage::encoded_pixels` is the normalized file representation uploaded
-to the FP16 sampled texture. The shader applies the EOTF selected by
+`LoadedImage::pixels` is a normalized linear RGBA buffer when the source
+transfer is known, and preserves encoded values when it is unknown.
+`LoadedImage::encoded_pixels` is the normalized file representation uploaded to
+the FP16 sampled texture. The shader applies the EOTF selected by `eotf_type` and
 `source_transfer` before multiplying by the HDR multiplier and matrix. Do not
 upload the linear buffer to this shader path or it would be linearized twice.
 
@@ -166,7 +170,7 @@ render pipeline remains unchanged.
 
 ### Prefer a storage buffer for large diagnostic data
 
-The current 80-byte uniform is ideal for a few constants. It is not a good
+The current 96-byte uniform is ideal for a few constants. It is not a good
 place for a complete image or readback result. Larger arrays belong in a
 storage buffer or sampled texture, with their own layout and synchronization
 rules.
