@@ -1,0 +1,22 @@
+[package]
+name = "theia-gui"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "theia"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+egui = "0.36.1"
+egui-wgpu = "0.36.1"
+egui-winit = "0.36.1"
+pollster = "0.4.0"
+rfd = "0.15"
+theia-codecs = { path = "../theia-codecs" }
+theia-core = { path = "../theia-core" }
+theia-render-wgpu = { path = "../theia-render-wgpu" }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+winit = "0.30.12"

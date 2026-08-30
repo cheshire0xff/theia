@@ -35,5 +35,5 @@ still renegotiate between SDR and scRGB modes when the monitor changes.
 For diagnostics, run:
 
 ```powershell
-cargo run -- --debug
+cargo run -p theia-gui -- --debug
 ```

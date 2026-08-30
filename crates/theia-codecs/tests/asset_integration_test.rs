@@ -1,47 +1,34 @@
 use std::path::Path;
 
-use theia::assets::AssetScanner;
-use theia::color::{EotfType, ProfilePreset, TransferFunction};
-use theia::decoder::{BitDepth, CicpMetadata, load_image_from_path};
+use theia_codecs::{BitDepth, CicpMetadata, load_image_from_path};
+use theia_core::color::{EotfType, ProfilePreset, TransferFunction};
 
 fn test_assets_dir() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("test_assets")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test_assets")
 }
 
 #[test]
 fn discovers_and_decodes_checked_in_assets() {
-    let assets = AssetScanner::discover_local_assets(&test_assets_dir());
-    assert!(
-        assets.len() >= 8,
-        "expected the checked-in sample image set"
-    );
-
-    let extensions = assets
-        .iter()
-        .filter_map(|path| path.extension().and_then(|extension| extension.to_str()))
-        .map(str::to_ascii_lowercase)
-        .collect::<Vec<_>>();
-    assert!(extensions.iter().any(|extension| extension == "png"));
-    assert!(extensions.iter().any(|extension| extension == "jpg"));
-    assert!(extensions.iter().any(|extension| extension == "avif"));
+    let test_assets = test_assets_dir();
+    let assets = [
+        test_assets.join("tbgn2c16.png"),
+        test_assets.join("Shoes-AdobeRGB.jpg"),
+        test_assets.join("P3-sRGB-color-ring.png"),
+        test_assets.join("hdr_cosmos01650_cicp9-16-9_yuv420_limited_qp10.avif"),
+    ];
 
     for path in assets {
         let image = load_image_from_path(&path).expect("sample image should decode");
         assert!(image.width > 0);
         assert!(image.height > 0);
         assert!((1..=4).contains(&image.channels));
-        assert_eq!(
-            image.pixels.len(),
-            (image.width * image.height * 4) as usize
-        );
+        assert_eq!(image.pixels.len(), (image.width * image.height * 4) as usize);
         assert_eq!(image.encoded_pixels.len(), image.pixels.len());
         assert!(image.pixels.iter().all(|sample| sample.is_finite()));
-        assert!(
-            image
-                .encoded_pixels
-                .iter()
-                .all(|sample| sample.is_finite() && (0.0..=1.0).contains(sample))
-        );
+        assert!(image
+            .encoded_pixels
+            .iter()
+            .all(|sample| sample.is_finite() && (0.0..=1.0).contains(sample)));
     }
 }
 
@@ -74,10 +61,7 @@ fn preserves_sixteen_bit_sample_metadata() {
     let image = load_image_from_path(&test_assets_dir().join("tbgn2c16.png"))
         .expect("16-bit PNG should decode");
     assert_eq!(image.bit_depth, BitDepth::Sixteen);
-    assert_eq!(
-        image.pixels.len(),
-        (image.width * image.height * 4) as usize
-    );
+    assert_eq!(image.pixels.len(), (image.width * image.height * 4) as usize);
 }
 
 #[test]

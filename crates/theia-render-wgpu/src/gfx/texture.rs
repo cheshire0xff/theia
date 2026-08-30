@@ -1,8 +1,8 @@
 use half::f16;
 use wgpu;
 
-use crate::color::ICC_TRANSFER_LUT_SIZE;
-use crate::decoder::LoadedImage;
+use theia_codecs::LoadedImage;
+use theia_core::color::ICC_TRANSFER_LUT_SIZE;
 
 pub struct GfxTexture {
     pub texture: wgpu::Texture,

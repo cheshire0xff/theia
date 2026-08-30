@@ -1,24 +1,9 @@
-[package]
-name = "theia"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-bytemuck = { version = "1.25.0", features = ["derive"] }
-clap = { version = "4.5", features = ["derive"] }
-egui = "0.36.1"
-egui-wgpu = "0.36.1"
-egui-winit = "0.36.1"
-half = { version = "2.6", features = ["bytemuck"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
-moxcms = "0.2"
-png = "0.18"
-pollster = "0.4.0"
-rgb = "0.8"
-rfd = "0.15"
-zenavif = "0.1.6"
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-wgpu = "30.0.1"
-winit = "0.30.12"
-zenpixels = "0.2"
+[workspace]
+members = [
+	"crates/theia-core",
+	"crates/theia-codecs",
+	"crates/theia-render-wgpu",
+	"crates/theia-gui",
+	"crates/theia-cli",
+]
+resolver = "3"

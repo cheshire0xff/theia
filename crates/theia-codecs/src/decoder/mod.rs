@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 
-use crate::color::{
+use theia_core::color::{
     EotfType, IccTransferLut, Primaries, ProfilePreset, TransferFunction, linearize_rgb,
 };
 
@@ -375,7 +375,7 @@ fn detect_colorimetry(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::color::linearize_channel;
+    use theia_core::color::linearize_channel;
 
     #[test]
     fn transfer_functions_map_black_and_white() {

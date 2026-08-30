@@ -2,12 +2,12 @@
 
 ## Scope
 
-Theia is a Rust application using `winit` for the native window, `wgpu` for GPU
+Theia is a Rust workspace using `winit` for the native window, `wgpu` for GPU
 rendering, and `egui` for the inspector UI. The viewer loads PNG, JPEG, WebP,
-and AVIF images, including 16-bit PNG plus 8/10/12-bit AVIF samples, into a
-reusable library boundary. The binary owns the native window and UI; the
-library exposes image decoding, asset discovery, color math, and GPU
-texture/pipeline building blocks for a future headless `theia-cli`.
+and AVIF images, including 16-bit PNG plus 8/10/12-bit AVIF samples. Shared
+color math, codecs, and GPU resources are separate crates, so the GUI and
+headless CLI can reuse the same image pipeline without sharing UI lifecycle
+dependencies.
 
 ## High-level data flow
 
@@ -64,7 +64,7 @@ texture/pipeline building blocks for a future headless `theia-cli`.
                     +---------------------+
 ```
 
-`LoadedImage` retains two normalized RGBA buffers. `pixels` contains linear
+`LoadedImage` in `theia-codecs` retains two normalized RGBA buffers. `pixels` contains linear
 values when the source transfer is known and otherwise preserves the encoded
 source values; `encoded_pixels` is uploaded as FP16 to the GPU so the shader
 can apply the selected source transfer function exactly once. AVIF CICP
@@ -82,49 +82,25 @@ aspect-ratio fitting is not yet a separate display mode.
 ## Runtime modules
 
 ```text
-src/main.rs
+crates/theia-core
+    color math, profiles, primaries, EOTFs, ICC transfer LUTs
     |
-    +--> src/app.rs
-    |       winit ApplicationHandler
-    |       creates the native window and egui UI
-    |       discovers local assets
-    |       handles open/drop events
-    |       owns RenderState and frame submission
+    +--> crates/theia-codecs
+    |       PNG/JPEG/WebP/AVIF decoding and decoded image metadata
+    |       |
+    |       +--> crates/theia-cli
+    |               headless inspection now; future batch conversion commands
     |
-    +--> src/lib.rs
-            reusable library boundary
-            |
-            +--> src/assets.rs
-            |       local test-asset discovery
-            |
-            +--> src/decoder/mod.rs
-            |       PNG/JPEG/WebP/AVIF decoding
-            |       normalized RGBA buffers and ICC/CICP metadata
-            |
-            +--> src/color/mod.rs
-            |       ProfilePreset and TransferFunction
-            |       standard and dynamic primaries
-            |       RGB/XYZ matrix construction and EOTFs
-            |
-            +--> src/gfx/mod.rs
-                    reusable wgpu modules only
-                    |
-                    +--> src/gfx/pipeline.rs
-                    |       ColorUniform
-                    |       uniform and texture bind groups
-                    |       fullscreen image pipeline
-                    |
-                    +--> src/gfx/texture.rs
-                    |       FP16 texture upload and sampler
-                    |
-                    +--> src/gfx/swapchain.rs
-                            FP16 scRGB selection
-                            SDR fallback selection
+    +--> crates/theia-render-wgpu
+      FP16 texture upload, fullscreen pipeline, surface selection
+      |
+      +--> crates/theia-gui
+        winit application lifecycle, egui inspector, local assets
 ```
 
 ## Frame sequence
 
-1. `App::resumed` creates the native window and scans `test_assets/`.
+1. `theia-gui::App::resumed` creates the native window and scans `test_assets/`.
 2. The first discovered sample is decoded when available; otherwise a 1x1
    placeholder is used.
 3. `RenderState::new` creates the `wgpu` instance, surface, adapter, device,
@@ -177,19 +153,20 @@ application-level resize hack.
 
 ## Ownership and boundaries
 
-- `App` owns the winit lifecycle, event-loop decisions, asset discovery, and
-  initial image loading.
-- Binary-only `RenderState` owns the window handle, egui state, GPU resources,
+- `theia-gui::App` owns the winit lifecycle, event-loop decisions, asset
+  discovery, and initial image loading.
+- GUI-only `RenderState` owns the window handle, egui state, GPU resources,
   current image, and rendering settings.
-- The public library does not publish winit or egui code. `src/gfx` contains
-  only reusable wgpu resources and surface policy.
+- `theia-core`, `theia-codecs`, and `theia-render-wgpu` publish no winit or
+  egui code. The renderer crate contains only reusable wgpu resources and
+  surface policy.
 - `ProfilePreset` is a small set of explicit UI assumptions. Copying it into
   the UI closure avoids borrowing the whole renderer while egui builds a
   frame.
 - `HdrPipeline` owns the GPU uniform buffer, image pipeline, and bind groups.
   Updating values or replacing `GfxTexture` does not rebuild the render
   pipeline.
-- `LoadedImage` is the decoder/engine boundary. It owns CPU pixel buffers and
+- `LoadedImage` is the codec/render boundary. It owns CPU pixel buffers and
   metadata without depending on a window or GPU device.
 - The surface configuration is negotiated at runtime because capabilities can
   differ between adapters, backends, and monitors.

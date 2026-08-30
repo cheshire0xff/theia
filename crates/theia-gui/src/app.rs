@@ -12,15 +12,15 @@ use winit::event::WindowEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowAttributes, WindowId};
 
-use theia::assets::AssetScanner;
-use theia::color::{
+use crate::assets::AssetScanner;
+use theia_core::color::{
     EotfType, Matrix3, Primaries, ProfilePreset, eotf_rgb, linearize_rgb,
     source_to_scrgb_matrix_for_primaries,
 };
-use theia::decoder::{LoadedImage, load_image_from_path};
-use theia::gfx::pipeline::HdrPipeline;
-use theia::gfx::swapchain::{self, SurfaceMode};
-use theia::gfx::texture::GfxTexture;
+use theia_codecs::{LoadedImage, load_image_from_path};
+use theia_render_wgpu::gfx::pipeline::HdrPipeline;
+use theia_render_wgpu::gfx::swapchain::{self, SurfaceMode};
+use theia_render_wgpu::gfx::texture::GfxTexture;
 
 const INITIAL_SIZE: PhysicalSize<u32> = PhysicalSize::new(1280, 720);
 

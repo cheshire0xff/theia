@@ -4,7 +4,9 @@ use rgb::{Rgb, Rgba};
 use zenavif::{DecoderConfig, ImageInfo, ManagedAvifDecoder, PixelBuffer, Unstoppable};
 use zenpixels::PixelDescriptor;
 
-use crate::color::{EotfType, Primaries, ProfilePreset, TransferFunction, eotf_rgb, linearize_rgb};
+use theia_core::color::{
+    EotfType, IccTransferLut, Primaries, ProfilePreset, TransferFunction, eotf_rgb, linearize_rgb,
+};
 
 use super::{BitDepth, CicpMetadata, DecodedImage, EngineError, detect_colorimetry};
 
@@ -141,7 +143,7 @@ fn append_pixel_buffer(
     bit_depth: u8,
     eotf: EotfType,
     source_transfer: TransferFunction,
-    transfer_lut: Option<&crate::color::IccTransferLut>,
+    transfer_lut: Option<&IccTransferLut>,
     encoded_pixels: &mut Vec<f32>,
     linear_pixels: &mut Vec<f32>,
 ) -> Result<(), EngineError> {
@@ -240,7 +242,7 @@ fn append_encoded_pixel(
     encoded: [f32; 4],
     eotf: EotfType,
     source_transfer: TransferFunction,
-    transfer_lut: Option<&crate::color::IccTransferLut>,
+    transfer_lut: Option<&IccTransferLut>,
     encoded_pixels: &mut Vec<f32>,
     linear_pixels: &mut Vec<f32>,
 ) {

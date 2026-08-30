@@ -1,4 +1,5 @@
 mod app;
+mod assets;
 
 use app::App;
 use clap::Parser;

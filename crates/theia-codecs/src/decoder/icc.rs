@@ -1,6 +1,6 @@
 use moxcms::{ColorProfile as MoxcmsColorProfile, Xyz};
 
-use crate::color::{
+use theia_core::color::{
     Chromaticity, ICC_TRANSFER_LUT_SIZE, IccTransferLut, Matrix3, Primaries, WhitePoint,
 };
 

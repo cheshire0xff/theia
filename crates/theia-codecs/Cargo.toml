@@ -1,0 +1,13 @@
+[package]
+name = "theia-codecs"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+moxcms = "0.2"
+png = "0.18"
+rgb = "0.8"
+theia-core = { path = "../theia-core" }
+zenavif = "0.1.6"
+zenpixels = "0.2"

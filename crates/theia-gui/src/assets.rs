@@ -6,9 +6,6 @@ pub struct AssetScanner;
 
 impl AssetScanner {
     pub fn discover_local_assets(dir: &Path) -> Vec<PathBuf> {
-        // A missing test-assets directory is a normal state for an installed
-        // application, so discovery returns an empty list instead of failing
-        // application startup.
         let mut assets = Vec::new();
         collect_assets(dir, &mut assets);
         assets.sort_by_key(|path| path.to_string_lossy().to_ascii_lowercase());

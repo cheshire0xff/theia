@@ -3219,27 +3219,57 @@ dependencies = [
 ]
 
 [[package]]
-name = "theia"
+name = "theia-cli"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
+ "clap",
+ "theia-codecs",
+]
+
+[[package]]
+name = "theia-codecs"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "moxcms 0.2.3",
+ "png",
+ "rgb",
+ "theia-core",
+ "zenavif",
+ "zenpixels",
+]
+
+[[package]]
+name = "theia-core"
+version = "0.1.0"
+
+[[package]]
+name = "theia-gui"
+version = "0.1.0"
+dependencies = [
  "clap",
  "egui",
  "egui-wgpu",
  "egui-winit",
- "half",
- "image",
- "moxcms 0.2.3",
- "png",
  "pollster",
  "rfd",
- "rgb",
+ "theia-codecs",
+ "theia-core",
+ "theia-render-wgpu",
  "tracing",
  "tracing-subscriber",
- "wgpu",
  "winit",
- "zenavif",
- "zenpixels",
+]
+
+[[package]]
+name = "theia-render-wgpu"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "half",
+ "theia-codecs",
+ "theia-core",
+ "wgpu",
 ]
 
 [[package]]
