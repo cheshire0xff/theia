@@ -1,17 +1,37 @@
 use moxcms::{ColorProfile as MoxcmsColorProfile, Xyz};
 
-use crate::color::{Chromaticity, Matrix3, Primaries, WhitePoint};
+use crate::color::{
+    Chromaticity, ICC_TRANSFER_LUT_SIZE, IccTransferLut, Matrix3, Primaries, WhitePoint,
+};
 
-/// Parse the ICC `rXYZ`, `gXYZ`, `bXYZ`, and `wtpt` tags into source
-/// chromaticities. Binary tag extraction is essential for custom profiles from
-/// cameras, browsers, and display calibrators: their names are not reliable
-/// identifiers, while their measured XYZ colorants are the actual colorimetry.
+pub struct ParsedIccColorimetry {
+    pub primaries: Option<Primaries>,
+    pub transfer_lut: Option<IccTransferLut>,
+}
+
+/// Parse ICC matrix colorants and RGB tone-reproduction curves. Binary tag
+/// extraction is essential for custom profiles from cameras, browsers, and
+/// display calibrators: their names are not reliable identifiers, while their
+/// measured XYZ colorants and TRCs are the actual colorimetry.
 ///
 /// moxcms 0.2 exposes the parsed colorants as fields. It validates the ICC
 /// container and tag bounds before returning the profile, so this function only
 /// needs to reject missing or unusable XYZ values.
 pub fn parse_icc_primaries(icc_bytes: &[u8]) -> Option<Primaries> {
+    parse_icc_colorimetry(icc_bytes)?.primaries
+}
+
+pub fn parse_icc_colorimetry(icc_bytes: &[u8]) -> Option<ParsedIccColorimetry> {
     let profile = MoxcmsColorProfile::new_from_slice(icc_bytes).ok()?;
+    let primaries = parse_primaries(&profile);
+    let transfer_lut = parse_transfer_lut(&profile);
+    Some(ParsedIccColorimetry {
+        primaries,
+        transfer_lut,
+    })
+}
+
+fn parse_primaries(profile: &MoxcmsColorProfile) -> Option<Primaries> {
     let white_point = profile.white_point?;
     let adaptation = bradford_adaptation(profile.image_white_point, white_point)?;
     Some(Primaries::new(
@@ -22,6 +42,23 @@ pub fn parse_icc_primaries(icc_bytes: &[u8]) -> Option<Primaries> {
         xyz_array_to_chromaticity(adaptation.multiply_vector(xyz_to_array(profile.blue_colorant)))?,
         xyz_to_white_point(white_point)?,
     ))
+}
+
+fn parse_transfer_lut(profile: &MoxcmsColorProfile) -> Option<IccTransferLut> {
+    IccTransferLut::from_channels(
+        profile
+            .build_r_linearize_table::<ICC_TRANSFER_LUT_SIZE>()
+            .ok()?
+            .to_vec(),
+        profile
+            .build_g_linearize_table::<ICC_TRANSFER_LUT_SIZE>()
+            .ok()?
+            .to_vec(),
+        profile
+            .build_b_linearize_table::<ICC_TRANSFER_LUT_SIZE>()
+            .ok()?
+            .to_vec(),
+    )
 }
 
 fn xyz_to_array(xyz: Xyz) -> [f64; 3] {

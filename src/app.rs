@@ -276,7 +276,12 @@ impl RenderState {
             .map(ProfilePreset::definition)
             .or(self.loaded_image.primaries);
         let linear = if self.loaded_image.eotf == EotfType::LinearSrgb {
-            linearize_rgb(source, transfer)
+            self.loaded_image
+                .transfer_lut
+                .as_ref()
+                .filter(|_| self.profile_override.is_none())
+                .map(|lut| lut.linearize_rgb(source))
+                .unwrap_or_else(|| linearize_rgb(source, transfer))
         } else {
             eotf_rgb(source, self.loaded_image.eotf)
         };
@@ -359,7 +364,7 @@ impl RenderState {
             loaded_image.bit_depth.bits()
         ));
         ui.label(format!(
-            "Detected color space: {}",
+            "Color space (detected or assumed): {}",
             loaded_image.color_description
         ));
         ui.label(format!("EOTF: {}", loaded_image.eotf.label()));
@@ -377,7 +382,7 @@ impl RenderState {
             if !loaded_image.embedded_profile {
                 "not embedded"
             } else if loaded_image.icc_profile_parsed {
-                "parsed from XYZ tags"
+                "parsed from XYZ/TRC tags"
             } else {
                 "present, color data unavailable"
             }

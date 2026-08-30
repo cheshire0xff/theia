@@ -69,7 +69,9 @@ values when the source transfer is known and otherwise preserves the encoded
 source values; `encoded_pixels` is uploaded as FP16 to the GPU so the shader
 can apply the selected source transfer function exactly once. AVIF CICP
 metadata is retained alongside the decoded pixels, including the color
-primaries, transfer characteristics, matrix coefficients, and range.
+primaries, transfer characteristics, matrix coefficients, and range. ICC
+matrix colorants and per-channel tone curves are retained as well; arbitrary
+ICC tone curves use the LUT path rather than being reduced to a named preset.
 For 10/12-bit AVIF, zenavif returns high-depth RGB/RGBA samples; Theia recovers
 the native integer before dividing by 1023 or 4095. Alpha is expanded and
 passed through unchanged. AVIF decoding runs on a dedicated 8 MiB-stack
@@ -152,6 +154,10 @@ whether an ICC payload was present. The profile selector is an explicit manual
 override for the shader and CPU pixel readout; loading a new image resets it so
 detected primaries and transfers are active again. Unknown colorimetry uses
 identity passthrough until an override is selected.
+Untagged 8-bit JPEGs and
+PNG files without `sRGB`, `gAMA`, or `iCCP` metadata use sRGB as a
+format-defined implicit default; the inspector and load log label that choice
+as assumed rather than embedded.
 
 ## Surface and monitor changes
 

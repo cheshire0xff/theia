@@ -58,14 +58,12 @@ The current structure occupies 96 bytes:
 
 ```text
 Byte offset  Size       Meaning
------------  ---------  ---------------------------------
 0            16 bytes   hdr_multiplier = vec4<f32>
 16           16 bytes   eotf_type = vec4<f32>
 32           16 bytes   source_transfer = vec4<f32>
 48           16 bytes   color_matrix column 0: m00, m10, m20, padding
 64           16 bytes   color_matrix column 1: m01, m11, m21, padding
 80           16 bytes   color_matrix column 2: m02, m12, m22, padding
------------  ---------
 0..95        96 bytes   complete uniform payload
 ```
 
@@ -130,6 +128,13 @@ The buffer is created with `UNIFORM | COPY_DST`. `COPY_DST` is what permits
 render pipeline. The matrix, transfer selector, and HDR multiplier can
 therefore change as the user changes the inspector controls.
 
+ICC profiles add a separate `Rgba16Float` 4096 x 1 texture at group 1,
+binding 2. Its red, green, and blue channels hold the corresponding ICC TRC
+linearization tables; the shared sampler interpolates between entries. Images
+without a usable ICC transfer curve receive an identity table so the bind-group
+layout remains stable, but the shader samples that table only when
+`source_transfer.x` is `5`.
+
 ## Practical pitfalls
 
 ### Do not treat a matrix as nine tightly packed floats
@@ -180,7 +185,7 @@ rules.
 - [src/gfx/pipeline.rs](../src/gfx/pipeline.rs) defines `ColorUniform`, the
   group 0 bind group, and the uniform upload call.
 - [src/gfx/texture.rs](../src/gfx/texture.rs) defines the group 1 texture and
-  sampler resources and uploads decoded pixels.
+  sampler resources and uploads decoded pixels plus the ICC transfer LUT.
 - [src/color/mod.rs](../src/color/mod.rs) performs the matrix math, produces
   the padded column array, and owns the shared transfer functions.
 - [src/decoder/mod.rs](../src/decoder/mod.rs) expands files to RGBA and keeps

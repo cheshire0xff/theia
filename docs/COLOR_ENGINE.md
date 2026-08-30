@@ -30,12 +30,30 @@ encoded values otherwise; the GPU viewer uploads `encoded_pixels` and applies
 the selected EOTF in WGSL so the same source data is not linearized twice.
 
 When an image contains an ICC profile, the decoder uses `moxcms` to parse the
-binary `rXYZ`, `gXYZ`, `bXYZ`, and `wtpt` tags. ICC matrix colorants are stored
-in the D50 PCS, so the decoder applies Bradford adaptation to the profile media
-white point before deriving dynamic `Primaries`. This preserves custom camera
-and display profiles instead of reducing them to a name-based guess. Invalid
-or incomplete ICC data remains explicitly unknown rather than being relabeled
-as sRGB.
+binary `rXYZ`, `gXYZ`, `bXYZ`, `wtpt`, and `rTRC/gTRC/bTRC` tags. ICC matrix
+colorants are stored in the D50 PCS, so the decoder applies Bradford adaptation
+to the profile media white point before deriving dynamic `Primaries`. The three
+TRCs become a 4096-entry per-channel linearization LUT, preserving arbitrary
+parametric and sampled ICC curves instead of reducing them to a named gamma.
+This preserves custom camera and display profiles instead of reducing them to a
+name-based guess. Missing or unusable ICC components remain unknown rather than
+being relabeled as sRGB.
+
+For standard image formats, the decoder also follows their implicit color-space
+rules. An untagged 8-bit JPEG is labeled and processed as `Implicit sRGB`
+because JPEG does not provide an alternate default for that case. A PNG with
+no `sRGB`, `gAMA`, or `iCCP` chunk receives the same explicit label and sRGB
+primaries. A PNG `sRGB` chunk is recognized directly. A PNG `gAMA` chunk is
+reported as present but remains unknown until a general PNG gamma transfer is
+represented by the color engine; it is never silently treated as the metadata-
+free sRGB case.
+
+This is the matrix/TRC portion of ICC color management. `moxcms` also parses
+profile connection-space LUT tags such as `A2B0` and `B2A0`, but the current
+viewer does not execute those full device-link or gamut-mapping pipelines. A
+profile that requires those tags is therefore not claimed to be fully managed;
+the viewer applies only the matrix and curves it can represent and keeps the
+unsupported remainder explicit.
 
 ## Primaries and white points
 
@@ -83,9 +101,10 @@ $$
 
 `ProfilePreset` supplies primaries and a transfer function for explicit UI
 overrides. `TransferFunction` supplies the compact shader identifier: sRGB is
-`0`, Adobe RGB is `1`, Rec.2020 is `2`, linear is `3`, and unknown passthrough
-is `4`. These values are stored in the `source_transfer` `vec4` in the GPU
-uniform.
+`0`, Adobe RGB is `1`, Rec.2020 is `2`, linear is `3`, unknown passthrough is
+`4`, and an ICC per-channel LUT is `5`. These values are stored in the
+`source_transfer` `vec4` in the GPU uniform. The ICC value selects the RGB LUT
+texture; it is not a scalar approximation of the three curves.
 
 ## AVIF bit depth and CICP
 
@@ -116,10 +135,11 @@ CICP transfer characteristic `8` is treated as linear, `16` selects PQ, and
 function; transfer values that are not handled remain `Unknown` and use
 identity passthrough. Internally, characteristic `8` uses the
 `source_transfer` marker `3.0`, while unknown transfer data uses `4.0`; both
-tell WGSL to leave the sampled value unchanged. CICP primaries `1`, `9`, and
-`12` map to sRGB/Rec.709, Rec.2020, and Display P3 respectively. An embedded
-ICC profile still supplies the actual primaries when present; CICP remains
-available as source metadata.
+tell WGSL to leave the sampled value unchanged. An ICC transfer uses marker
+`5.0` and samples the per-channel LUT. CICP primaries `1`, `9`, and `12` map to
+sRGB/Rec.709, Rec.2020, and Display P3 respectively. An embedded ICC profile
+still supplies the actual primaries when present; CICP remains available as
+source metadata.
 
 ## From chromaticity to XYZ
 
@@ -320,9 +340,10 @@ Rec.2020 -> scRGB
 byte order for WGSL by emitting the matrix column by column, with one padding
 `f32` after each three-value column. `ProfilePreset` is limited to fixed UI
 overrides, while `TransferFunction` represents detected transfer state,
-including `Unknown`. `Primaries` carries parsed ICC chromaticities and white
-points, so the matrix path can represent profiles that do not match one of the
-standard definitions.
+including `Unknown` and `Icc`. `Primaries` carries parsed ICC chromaticities
+and white points, while `IccTransferLut` carries the three parsed ICC tone
+curves. The matrix path can therefore represent profiles that do not match one
+of the standard definitions.
 
 The active matrix is calculated on the CPU and uploaded together with the HDR
 multiplier and transfer-function selectors. The shader's `eotf_type` uses

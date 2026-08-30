@@ -1,6 +1,7 @@
 use half::f16;
 use wgpu;
 
+use crate::color::ICC_TRANSFER_LUT_SIZE;
 use crate::decoder::LoadedImage;
 
 pub struct GfxTexture {
@@ -31,6 +32,16 @@ impl GfxTexture {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
             ],
@@ -90,6 +101,58 @@ impl GfxTexture {
         );
 
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let transfer_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ICC Transfer Curve LUT"),
+            size: wgpu::Extent3d {
+                width: ICC_TRANSFER_LUT_SIZE as u32,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let transfer_samples = image
+            .transfer_lut
+            .as_ref()
+            .map(|lut| lut.texture_samples())
+            .unwrap_or_else(|| {
+                let mut samples = Vec::with_capacity(ICC_TRANSFER_LUT_SIZE * 4);
+                for index in 0..ICC_TRANSFER_LUT_SIZE {
+                    let value = index as f32 / (ICC_TRANSFER_LUT_SIZE - 1) as f32;
+                    samples.extend_from_slice(&[value, value, value, 1.0]);
+                }
+                samples
+            })
+            .into_iter()
+            .map(f16::from_f32)
+            .collect::<Vec<_>>();
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &transfer_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            bytemuck::cast_slice(&transfer_samples),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(
+                    (ICC_TRANSFER_LUT_SIZE * 4 * std::mem::size_of::<f16>()) as u32,
+                ),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: ICC_TRANSFER_LUT_SIZE as u32,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        let transfer_view = transfer_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("Loaded Image Sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -111,6 +174,10 @@ impl GfxTexture {
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&transfer_view),
                 },
             ],
         });

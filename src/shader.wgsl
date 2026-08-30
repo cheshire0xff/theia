@@ -9,7 +9,7 @@ struct ColorUniform {
     // x selects linear/sRGB = 0, PQ = 1, or HLG = 2.
     eotf_type: vec4<f32>,
     // x selects the SDR transfer: sRGB = 0, Adobe RGB = 1, Rec.2020 = 2,
-    // linear = 3, or unknown passthrough = 4.
+    // linear = 3, unknown passthrough = 4, or an ICC LUT = 5.
     source_transfer: vec4<f32>,
     // WGSL gives each mat3x3 column a 16-byte stride, matching the three
     // padded vec4 columns in the Rust [f32; 12] payload.
@@ -24,6 +24,9 @@ var image_texture: texture_2d<f32>;
 
 @group(1) @binding(1)
 var image_sampler: sampler;
+
+@group(1) @binding(2)
+var transfer_lut: texture_2d<f32>;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -122,11 +125,29 @@ fn eotf_channel(encoded: f32, eotf_type: f32, source_transfer: f32) -> f32 {
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let sample = textureSample(image_texture, image_sampler, input.uv);
-    let source_rgb = vec3<f32>(
-        eotf_channel(sample.r, color.eotf_type.x, color.source_transfer.x),
-        eotf_channel(sample.g, color.eotf_type.x, color.source_transfer.x),
-        eotf_channel(sample.b, color.eotf_type.x, color.source_transfer.x),
-    ) * color.hdr_multiplier.x;
+    var source_rgb: vec3<f32>;
+    if color.eotf_type.x < 0.5 {
+        if color.source_transfer.x > 4.5 {
+            source_rgb = vec3<f32>(
+                textureSample(transfer_lut, image_sampler, vec2<f32>(sample.r, 0.5)).r,
+                textureSample(transfer_lut, image_sampler, vec2<f32>(sample.g, 0.5)).g,
+                textureSample(transfer_lut, image_sampler, vec2<f32>(sample.b, 0.5)).b,
+            );
+        } else {
+            source_rgb = vec3<f32>(
+                eotf_channel(sample.r, color.eotf_type.x, color.source_transfer.x),
+                eotf_channel(sample.g, color.eotf_type.x, color.source_transfer.x),
+                eotf_channel(sample.b, color.eotf_type.x, color.source_transfer.x),
+            );
+        }
+    } else {
+        source_rgb = vec3<f32>(
+            eotf_channel(sample.r, color.eotf_type.x, color.source_transfer.x),
+            eotf_channel(sample.g, color.eotf_type.x, color.source_transfer.x),
+            eotf_channel(sample.b, color.eotf_type.x, color.source_transfer.x),
+        );
+    }
+    source_rgb *= color.hdr_multiplier.x;
     let scrgb_rgb = color.color_matrix * source_rgb;
     return vec4<f32>(scrgb_rgb, sample.a);
 }

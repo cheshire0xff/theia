@@ -86,7 +86,8 @@ fn parses_adobe_rgb_colorant_tags() {
         .expect("Adobe RGB JPEG should decode");
     assert!(image.embedded_profile);
     assert!(image.icc_profile_parsed);
-    assert_eq!(image.source_transfer, TransferFunction::Unknown);
+    assert_eq!(image.source_transfer, TransferFunction::Icc);
+    assert!(image.transfer_lut.is_some());
     let primaries = image.primaries.expect("ICC primaries should be parsed");
     assert!((primaries.red.x - 0.6400).abs() <= 0.002);
     assert!((primaries.red.y - 0.3300).abs() <= 0.002);
@@ -98,6 +99,8 @@ fn parses_display_p3_colorant_tags() {
         .expect("Display P3 PNG should decode");
     assert!(image.embedded_profile);
     assert!(image.icc_profile_parsed);
+    assert_eq!(image.source_transfer, TransferFunction::Icc);
+    assert!(image.transfer_lut.is_some());
     let primaries = image.primaries.expect("ICC primaries should be parsed");
     assert!((primaries.red.x - 0.6800).abs() <= 0.002);
     assert!((primaries.red.y - 0.3200).abs() <= 0.002);

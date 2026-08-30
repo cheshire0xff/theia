@@ -94,6 +94,61 @@ pub const DISPLAY_P3_WHITE_POINT: WhitePoint = D65;
 pub const REC2020_WHITE_POINT: WhitePoint = D65;
 pub const ADOBE_RGB_WHITE_POINT: WhitePoint = D65;
 
+pub const ICC_TRANSFER_LUT_SIZE: usize = 4096;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct IccTransferLut {
+    red: Vec<f32>,
+    green: Vec<f32>,
+    blue: Vec<f32>,
+}
+
+impl IccTransferLut {
+    pub fn from_channels(red: Vec<f32>, green: Vec<f32>, blue: Vec<f32>) -> Option<Self> {
+        if red.len() != ICC_TRANSFER_LUT_SIZE
+            || green.len() != ICC_TRANSFER_LUT_SIZE
+            || blue.len() != ICC_TRANSFER_LUT_SIZE
+            || red
+                .iter()
+                .chain(&green)
+                .chain(&blue)
+                .any(|value| !value.is_finite())
+        {
+            return None;
+        }
+        Some(Self { red, green, blue })
+    }
+
+    pub fn linearize_rgb(&self, encoded: [f32; 3]) -> [f32; 3] {
+        [
+            Self::sample_channel(&self.red, encoded[0]),
+            Self::sample_channel(&self.green, encoded[1]),
+            Self::sample_channel(&self.blue, encoded[2]),
+        ]
+    }
+
+    pub fn texture_samples(&self) -> Vec<f32> {
+        let mut samples = Vec::with_capacity(ICC_TRANSFER_LUT_SIZE * 4);
+        for index in 0..ICC_TRANSFER_LUT_SIZE {
+            samples.extend_from_slice(&[self.red[index], self.green[index], self.blue[index], 1.0]);
+        }
+        samples
+    }
+
+    fn sample_channel(samples: &[f32], encoded: f32) -> f32 {
+        let encoded = if encoded.is_finite() {
+            encoded.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let position = encoded * (samples.len() - 1) as f32;
+        let lower = position.floor() as usize;
+        let upper = (lower + 1).min(samples.len() - 1);
+        let fraction = position - lower as f32;
+        samples[lower] + (samples[upper] - samples[lower]) * fraction
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProfilePreset {
     Srgb,
@@ -109,6 +164,7 @@ pub enum TransferFunction {
     Rec2020,
     Linear,
     Unknown,
+    Icc,
 }
 
 impl TransferFunction {
@@ -119,6 +175,7 @@ impl TransferFunction {
             Self::Rec2020 => "Rec.2020",
             Self::Linear => "Linear",
             Self::Unknown => "Unknown",
+            Self::Icc => "ICC tone curve",
         }
     }
 
@@ -129,6 +186,7 @@ impl TransferFunction {
             Self::Rec2020 => 2.0,
             Self::Linear => 3.0,
             Self::Unknown => 4.0,
+            Self::Icc => 5.0,
         }
     }
 }
@@ -401,7 +459,7 @@ pub fn linearize_channel(encoded: f32, transfer: TransferFunction) -> f32 {
                 ((encoded + (ALPHA - 1.0)) / ALPHA).powf(1.0 / 0.45)
             }
         }
-        TransferFunction::Linear | TransferFunction::Unknown => encoded,
+        TransferFunction::Linear | TransferFunction::Unknown | TransferFunction::Icc => encoded,
     }
 }
 
@@ -534,5 +592,24 @@ mod tests {
         assert_eq!(linearize_rgb(encoded, TransferFunction::Unknown), encoded);
         assert_eq!(TransferFunction::Linear.uniform_value(), 3.0);
         assert_eq!(TransferFunction::Unknown.uniform_value(), 4.0);
+    }
+
+    #[test]
+    fn icc_transfer_lut_keeps_channels_independent() {
+        let mut red = vec![0.0; ICC_TRANSFER_LUT_SIZE];
+        let mut green = vec![0.0; ICC_TRANSFER_LUT_SIZE];
+        let mut blue = vec![0.0; ICC_TRANSFER_LUT_SIZE];
+        for index in 0..ICC_TRANSFER_LUT_SIZE {
+            let value = index as f32 / (ICC_TRANSFER_LUT_SIZE - 1) as f32;
+            red[index] = value;
+            green[index] = value * 0.5;
+            blue[index] = value * 0.25;
+        }
+        let lut = IccTransferLut::from_channels(red, green, blue).expect("valid ICC LUT");
+        let linear = lut.linearize_rgb([0.5, 0.5, 0.5]);
+
+        assert!((linear[0] - 0.5).abs() < 0.001);
+        assert!((linear[1] - 0.25).abs() < 0.001);
+        assert!((linear[2] - 0.125).abs() < 0.001);
     }
 }

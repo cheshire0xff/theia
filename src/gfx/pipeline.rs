@@ -13,7 +13,7 @@ struct ColorUniform {
     // x selects the shader EOTF: linear/sRGB = 0, PQ = 1, HLG = 2.
     eotf_type: [f32; 4],
     // x selects the SDR transfer: sRGB = 0, Adobe RGB = 1, Rec.2020 = 2,
-    // linear = 3, or unknown passthrough = 4.
+    // linear = 3, unknown passthrough = 4, or an ICC LUT = 5.
     source_transfer: [f32; 4],
     // WGSL stores a mat3x3 as three 16-byte columns. Each column is therefore
     // represented by four f32 values on the Rust side; the fourth value is

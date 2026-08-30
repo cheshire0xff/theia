@@ -1,14 +1,18 @@
 use std::fmt::{Display, Formatter};
+use std::fs::File;
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use image::{DynamicImage, ImageDecoder, ImageReader};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 
-use crate::color::{EotfType, Primaries, ProfilePreset, TransferFunction, linearize_channel};
+use crate::color::{
+    EotfType, IccTransferLut, Primaries, ProfilePreset, TransferFunction, linearize_rgb,
+};
 
 pub mod avif;
 pub mod icc;
 
-use self::icc::parse_icc_primaries;
+use self::icc::parse_icc_colorimetry;
 
 #[derive(Debug)]
 pub enum EngineError {
@@ -77,6 +81,7 @@ pub struct DecodedImage {
     pub primaries: Option<Primaries>,
     pub eotf: EotfType,
     pub source_transfer: TransferFunction,
+    pub transfer_lut: Option<IccTransferLut>,
     pub cicp: Option<CicpMetadata>,
     pub embedded_profile: bool,
     pub icc_profile_parsed: bool,
@@ -106,6 +111,7 @@ impl DecodedImage {
             primaries: Some(ProfilePreset::Srgb.definition()),
             eotf: EotfType::LinearSrgb,
             source_transfer: TransferFunction::Srgb,
+            transfer_lut: None,
             cicp: None,
             embedded_profile: false,
             icc_profile_parsed: false,
@@ -147,6 +153,12 @@ pub fn load_image_from_path(path: &Path) -> Result<DecodedImage, EngineError> {
     }
 
     let reader = ImageReader::open(path)?.with_guessed_format()?;
+    let format = reader.format();
+    let png_metadata = if format == Some(ImageFormat::Png) {
+        Some(read_png_metadata(path)?)
+    } else {
+        None
+    };
     let mut decoder = reader.into_decoder()?;
     let embedded_icc = decoder.icc_profile()?;
     let image = DynamicImage::from_decoder(decoder)?;
@@ -168,7 +180,7 @@ pub fn load_image_from_path(path: &Path) -> Result<DecodedImage, EngineError> {
         }
     };
 
-    let detected = detect_colorimetry(embedded_icc.as_deref());
+    let detected = detect_colorimetry(format, png_metadata, bit_depth, embedded_icc.as_deref());
     let pixel_count = image.width() as usize * image.height() as usize;
     let mut encoded_pixels = Vec::with_capacity(pixel_count * 4);
     let mut pixels = Vec::with_capacity(pixel_count * 4);
@@ -186,6 +198,7 @@ pub fn load_image_from_path(path: &Path) -> Result<DecodedImage, EngineError> {
                         pixel[3] as f32 / 255.0,
                     ],
                     detected.source_transfer,
+                    detected.transfer_lut.as_ref(),
                 );
             }
         }
@@ -202,6 +215,7 @@ pub fn load_image_from_path(path: &Path) -> Result<DecodedImage, EngineError> {
                         pixel[3] as f32 / 65535.0,
                     ],
                     detected.source_transfer,
+                    detected.transfer_lut.as_ref(),
                 );
             }
         }
@@ -224,9 +238,28 @@ pub fn load_image_from_path(path: &Path) -> Result<DecodedImage, EngineError> {
         primaries: detected.primaries,
         eotf: EotfType::LinearSrgb,
         source_transfer: detected.source_transfer,
+        transfer_lut: detected.transfer_lut,
         cicp: None,
         embedded_profile: embedded_icc.is_some(),
         icc_profile_parsed: detected.icc_profile_parsed,
+    })
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct PngMetadata {
+    has_srgb: bool,
+    has_gama: bool,
+}
+
+fn read_png_metadata(path: &Path) -> Result<PngMetadata, EngineError> {
+    let decoder = png::Decoder::new(BufReader::new(File::open(path)?));
+    let reader = decoder.read_info().map_err(|error| {
+        EngineError::Unsupported(format!("could not read PNG color metadata: {error}"))
+    })?;
+    let info = reader.info();
+    Ok(PngMetadata {
+        has_srgb: info.srgb.is_some(),
+        has_gama: info.gama_chunk.is_some(),
     })
 }
 
@@ -235,53 +268,114 @@ fn append_pixel(
     linear_pixels: &mut Vec<f32>,
     encoded: [f32; 4],
     transfer: TransferFunction,
+    transfer_lut: Option<&IccTransferLut>,
 ) {
     encoded_pixels.extend_from_slice(&encoded);
-    linear_pixels.extend_from_slice(&[
-        linearize_channel(encoded[0], transfer),
-        linearize_channel(encoded[1], transfer),
-        linearize_channel(encoded[2], transfer),
-        encoded[3],
-    ]);
+    let linear = transfer_lut
+        .map(|lut| lut.linearize_rgb([encoded[0], encoded[1], encoded[2]]))
+        .unwrap_or_else(|| linearize_rgb([encoded[0], encoded[1], encoded[2]], transfer));
+    linear_pixels.extend_from_slice(&[linear[0], linear[1], linear[2], encoded[3]]);
 }
 
 struct DetectedColorimetry {
     color_description: String,
     primaries: Option<Primaries>,
     source_transfer: TransferFunction,
+    transfer_lut: Option<IccTransferLut>,
     icc_profile_parsed: bool,
 }
 
-fn detect_colorimetry(icc_profile: Option<&[u8]>) -> DetectedColorimetry {
-    let Some(icc_profile) = icc_profile else {
-        return DetectedColorimetry {
-            color_description: "Unknown color space (no embedded ICC profile)".to_owned(),
-            primaries: None,
-            source_transfer: TransferFunction::Unknown,
-            icc_profile_parsed: false,
+fn detect_colorimetry(
+    format: Option<ImageFormat>,
+    png_metadata: Option<PngMetadata>,
+    bit_depth: BitDepth,
+    icc_profile: Option<&[u8]>,
+) -> DetectedColorimetry {
+    if let Some(icc_profile) = icc_profile {
+        let Some(parsed) = parse_icc_colorimetry(icc_profile) else {
+            return DetectedColorimetry {
+                color_description: "Unknown color space (invalid ICC profile)".to_owned(),
+                primaries: None,
+                source_transfer: TransferFunction::Unknown,
+                transfer_lut: None,
+                icc_profile_parsed: false,
+            };
         };
-    };
 
-    let Some(primaries) = parse_icc_primaries(icc_profile) else {
+        let source_transfer = if parsed.transfer_lut.is_some() {
+            TransferFunction::Icc
+        } else {
+            TransferFunction::Unknown
+        };
+        let color_description = match (parsed.primaries.is_some(), parsed.transfer_lut.is_some()) {
+            (true, true) => "ICC profile primaries + tone curves",
+            (true, false) => "ICC profile primaries (transfer curve unavailable)",
+            (false, true) => "ICC profile tone curves (primaries unavailable)",
+            (false, false) => "ICC profile parsed (RGB colorimetry unavailable)",
+        };
         return DetectedColorimetry {
-            color_description: "Unknown color space (invalid ICC profile)".to_owned(),
-            primaries: None,
-            source_transfer: TransferFunction::Unknown,
+            color_description: color_description.to_owned(),
+            primaries: parsed.primaries,
+            source_transfer,
+            transfer_lut: parsed.transfer_lut,
+            icc_profile_parsed: true,
+        };
+    }
+
+    if let Some(PngMetadata { has_srgb: true, .. }) = png_metadata {
+        return DetectedColorimetry {
+            color_description: "PNG sRGB chunk (sRGB)".to_owned(),
+            primaries: Some(ProfilePreset::Srgb.definition()),
+            source_transfer: TransferFunction::Srgb,
+            transfer_lut: None,
             icc_profile_parsed: false,
         };
-    };
+    }
+
+    if let Some(PngMetadata { has_gama: true, .. }) = png_metadata {
+        return DetectedColorimetry {
+            color_description:
+                "Unknown color space (PNG gAMA metadata; transfer curve unavailable)".to_owned(),
+            primaries: None,
+            source_transfer: TransferFunction::Unknown,
+            transfer_lut: None,
+            icc_profile_parsed: false,
+        };
+    }
+
+    if format == Some(ImageFormat::Jpeg) && bit_depth == BitDepth::Eight {
+        return DetectedColorimetry {
+            color_description: "Implicit sRGB (untagged 8-bit JPEG default)".to_owned(),
+            primaries: Some(ProfilePreset::Srgb.definition()),
+            source_transfer: TransferFunction::Srgb,
+            transfer_lut: None,
+            icc_profile_parsed: false,
+        };
+    }
+
+    if format == Some(ImageFormat::Png) {
+        return DetectedColorimetry {
+            color_description: "Implicit sRGB (PNG has no sRGB/gAMA/iCCP metadata)".to_owned(),
+            primaries: Some(ProfilePreset::Srgb.definition()),
+            source_transfer: TransferFunction::Srgb,
+            transfer_lut: None,
+            icc_profile_parsed: false,
+        };
+    }
 
     DetectedColorimetry {
-        color_description: "ICC profile primaries (transfer curve unavailable)".to_owned(),
-        primaries: Some(primaries),
+        color_description: "Unknown color space (no embedded ICC profile)".to_owned(),
+        primaries: None,
         source_transfer: TransferFunction::Unknown,
-        icc_profile_parsed: true,
+        transfer_lut: None,
+        icc_profile_parsed: false,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::color::linearize_channel;
 
     #[test]
     fn transfer_functions_map_black_and_white() {
@@ -297,9 +391,55 @@ mod tests {
 
     #[test]
     fn missing_profile_stays_unknown() {
-        let detected = detect_colorimetry(None);
+        let detected = detect_colorimetry(None, None, BitDepth::Eight, None);
         assert_eq!(detected.primaries, None);
         assert_eq!(detected.source_transfer, TransferFunction::Unknown);
         assert!(!detected.icc_profile_parsed);
+    }
+
+    #[test]
+    fn untagged_jpeg_uses_implicit_srgb() {
+        let detected = detect_colorimetry(Some(ImageFormat::Jpeg), None, BitDepth::Eight, None);
+
+        assert_eq!(detected.primaries, Some(ProfilePreset::Srgb.definition()));
+        assert_eq!(detected.source_transfer, TransferFunction::Srgb);
+        assert_eq!(
+            detected.color_description,
+            "Implicit sRGB (untagged 8-bit JPEG default)"
+        );
+    }
+
+    #[test]
+    fn metadata_free_png_uses_implicit_srgb() {
+        let detected = detect_colorimetry(
+            Some(ImageFormat::Png),
+            Some(PngMetadata::default()),
+            BitDepth::Eight,
+            None,
+        );
+
+        assert_eq!(detected.primaries, Some(ProfilePreset::Srgb.definition()));
+        assert_eq!(detected.source_transfer, TransferFunction::Srgb);
+        assert_eq!(
+            detected.color_description,
+            "Implicit sRGB (PNG has no sRGB/gAMA/iCCP metadata)"
+        );
+    }
+
+    #[test]
+    fn png_gamma_metadata_does_not_use_implicit_srgb() {
+        let detected = detect_colorimetry(
+            Some(ImageFormat::Png),
+            Some(PngMetadata {
+                has_srgb: false,
+                has_gama: true,
+            }),
+            BitDepth::Eight,
+            None,
+        );
+
+        assert_eq!(detected.primaries, None);
+        assert_eq!(detected.source_transfer, TransferFunction::Unknown);
+        assert!(detected.color_description.contains("gAMA"));
     }
 }
