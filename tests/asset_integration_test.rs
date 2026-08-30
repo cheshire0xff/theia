@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use theia::assets::AssetScanner;
-use theia::color::ColorProfile;
-use theia::decoder::{BitDepth, load_image_from_path};
+use theia::color::{ColorProfile, EotfType};
+use theia::decoder::{BitDepth, CicpMetadata, load_image_from_path};
 
 fn test_assets_dir() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("test_assets")
@@ -23,6 +23,7 @@ fn discovers_and_decodes_checked_in_assets() {
         .collect::<Vec<_>>();
     assert!(extensions.iter().any(|extension| extension == "png"));
     assert!(extensions.iter().any(|extension| extension == "jpg"));
+    assert!(extensions.iter().any(|extension| extension == "avif"));
 
     for path in assets {
         let image = load_image_from_path(&path).expect("sample image should decode");
@@ -35,7 +36,37 @@ fn discovers_and_decodes_checked_in_assets() {
         );
         assert_eq!(image.encoded_pixels.len(), image.pixels.len());
         assert!(image.pixels.iter().all(|sample| sample.is_finite()));
+        assert!(
+            image
+                .encoded_pixels
+                .iter()
+                .all(|sample| sample.is_finite() && (0.0..=1.0).contains(sample))
+        );
     }
+}
+
+#[test]
+fn decodes_hdr_avif_cicp_metadata() {
+    let image = load_image_from_path(
+        &test_assets_dir().join("hdr_cosmos01650_cicp9-16-9_yuv420_limited_qp10.avif"),
+    )
+    .expect("HDR AVIF should decode");
+
+    assert_eq!(image.bit_depth, BitDepth::Ten);
+    assert_eq!(image.color_profile, ColorProfile::Rec2020);
+    assert_eq!(image.eotf, EotfType::Pq);
+    assert_eq!(
+        image.cicp,
+        Some(CicpMetadata {
+            color_primaries: 9,
+            transfer_characteristics: 16,
+            matrix_coefficients: 9,
+            full_range: false,
+        })
+    );
+    assert!(image.encoded_pixels.iter().all(|sample| sample.is_finite()));
+    assert!(image.pixels.iter().all(|sample| sample.is_finite()));
+    assert!(image.profile_name.contains("PQ"));
 }
 
 #[test]

@@ -102,6 +102,31 @@ pub enum ColorProfile {
     Rec2020,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EotfType {
+    LinearSrgb,
+    Pq,
+    Hlg,
+}
+
+impl EotfType {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::LinearSrgb => "Linear / sRGB",
+            Self::Pq => "PQ (SMPTE ST 2084)",
+            Self::Hlg => "HLG (ARIB STD-B67)",
+        }
+    }
+
+    pub const fn uniform_value(self) -> f32 {
+        match self {
+            Self::LinearSrgb => 0.0,
+            Self::Pq => 1.0,
+            Self::Hlg => 2.0,
+        }
+    }
+}
+
 impl ColorProfile {
     pub const ALL: [Self; 4] = [Self::Srgb, Self::DisplayP3, Self::AdobeRgb, Self::Rec2020];
 
@@ -370,6 +395,49 @@ pub fn linearize_rgb(encoded: [f32; 3], profile: ColorProfile) -> [f32; 3] {
     encoded.map(|channel| linearize_channel(channel, profile))
 }
 
+/// Decode a normalized AVIF transfer signal into linear scRGB units.
+///
+/// PQ is absolute: its normalized output represents 0 to 10,000 nits, while
+/// linear scRGB uses 1.0 for the 80-nit SDR reference white. Therefore the
+/// normalized PQ luminance is multiplied by 10,000 / 80 = 125.
+pub fn eotf_channel(encoded: f32, eotf: EotfType) -> f32 {
+    let encoded = encoded.max(0.0);
+    match eotf {
+        EotfType::LinearSrgb => linearize_channel(encoded, ColorProfile::Srgb),
+        EotfType::Pq => eotf_pq(encoded) * 125.0,
+        EotfType::Hlg => eotf_hlg(encoded),
+    }
+}
+
+pub fn eotf_rgb(encoded: [f32; 3], eotf: EotfType) -> [f32; 3] {
+    encoded.map(|channel| eotf_channel(channel, eotf))
+}
+
+pub fn eotf_pq(encoded: f32) -> f32 {
+    const M1: f32 = 2610.0 / 16384.0;
+    const M2: f32 = 2523.0 / 32.0;
+    const C1: f32 = 3424.0 / 4096.0;
+    const C2: f32 = 2413.0 / 128.0;
+    const C3: f32 = 2392.0 / 128.0;
+
+    let encoded = encoded.max(0.0);
+    let powered = encoded.powf(1.0 / M2);
+    ((powered - C1).max(0.0) / (C2 - C3 * powered).max(f32::EPSILON)).powf(1.0 / M1)
+}
+
+pub fn eotf_hlg(encoded: f32) -> f32 {
+    const A: f32 = 0.17883277;
+    const B: f32 = 0.28466892;
+    const C: f32 = 0.55991073;
+
+    let encoded = encoded.max(0.0);
+    if encoded <= 0.5 {
+        encoded * encoded / 3.0
+    } else {
+        (((encoded - C) / A).exp() + B) / 12.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -434,5 +502,13 @@ mod tests {
             columns,
             [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0,]
         );
+    }
+
+    #[test]
+    fn hdr_eotfs_have_expected_endpoints() {
+        assert_eq!(eotf_pq(0.0), 0.0);
+        assert!((eotf_pq(1.0) - 1.0).abs() < 0.000_001);
+        assert_eq!(eotf_hlg(0.0), 0.0);
+        assert!((eotf_hlg(1.0) - 1.0).abs() < 0.000_001);
     }
 }

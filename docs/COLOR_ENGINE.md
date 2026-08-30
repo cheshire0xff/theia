@@ -23,8 +23,9 @@ mapping or display stage must decide how to handle.
 
 The reusable engine provides transfer-function decoding for sRGB/Rec.709,
 Display P3, Adobe RGB (1998), and Rec.2020 through `linearize_channel` and
-`linearize_rgb`. The decoder keeps both encoded and linear normalized RGBA
-buffers. The CPU `pixels` buffer is linear; the GPU viewer uploads
+`linearize_rgb`. It also decodes AVIF CICP transfer characteristics into
+linear, PQ, or HLG EOTFs. The decoder keeps both encoded and linear normalized
+RGBA buffers. The CPU `pixels` buffer is linear; the GPU viewer uploads
 `encoded_pixels` and applies the selected EOTF in WGSL so the same source data
 is not linearized twice.
 
@@ -81,6 +82,39 @@ $$
 The profile enum also supplies a compact shader identifier: sRGB/P3 is `0`,
 Adobe RGB is `1`, and Rec.2020 is `2`. These values are stored in the
 `source_transfer` `vec4` in the GPU uniform.
+
+## AVIF bit depth and CICP
+
+AVIF is decoded through `zenavif` rather than the `image` crate's 8-bit AVIF
+conversion. `ManagedAvifDecoder::decode_full` supplies RGB/RGBA pixels and
+`ImageInfo`, which carries the CICP color primaries, transfer
+characteristics, matrix coefficients, and full-range flag. The public
+`DecodedImage` keeps this as `CicpMetadata` so the UI and future headless tools
+can inspect the source declaration instead of guessing from a filename.
+
+The decoder supports 8, 10, and 12 bits per channel. zenavif represents its
+10/12-bit RGB output in `u16` with the low bits replicated. Theia reverses that
+expansion and then normalizes the native sample:
+
+$$
+v_{native} = v_{expanded} \gg (16-b), \qquad
+v_{encoded} = \frac{v_{native}}{2^b-1}
+$$
+
+Thus the high-depth denominators are 1023 and 4095, not 65535. `encoded_pixels`
+retains this normalized source value for GPU EOTF conversion. `pixels` contains
+the CPU-side linear result, and alpha remains normalized but is never passed
+through an RGB EOTF.
+
+CICP transfer characteristic `8` is treated as linear, `16` selects PQ, and
+`18` selects HLG. Characteristics `14` and `15` use the Rec.2020 SDR transfer
+function; other unrecognized transfer values fall back to the sRGB transfer
+function and linear/sRGB EOTF. Internally, characteristic `8` uses the
+`source_transfer` marker `3.0`, which tells WGSL to preserve the encoded value
+without applying another transfer function. CICP primaries `1`, `9`, and `12`
+map to sRGB/Rec.709, Rec.2020, and Display P3 respectively. An embedded ICC
+profile still supplies the actual primaries when present; CICP remains
+available as source metadata.
 
 ## From chromaticity to XYZ
 
@@ -285,7 +319,51 @@ chromaticities and white points, so the matrix path can represent profiles
 that do not match one of the standard definitions.
 
 The active matrix is calculated on the CPU and uploaded together with the HDR
-multiplier and transfer-function selector. The shader applies the selected
-EOTF, then performs the final matrix-vector multiplication. The fallback chain
-is: parsed ICC primaries, fixed standard classification when the primaries
-match, and sRGB when the ICC payload cannot be parsed.
+multiplier and transfer-function selectors. The shader's `eotf_type` uses
+`0 = Linear/sRGB`, `1 = PQ`, and `2 = HLG`. It applies the selected EOTF, then
+performs the final matrix-vector multiplication. The fallback chain is: parsed
+ICC primaries, fixed standard classification when the primaries match, and
+sRGB when the ICC payload cannot be parsed.
+
+## HDR EOTFs and scRGB units
+
+The shader and CPU path use the same PQ and HLG equations. Let $E$ be the
+normalized encoded channel. PQ uses the SMPTE ST 2084 constants:
+
+$$
+L_{10000} = \left(\frac{\max(E^{1/m_2}-c_1,0)}
+{c_2-c_3E^{1/m_2}}\right)^{1/m_1}
+$$
+
+where
+
+$$
+m_1=\frac{2610}{16384},\quad m_2=\frac{2523}{32},\quad
+c_1=\frac{3424}{4096},\quad c_2=\frac{2413}{128},\quad
+c_3=\frac{2392}{128}.
+$$
+
+$L_{10000}$ is normalized luminance from zero to 10,000 nits. Linear scRGB
+uses 1.0 for the SDR reference white of 80 nits, so the conversion is:
+
+$$
+scRGB = 125L_{10000} = \frac{nits}{80}, \qquad
+nits = 10000L_{10000}
+$$
+
+Consequently, PQ code value `1.0` becomes `125.0` scRGB and 10,000 nits.
+The multiplier is applied after the EOTF and before the color matrix.
+
+HLG is scene-referred and therefore does not use the absolute PQ multiplier:
+
+$$
+L_{HLG} = \begin{cases}
+E^2/3, & E \le 1/2 \\
+\left(\exp((E-c)/a)+b\right)/12, & E > 1/2
+\end{cases}
+$$
+
+with $a=0.17883277$, $b=0.28466892$, and $c=0.55991073$. Its upper endpoint
+is approximately 1.0 linear scRGB, preserving the 80-nit reference-white
+convention while leaving display-relative HDR behavior to the presentation
+path.

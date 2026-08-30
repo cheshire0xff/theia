@@ -6,7 +6,10 @@
 struct ColorUniform {
     // A vec4 keeps the Rust and WGSL uniform layouts at exactly 16 bytes.
     hdr_multiplier: vec4<f32>,
-    // x selects sRGB/P3 = 0, Adobe RGB = 1, or Rec.2020 = 2.
+    // x selects linear/sRGB = 0, PQ = 1, or HLG = 2.
+    eotf_type: vec4<f32>,
+    // x selects the legacy SDR transfer: sRGB/P3 = 0, Adobe RGB = 1,
+    // or Rec.2020 = 2.
     source_transfer: vec4<f32>,
     // WGSL gives each mat3x3 column a 16-byte stride, matching the three
     // padded vec4 columns in the Rust [f32; 12] payload.
@@ -60,6 +63,9 @@ fn linearize_srgb(encoded: f32) -> f32 {
 }
 
 fn linearize_channel(encoded: f32, transfer: f32) -> f32 {
+    if transfer > 2.5 {
+        return encoded;
+    }
     if transfer < 0.5 {
         return linearize_srgb(encoded);
     }
@@ -76,13 +82,50 @@ fn linearize_channel(encoded: f32, transfer: f32) -> f32 {
     return pow((encoded + alpha - 1.0) / alpha, 1.0 / 0.45);
 }
 
+// SMPTE ST 2084 maps normalized code values to normalized 10,000-nit
+// luminance. Multiplying by 125 converts that luminance to linear scRGB,
+// whose SDR reference white is 80 nits.
+fn eotf_pq(encoded: f32) -> f32 {
+    let m1 = 2610.0 / 16384.0;
+    let m2 = 2523.0 / 32.0;
+    let c1 = 3424.0 / 4096.0;
+    let c2 = 2413.0 / 128.0;
+    let c3 = 2392.0 / 128.0;
+    let powered = pow(max(encoded, 0.0), 1.0 / m2);
+    let numerator = max(powered - c1, 0.0);
+    let denominator = max(c2 - c3 * powered, 0.000001);
+    return pow(numerator / denominator, 1.0 / m1) * 125.0;
+}
+
+// HLG is scene-referred rather than absolute. Its inverse OETF returns a
+// relative linear value, so 1.0 remains the 80-nit scRGB reference white.
+fn eotf_hlg(encoded: f32) -> f32 {
+    let a = 0.17883277;
+    let b = 0.28466892;
+    let c = 0.55991073;
+    if encoded <= 0.5 {
+        return encoded * encoded / 3.0;
+    }
+    return (exp((encoded - c) / a) + b) / 12.0;
+}
+
+fn eotf_channel(encoded: f32, eotf_type: f32, source_transfer: f32) -> f32 {
+    if eotf_type < 0.5 {
+        return linearize_channel(encoded, source_transfer);
+    }
+    if eotf_type < 1.5 {
+        return eotf_pq(encoded);
+    }
+    return eotf_hlg(encoded);
+}
+
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let sample = textureSample(image_texture, image_sampler, input.uv);
     let source_rgb = vec3<f32>(
-        linearize_channel(sample.r, color.source_transfer.x),
-        linearize_channel(sample.g, color.source_transfer.x),
-        linearize_channel(sample.b, color.source_transfer.x),
+        eotf_channel(sample.r, color.eotf_type.x, color.source_transfer.x),
+        eotf_channel(sample.g, color.eotf_type.x, color.source_transfer.x),
+        eotf_channel(sample.b, color.eotf_type.x, color.source_transfer.x),
     ) * color.hdr_multiplier.x;
     let scrgb_rgb = color.color_matrix * source_rgb;
     return vec4<f32>(scrgb_rgb, sample.a);

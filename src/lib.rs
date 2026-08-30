@@ -9,4 +9,7 @@ pub mod color;
 pub mod decoder;
 pub mod gfx;
 
-pub use decoder::{BitDepth, EngineError, LoadedImage, load_image_from_path};
+pub use color::EotfType;
+pub use decoder::{
+    BitDepth, CicpMetadata, DecodedImage, EngineError, LoadedImage, load_image_from_path,
+};

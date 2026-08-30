@@ -13,7 +13,10 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowAttributes, WindowId};
 
 use theia::assets::AssetScanner;
-use theia::color::{ColorProfile, Primaries, linearize_rgb, source_to_scrgb_matrix_for_primaries};
+use theia::color::{
+    ColorProfile, EotfType, Primaries, eotf_rgb, linearize_rgb,
+    source_to_scrgb_matrix_for_primaries,
+};
 use theia::decoder::{LoadedImage, load_image_from_path};
 use theia::gfx::pipeline::HdrPipeline;
 use theia::gfx::swapchain::{self, SurfaceMode};
@@ -25,8 +28,10 @@ const INITIAL_SIZE: PhysicalSize<u32> = PhysicalSize::new(1280, 720);
 struct PixelSample {
     x: u32,
     y: u32,
-    source_rgb: [f32; 3],
-    transformed_scrgb: [f32; 3],
+    encoded_rgb: [f32; 3],
+    source_linear_rgb: [f32; 3],
+    linear_scrgb: [f32; 3],
+    nits: [f32; 3],
 }
 
 struct RenderState {
@@ -271,17 +276,28 @@ impl RenderState {
             .profile_override
             .map(ColorProfile::definition)
             .unwrap_or(self.loaded_image.primaries);
-        let linear = linearize_rgb(source, transfer_profile);
+        let linear = if self.loaded_image.eotf == EotfType::LinearSrgb {
+            if self.loaded_image.source_transfer > 2.5 {
+                source
+            } else {
+                linearize_rgb(source, transfer_profile)
+            }
+        } else {
+            eotf_rgb(source, self.loaded_image.eotf)
+        };
         let transformed = source_to_scrgb_matrix_for_primaries(primaries).multiply_vector(
             linear
                 .map(f64::from)
                 .map(|channel| channel * f64::from(self.hdr_multiplier)),
         );
+        let linear_scrgb = transformed.map(|channel| channel as f32);
         Some(PixelSample {
             x,
             y,
-            source_rgb: linear,
-            transformed_scrgb: transformed.map(|channel| channel as f32),
+            encoded_rgb: source,
+            source_linear_rgb: linear,
+            linear_scrgb,
+            nits: linear_scrgb.map(|channel| channel * 80.0),
         })
     }
 
@@ -311,7 +327,7 @@ impl RenderState {
         ui.separator();
         if ui.button("Open image...").clicked() {
             *open_path = FileDialog::new()
-                .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+                .add_filter("Images", &["png", "jpg", "jpeg", "webp", "avif"])
                 .pick_file();
         }
         if !local_assets.is_empty() {
@@ -348,6 +364,16 @@ impl RenderState {
             "Detected color space: {}",
             loaded_image.profile_name
         ));
+        ui.label(format!("EOTF: {}", loaded_image.eotf.label()));
+        if let Some(cicp) = loaded_image.cicp {
+            ui.label(format!(
+                "CICP: primaries {} | transfer {} | matrix {} | {} range",
+                cicp.color_primaries,
+                cicp.transfer_characteristics,
+                cicp.matrix_coefficients,
+                if cicp.full_range { "full" } else { "limited" }
+            ));
+        }
         ui.label(format!(
             "ICC: {}",
             if !loaded_image.embedded_profile {
@@ -403,7 +429,11 @@ impl RenderState {
         }
         ui.label(format!(
             "Active transfer function: {}",
-            active_profile.label()
+            if loaded_image.eotf == EotfType::LinearSrgb {
+                active_profile.label()
+            } else {
+                loaded_image.eotf.label()
+            }
         ));
         ui.add(egui::Slider::new(hdr_multiplier, 1.0..=10.0).text("HDR Multiplier"));
 
@@ -433,22 +463,25 @@ impl RenderState {
         ));
 
         if let Some(sample) = pixel_sample {
-            let hdr = sample.source_rgb.map(|channel| channel * *hdr_multiplier);
             ui.separator();
             ui.label(format!("Pixel ({}, {})", sample.x, sample.y));
             ui.monospace(format!(
+                "Raw encoded float:   [{:+.6} {:+.6} {:+.6}]",
+                sample.encoded_rgb[0], sample.encoded_rgb[1], sample.encoded_rgb[2]
+            ));
+            ui.monospace(format!(
                 "Source linear:       [{:+.6} {:+.6} {:+.6}]",
-                sample.source_rgb[0], sample.source_rgb[1], sample.source_rgb[2]
+                sample.source_linear_rgb[0],
+                sample.source_linear_rgb[1],
+                sample.source_linear_rgb[2]
             ));
             ui.monospace(format!(
-                "HDR multiplied:      [{:+.6} {:+.6} {:+.6}]",
-                hdr[0], hdr[1], hdr[2]
+                "Linear scRGB:        [{:+.6} {:+.6} {:+.6}]",
+                sample.linear_scrgb[0], sample.linear_scrgb[1], sample.linear_scrgb[2]
             ));
             ui.monospace(format!(
-                "scRGB adjusted:      [{:+.6} {:+.6} {:+.6}]",
-                sample.transformed_scrgb[0],
-                sample.transformed_scrgb[1],
-                sample.transformed_scrgb[2]
+                "Nits (scRGB x 80):   [{:+.2} {:+.2} {:+.2}]",
+                sample.nits[0], sample.nits[1], sample.nits[2]
             ));
         } else {
             ui.label("Move the cursor over the image to inspect a pixel.");
@@ -531,11 +564,22 @@ impl RenderState {
             .map(ColorProfile::definition)
             .unwrap_or(self.loaded_image.primaries);
         let color_matrix = source_to_scrgb_matrix_for_primaries(active_primaries).to_wgsl_columns();
+        let active_eotf = self.loaded_image.eotf;
+        let active_source_transfer = if active_eotf == EotfType::LinearSrgb {
+            if self.loaded_image.source_transfer > 2.5 {
+                self.loaded_image.source_transfer
+            } else {
+                active_profile.transfer_function()
+            }
+        } else {
+            self.loaded_image.source_transfer
+        };
         self.hdr_pipeline.update_uniform(
             &self.queue,
             self.hdr_multiplier,
             color_matrix,
-            active_profile.transfer_function(),
+            active_eotf.uniform_value(),
+            active_source_transfer,
         );
 
         for (texture_id, image_deltas) in &full_output.textures_delta.set {

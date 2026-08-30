@@ -3,8 +3,11 @@ use std::path::{Path, PathBuf};
 
 use image::{DynamicImage, ImageDecoder, ImageReader};
 
-use crate::color::{ColorProfile, Primaries, known_profile_for_primaries, linearize_channel};
+use crate::color::{
+    ColorProfile, EotfType, Primaries, known_profile_for_primaries, linearize_channel,
+};
 
+pub mod avif;
 pub mod icc;
 
 use self::icc::parse_icc_primaries;
@@ -43,6 +46,8 @@ impl From<image::ImageError> for EngineError {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BitDepth {
     Eight,
+    Ten,
+    Twelve,
     Sixteen,
 }
 
@@ -50,13 +55,15 @@ impl BitDepth {
     pub const fn bits(self) -> u8 {
         match self {
             Self::Eight => 8,
+            Self::Ten => 10,
+            Self::Twelve => 12,
             Self::Sixteen => 16,
         }
     }
 }
 
 #[derive(Clone, Debug)]
-pub struct LoadedImage {
+pub struct DecodedImage {
     pub path: PathBuf,
     pub width: u32,
     pub height: u32,
@@ -69,11 +76,24 @@ pub struct LoadedImage {
     pub color_profile: ColorProfile,
     pub profile_name: String,
     pub primaries: Primaries,
+    pub eotf: EotfType,
+    pub source_transfer: f32,
+    pub cicp: Option<CicpMetadata>,
     pub embedded_profile: bool,
     pub icc_profile_parsed: bool,
 }
 
-impl LoadedImage {
+pub type LoadedImage = DecodedImage;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CicpMetadata {
+    pub color_primaries: u8,
+    pub transfer_characteristics: u8,
+    pub matrix_coefficients: u8,
+    pub full_range: bool,
+}
+
+impl DecodedImage {
     pub fn placeholder() -> Self {
         Self {
             path: PathBuf::from("generated placeholder"),
@@ -86,6 +106,9 @@ impl LoadedImage {
             color_profile: ColorProfile::Srgb,
             profile_name: ColorProfile::Srgb.label().to_owned(),
             primaries: ColorProfile::Srgb.definition(),
+            eotf: EotfType::LinearSrgb,
+            source_transfer: ColorProfile::Srgb.transfer_function(),
+            cicp: None,
             embedded_profile: false,
             icc_profile_parsed: false,
         }
@@ -116,7 +139,15 @@ impl LoadedImage {
     }
 }
 
-pub fn load_image_from_path(path: &Path) -> Result<LoadedImage, EngineError> {
+pub fn load_image_from_path(path: &Path) -> Result<DecodedImage, EngineError> {
+    if path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("avif"))
+    {
+        return avif::load_avif_from_path(path);
+    }
+
     let reader = ImageReader::open(path)?.with_guessed_format()?;
     let mut decoder = reader.into_decoder()?;
     let embedded_icc = decoder.icc_profile()?;
@@ -176,6 +207,11 @@ pub fn load_image_from_path(path: &Path) -> Result<LoadedImage, EngineError> {
                 );
             }
         }
+        BitDepth::Ten | BitDepth::Twelve => {
+            return Err(EngineError::Unsupported(
+                "non-AVIF 10/12-bit channels are not supported".to_owned(),
+            ));
+        }
     }
 
     Ok(LoadedImage {
@@ -189,6 +225,9 @@ pub fn load_image_from_path(path: &Path) -> Result<LoadedImage, EngineError> {
         color_profile: detected.color_profile,
         profile_name: detected.profile_name,
         primaries: detected.primaries,
+        eotf: EotfType::LinearSrgb,
+        source_transfer: detected.color_profile.transfer_function(),
+        cicp: None,
         embedded_profile: embedded_icc.is_some(),
         icc_profile_parsed: detected.icc_profile_parsed,
     })

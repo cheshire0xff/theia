@@ -3,11 +3,11 @@
 ## Scope
 
 Theia is a Rust application using `winit` for the native window, `wgpu` for GPU
-rendering, and `egui` for the inspector UI. The viewer loads PNG, JPEG, and
-WebP images, including 16-bit PNG samples, into a reusable library boundary.
-The binary owns the native window and UI; the library exposes image decoding,
-asset discovery, color math, and GPU texture/pipeline building blocks for a
-future headless `theia-cli`.
+rendering, and `egui` for the inspector UI. The viewer loads PNG, JPEG, WebP,
+and AVIF images, including 16-bit PNG plus 8/10/12-bit AVIF samples, into a
+reusable library boundary. The binary owns the native window and UI; the
+library exposes image decoding, asset discovery, color math, and GPU
+texture/pipeline building blocks for a future headless `theia-cli`.
 
 ## High-level data flow
 
@@ -15,13 +15,14 @@ future headless `theia-cli`.
 +---------------------+
 | Image file bytes    |
 | PNG / JPEG / WebP   |
+| AVIF                |
 +----------+----------+
            |
            v
 +---------------------+
 | CPU image decoder   |
 | RGBA expansion      |
-| ICC/profile metadata|
+| ICC/CICP metadata   |
 | encoded + linear f32|
 +----------+----------+
            | LoadedImage
@@ -66,9 +67,14 @@ future headless `theia-cli`.
 `LoadedImage` retains two normalized RGBA buffers. `pixels` contains linear
 values for CPU-side consumers, while `encoded_pixels` is uploaded as FP16 to
 the GPU so the shader can apply the selected source transfer function exactly
-once. Alpha is expanded and passed through unchanged. The current GPU path
-fills the viewport with the sampled image; aspect-ratio fitting is not yet a
-separate display mode.
+once. AVIF CICP metadata is retained alongside the decoded pixels, including
+the color primaries, transfer characteristics, matrix coefficients, and range.
+For 10/12-bit AVIF, zenavif returns high-depth RGB/RGBA samples; Theia recovers
+the native integer before dividing by 1023 or 4095. Alpha is expanded and
+passed through unchanged. AVIF decoding runs on a dedicated 8 MiB-stack
+worker thread to accommodate zenavif's native decoder stack requirements on
+Windows. The current GPU path fills the viewport with the sampled image;
+aspect-ratio fitting is not yet a separate display mode.
 
 ## Runtime modules
 
@@ -89,8 +95,8 @@ src/main.rs
             |       local test-asset discovery
             |
             +--> src/decoder/mod.rs
-            |       PNG/JPEG/WebP decoding
-            |       normalized RGBA buffers and metadata
+            |       PNG/JPEG/WebP/AVIF decoding
+            |       normalized RGBA buffers and ICC/CICP metadata
             |
             +--> src/color/mod.rs
             |       ColorProfile enum
@@ -124,22 +130,25 @@ src/main.rs
 5. `RenderState::render` gathers egui input and builds the inspector UI.
 6. The UI edits the optional fixed `ColorProfile` override and HDR multiplier
   on local copies; embedded ICC primaries are used when no override is set.
-7. The selected matrix, transfer-function identifier, and multiplier are
-   uploaded to group 0 with `Queue::write_buffer`.
+  The multiplier starts at `3.0` and can be adjusted from `1.0` to `10.0`.
+7. The selected matrix, EOTF selector, source transfer identifier, and
+  multiplier are uploaded to group 0 with `Queue::write_buffer`.
 8. The fullscreen WGSL pass samples the group 1 FP16 texture, applies the
-   source EOTF, HDR multiplier, and source-to-scRGB matrix.
+  source EOTF, HDR multiplier, and source-to-scRGB matrix. EOTF `0` is
+  linear/sRGB, `1` is PQ, and `2` is HLG.
 9. egui draws its inspector on top of the image pass.
 10. The command encoder is submitted and the surface texture is presented.
 
 ## Input and interaction
 
-The Open dialog accepts PNG, JPEG, and WebP files. `DroppedFile` events use the
-same decoder and texture replacement path. Files in `test_assets/` are shown in
-the local sample picker. The inspector reports dimensions, source channel
-count, bit depth, detected profile, parsed chromaticities, and whether an ICC
-payload was present. The profile selector is a manual override for the shader
-and CPU pixel readout; loading a new image resets it so the embedded ICC
-primaries are active again.
+The Open dialog accepts PNG, JPEG, WebP, and AVIF files. `DroppedFile` events
+use the same decoder and texture replacement path. Files in `test_assets/` are
+shown in the local sample picker, including the recursive `test_assets/avif`
+fixture corpus. The inspector reports dimensions, source channel count, bit
+depth, detected profile, parsed chromaticities, CICP metadata, EOTF, and
+whether an ICC payload was present. The profile selector is a manual override
+for the shader and CPU pixel readout; loading a new image resets it so embedded
+ICC primaries are active again.
 
 ## Surface and monitor changes
 
