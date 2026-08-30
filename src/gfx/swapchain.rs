@@ -1,5 +1,4 @@
-use egui_wgpu::wgpu;
-use winit::dpi::PhysicalSize;
+use wgpu;
 
 // This enum is application-level metadata. The wgpu configuration stores the
 // actual format and color space, while this value gives the UI a readable name
@@ -31,7 +30,8 @@ pub struct SurfaceSelection {
 pub fn select_surface(
     surface: &wgpu::Surface<'_>,
     adapter: &wgpu::Adapter,
-    size: PhysicalSize<u32>,
+    width: u32,
+    height: u32,
 ) -> Option<SurfaceSelection> {
     // Capabilities describe the formats, color spaces, presentation modes, and
     // alpha modes that this adapter can use with this particular surface.
@@ -94,8 +94,8 @@ pub fn select_surface(
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
             color_space,
-            width: size.width.max(1),
-            height: size.height.max(1),
+            width: width.max(1),
+            height: height.max(1),
             present_mode,
             desired_maximum_frame_latency: 2,
             alpha_mode,

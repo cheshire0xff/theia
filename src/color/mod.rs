@@ -46,26 +46,35 @@ pub const REC2020_PRIMARIES: RgbPrimaries = RgbPrimaries {
     blue: Chromaticity { x: 0.131, y: 0.046 },
 };
 
+pub const ADOBE_RGB_PRIMARIES: RgbPrimaries = RgbPrimaries {
+    red: Chromaticity { x: 0.640, y: 0.330 },
+    green: Chromaticity { x: 0.210, y: 0.710 },
+    blue: Chromaticity { x: 0.150, y: 0.060 },
+};
+
 // These aliases make the reference white explicit for each supported profile.
 // All three profiles use the D65 white point in this prototype.
 pub const SRGB_WHITE_POINT: WhitePoint = D65;
 pub const DISPLAY_P3_WHITE_POINT: WhitePoint = D65;
 pub const REC2020_WHITE_POINT: WhitePoint = D65;
+pub const ADOBE_RGB_WHITE_POINT: WhitePoint = D65;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ColorProfile {
     Srgb,
     DisplayP3,
+    AdobeRgb,
     Rec2020,
 }
 
 impl ColorProfile {
-    pub const ALL: [Self; 3] = [Self::Srgb, Self::DisplayP3, Self::Rec2020];
+    pub const ALL: [Self; 4] = [Self::Srgb, Self::DisplayP3, Self::AdobeRgb, Self::Rec2020];
 
     pub const fn label(self) -> &'static str {
         match self {
             Self::Srgb => "sRGB / Rec.709",
             Self::DisplayP3 => "Display P3",
+            Self::AdobeRgb => "Adobe RGB (1998)",
             Self::Rec2020 => "Rec.2020",
         }
     }
@@ -76,6 +85,7 @@ impl ColorProfile {
         match self {
             Self::Srgb => SRGB_PRIMARIES,
             Self::DisplayP3 => DISPLAY_P3_PRIMARIES,
+            Self::AdobeRgb => ADOBE_RGB_PRIMARIES,
             Self::Rec2020 => REC2020_PRIMARIES,
         }
     }
@@ -84,12 +94,21 @@ impl ColorProfile {
         match self {
             Self::Srgb => SRGB_WHITE_POINT,
             Self::DisplayP3 => DISPLAY_P3_WHITE_POINT,
+            Self::AdobeRgb => ADOBE_RGB_WHITE_POINT,
             Self::Rec2020 => REC2020_WHITE_POINT,
         }
     }
 
     pub fn matrix_to_scrgb(self) -> Matrix3 {
         source_to_scrgb_matrix(self)
+    }
+
+    pub const fn transfer_function(self) -> f32 {
+        match self {
+            Self::Srgb | Self::DisplayP3 => 0.0,
+            Self::AdobeRgb => 1.0,
+            Self::Rec2020 => 2.0,
+        }
     }
 }
 
@@ -256,6 +275,33 @@ pub fn source_to_scrgb_matrix(source_profile: ColorProfile) -> Matrix3 {
     xyz_to_scrgb.multiply(source_to_xyz)
 }
 
+pub fn linearize_channel(encoded: f32, profile: ColorProfile) -> f32 {
+    let encoded = encoded.clamp(0.0, 1.0);
+    match profile {
+        ColorProfile::Srgb | ColorProfile::DisplayP3 => {
+            if encoded <= 0.04045 {
+                encoded / 12.92
+            } else {
+                ((encoded + 0.055) / 1.055).powf(2.4)
+            }
+        }
+        ColorProfile::AdobeRgb => encoded.powf(563.0 / 256.0),
+        ColorProfile::Rec2020 => {
+            const ALPHA: f32 = 1.09929682680944;
+            const BETA: f32 = 0.018053968510807;
+            if encoded < BETA * 4.5 {
+                encoded / 4.5
+            } else {
+                ((encoded + (ALPHA - 1.0)) / ALPHA).powf(1.0 / 0.45)
+            }
+        }
+    }
+}
+
+pub fn linearize_rgb(encoded: [f32; 3], profile: ColorProfile) -> [f32; 3] {
+    encoded.map(|channel| linearize_channel(channel, profile))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,6 +319,30 @@ mod tests {
                 assert_close(*value, expected);
             }
         }
+    }
+
+    #[test]
+    fn display_p3_transform_is_explicit() {
+        let red = source_to_scrgb_matrix(ColorProfile::DisplayP3).multiply_vector([1.0, 0.0, 0.0]);
+        assert_close(red[0], 1.2249401762805598);
+        assert_close(red[1], -0.04205695470968812);
+        assert_close(red[2], -0.01963755459033444);
+    }
+
+    #[test]
+    fn adobe_rgb_transform_is_explicit() {
+        let red = source_to_scrgb_matrix(ColorProfile::AdobeRgb).multiply_vector([1.0, 0.0, 0.0]);
+        assert_close(red[0], 1.3983557439607786);
+        assert_close(red[1], -0.00000000000000002949029909160572);
+        assert_close(red[2], 0.0);
+    }
+
+    #[test]
+    fn rec2020_transform_is_explicit() {
+        let red = source_to_scrgb_matrix(ColorProfile::Rec2020).multiply_vector([1.0, 0.0, 0.0]);
+        assert_close(red[0], 1.660491002108889);
+        assert_close(red[1], -0.124550474521262);
+        assert_close(red[2], -0.018150763354329);
     }
 
     #[test]

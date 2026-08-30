@@ -1,4 +1,6 @@
-use egui_wgpu::wgpu;
+use wgpu;
+
+use super::texture::GfxTexture;
 
 // Uniform buffers commonly use 16-byte alignment. The padding makes the Rust
 // representation match the WGSL representation exactly.
@@ -8,6 +10,8 @@ struct ColorUniform {
     // A vec4 in WGSL maps directly to four contiguous f32 values and has the
     // required 16-byte uniform alignment.
     hdr_multiplier: [f32; 4],
+    // x selects the shader EOTF: sRGB/P3 = 0, Adobe RGB = 1, Rec.2020 = 2.
+    source_transfer: [f32; 4],
     // WGSL stores a mat3x3 as three 16-byte columns. Each column is therefore
     // represented by four f32 values on the Rust side; the fourth value is
     // padding and is ignored by the shader.
@@ -23,7 +27,11 @@ pub struct HdrPipeline {
 impl HdrPipeline {
     // Build the pipeline for the selected surface format. Reusing the format
     // passed to egui-wgpu means both renderers target the same texture format.
-    pub fn new(device: &wgpu::Device, surface_format: wgpu::TextureFormat) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        surface_format: wgpu::TextureFormat,
+        texture_bind_group_layout: &wgpu::BindGroupLayout,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("../shader.wgsl"));
 
         // The bind-group layout is the contract between Rust and WGSL. Binding
@@ -64,7 +72,10 @@ impl HdrPipeline {
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("HDR Test Pipeline Layout"),
-            bind_group_layouts: &[Some(&uniform_bind_group_layout)],
+            bind_group_layouts: &[
+                Some(&uniform_bind_group_layout),
+                Some(texture_bind_group_layout),
+            ],
             immediate_size: 0,
         });
 
@@ -112,9 +123,11 @@ impl HdrPipeline {
         queue: &wgpu::Queue,
         hdr_multiplier: f32,
         color_matrix: [f32; 12],
+        source_transfer: f32,
     ) {
         let uniform = ColorUniform {
             hdr_multiplier: [hdr_multiplier, 0.0, 0.0, 0.0],
+            source_transfer: [source_transfer, 0.0, 0.0, 0.0],
             color_matrix,
         };
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
@@ -123,9 +136,10 @@ impl HdrPipeline {
     // Render a fullscreen triangle. Three vertices cover the whole viewport,
     // so no vertex buffer is needed; the shader creates positions from the
     // built-in vertex index.
-    pub fn render(&self, render_pass: &mut wgpu::RenderPass<'_>) {
+    pub fn render(&self, render_pass: &mut wgpu::RenderPass<'_>, texture: &GfxTexture) {
         render_pass.set_pipeline(&self.render_pipeline);
         render_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+        render_pass.set_bind_group(1, texture.bind_group(), &[]);
         render_pass.draw(0..3, 0..1);
     }
 }
