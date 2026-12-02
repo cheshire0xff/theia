@@ -75,7 +75,8 @@ impl GfxTexture {
         // the shader before the color matrix is applied. Four channels make
         // each texel's row stride unambiguous for queue.write_texture.
         let pixels = image
-            .encoded_pixels
+            .encoded
+            .as_slice()
             .iter()
             .copied()
             .map(f16::from_f32)
@@ -117,6 +118,7 @@ impl GfxTexture {
             view_formats: &[],
         });
         let transfer_samples = image
+            .color
             .transfer_lut
             .as_ref()
             .map(|lut| lut.texture_samples())

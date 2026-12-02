@@ -65,18 +65,58 @@ impl BitDepth {
 }
 
 #[derive(Clone, Debug)]
-pub struct DecodedImage {
-    pub path: PathBuf,
-    pub width: u32,
-    pub height: u32,
-    pub channels: u8,
-    pub bit_depth: BitDepth,
-    /// Pixels are tightly packed normalized RGBA values in row-major order.
-    /// They are linear when the source transfer is known and otherwise retain
-    /// the encoded source values.
-    pub pixels: Vec<f32>,
-    /// Encoded source values retained for GPU-side EOTF conversion.
-    pub encoded_pixels: Vec<f32>,
+pub struct EncodedRgba {
+    samples: Vec<f32>,
+}
+
+impl EncodedRgba {
+    pub fn from_samples(samples: Vec<f32>) -> Self {
+        Self { samples }
+    }
+
+    pub fn as_slice(&self) -> &[f32] {
+        &self.samples
+    }
+
+    pub fn len(&self) -> usize {
+        self.samples.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.samples.is_empty()
+    }
+}
+
+/// Tightly packed, row-major linear RGBA samples derived from the source
+/// encoding. These values are for CPU-side color processing and inspection.
+#[derive(Clone, Debug)]
+pub struct LinearRgba {
+    samples: Vec<f32>,
+}
+
+impl LinearRgba {
+    pub fn from_samples(samples: Vec<f32>) -> Self {
+        Self { samples }
+    }
+
+    pub fn as_slice(&self) -> &[f32] {
+        &self.samples
+    }
+
+    pub fn len(&self) -> usize {
+        self.samples.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.samples.is_empty()
+    }
+}
+
+/// The color interpretation required to turn encoded source samples into
+/// linear values. Keeping it with the image prevents transfer and profile
+/// metadata from being applied to an unrelated buffer.
+#[derive(Clone, Debug)]
+pub struct SourceColorState {
     pub color_description: String,
     pub primaries: Option<Primaries>,
     pub eotf: EotfType,
@@ -85,6 +125,20 @@ pub struct DecodedImage {
     pub cicp: Option<CicpMetadata>,
     pub embedded_profile: bool,
     pub icc_profile_parsed: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct DecodedImage {
+    pub path: PathBuf,
+    pub width: u32,
+    pub height: u32,
+    pub channels: u8,
+    pub bit_depth: BitDepth,
+    /// Normalized source samples retained for GPU-side transfer conversion.
+    pub encoded: EncodedRgba,
+    /// CPU-side linear samples derived from `encoded` using `color`.
+    pub linear: LinearRgba,
+    pub color: SourceColorState,
 }
 
 pub type LoadedImage = DecodedImage;
@@ -105,16 +159,18 @@ impl DecodedImage {
             height: 1,
             channels: 4,
             bit_depth: BitDepth::Eight,
-            pixels: vec![0.0, 0.0, 0.0, 1.0],
-            encoded_pixels: vec![0.0, 0.0, 0.0, 1.0],
-            color_description: "Generated placeholder (sRGB)".to_owned(),
-            primaries: Some(ProfilePreset::Srgb.definition()),
-            eotf: EotfType::LinearSrgb,
-            source_transfer: TransferFunction::Srgb,
-            transfer_lut: None,
-            cicp: None,
-            embedded_profile: false,
-            icc_profile_parsed: false,
+            encoded: EncodedRgba::from_samples(vec![0.0, 0.0, 0.0, 1.0]),
+            linear: LinearRgba::from_samples(vec![0.0, 0.0, 0.0, 1.0]),
+            color: SourceColorState {
+                color_description: "Generated placeholder (sRGB)".to_owned(),
+                primaries: Some(ProfilePreset::Srgb.definition()),
+                eotf: EotfType::LinearSrgb,
+                source_transfer: TransferFunction::Srgb,
+                transfer_lut: None,
+                cicp: None,
+                embedded_profile: false,
+                icc_profile_parsed: false,
+            },
         }
     }
 
@@ -124,9 +180,9 @@ impl DecodedImage {
         }
         let offset = (y as usize * self.width as usize + x as usize) * 4;
         Some([
-            self.pixels[offset],
-            self.pixels[offset + 1],
-            self.pixels[offset + 2],
+            self.linear.as_slice()[offset],
+            self.linear.as_slice()[offset + 1],
+            self.linear.as_slice()[offset + 2],
         ])
     }
 
@@ -136,9 +192,9 @@ impl DecodedImage {
         }
         let offset = (y as usize * self.width as usize + x as usize) * 4;
         Some([
-            self.encoded_pixels[offset],
-            self.encoded_pixels[offset + 1],
-            self.encoded_pixels[offset + 2],
+            self.encoded.as_slice()[offset],
+            self.encoded.as_slice()[offset + 1],
+            self.encoded.as_slice()[offset + 2],
         ])
     }
 }
@@ -232,16 +288,18 @@ pub fn load_image_from_path(path: &Path) -> Result<DecodedImage, EngineError> {
         height: image.height(),
         channels,
         bit_depth,
-        pixels,
-        encoded_pixels,
-        color_description: detected.color_description,
-        primaries: detected.primaries,
-        eotf: EotfType::LinearSrgb,
-        source_transfer: detected.source_transfer,
-        transfer_lut: detected.transfer_lut,
-        cicp: None,
-        embedded_profile: embedded_icc.is_some(),
-        icc_profile_parsed: detected.icc_profile_parsed,
+        encoded: EncodedRgba::from_samples(encoded_pixels),
+        linear: LinearRgba::from_samples(pixels),
+        color: SourceColorState {
+            color_description: detected.color_description,
+            primaries: detected.primaries,
+            eotf: EotfType::LinearSrgb,
+            source_transfer: detected.source_transfer,
+            transfer_lut: detected.transfer_lut,
+            cicp: None,
+            embedded_profile: embedded_icc.is_some(),
+            icc_profile_parsed: detected.icc_profile_parsed,
+        },
     })
 }
 

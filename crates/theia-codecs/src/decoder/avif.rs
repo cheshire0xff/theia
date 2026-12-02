@@ -8,7 +8,10 @@ use theia_core::color::{
     EotfType, IccTransferLut, Primaries, ProfilePreset, TransferFunction, eotf_rgb, linearize_rgb,
 };
 
-use super::{BitDepth, CicpMetadata, DecodedImage, EngineError, detect_colorimetry};
+use super::{
+    BitDepth, CicpMetadata, DecodedImage, EncodedRgba, EngineError, LinearRgba, SourceColorState,
+    detect_colorimetry,
+};
 
 const AVIF_DECODE_STACK_SIZE: usize = 8 * 1024 * 1024;
 
@@ -125,16 +128,18 @@ fn decode_pixels(
         height: pixels.height() as u32,
         channels: 4,
         bit_depth,
-        pixels: linear_pixels,
-        encoded_pixels,
-        color_description: format!("{color_description} / {}", eotf.label()),
-        primaries,
-        eotf,
-        source_transfer,
-        transfer_lut,
-        cicp: Some(cicp),
-        embedded_profile: info.icc_profile.is_some(),
-        icc_profile_parsed,
+        encoded: EncodedRgba::from_samples(encoded_pixels),
+        linear: LinearRgba::from_samples(linear_pixels),
+        color: SourceColorState {
+            color_description: format!("{color_description} / {}", eotf.label()),
+            primaries,
+            eotf,
+            source_transfer,
+            transfer_lut,
+            cicp: Some(cicp),
+            embedded_profile: info.icc_profile.is_some(),
+            icc_profile_parsed,
+        },
     })
 }
 

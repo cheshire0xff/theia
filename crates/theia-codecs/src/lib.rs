@@ -3,5 +3,6 @@
 pub mod decoder;
 
 pub use decoder::{
-    BitDepth, CicpMetadata, DecodedImage, EngineError, LoadedImage, load_image_from_path,
+    BitDepth, CicpMetadata, DecodedImage, EncodedRgba, EngineError, LinearRgba, LoadedImage,
+    SourceColorState, load_image_from_path,
 };

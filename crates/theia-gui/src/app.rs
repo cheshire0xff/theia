@@ -239,7 +239,7 @@ impl RenderState {
                     path = %path.display(),
                     width = image.width,
                     height = image.height,
-                    color = %image.color_description,
+                    color = %image.color.color_description,
                     "image loaded"
                 );
                 self.profile_override = None;
@@ -270,20 +270,21 @@ impl RenderState {
         let transfer = self
             .profile_override
             .map(ProfilePreset::transfer_function)
-            .unwrap_or(self.loaded_image.source_transfer);
+            .unwrap_or(self.loaded_image.color.source_transfer);
         let primaries = self
             .profile_override
             .map(ProfilePreset::definition)
-            .or(self.loaded_image.primaries);
-        let linear = if self.loaded_image.eotf == EotfType::LinearSrgb {
+            .or(self.loaded_image.color.primaries);
+        let linear = if self.loaded_image.color.eotf == EotfType::LinearSrgb {
             self.loaded_image
+                .color
                 .transfer_lut
                 .as_ref()
                 .filter(|_| self.profile_override.is_none())
                 .map(|lut| lut.linearize_rgb(source))
                 .unwrap_or_else(|| linearize_rgb(source, transfer))
         } else {
-            eotf_rgb(source, self.loaded_image.eotf)
+            eotf_rgb(source, self.loaded_image.color.eotf)
         };
         let transformed = primaries
             .map(source_to_scrgb_matrix_for_primaries)
@@ -365,10 +366,10 @@ impl RenderState {
         ));
         ui.label(format!(
             "Color space (detected or assumed): {}",
-            loaded_image.color_description
+            loaded_image.color.color_description
         ));
-        ui.label(format!("EOTF: {}", loaded_image.eotf.label()));
-        if let Some(cicp) = loaded_image.cicp {
+        ui.label(format!("EOTF: {}", loaded_image.color.eotf.label()));
+        if let Some(cicp) = loaded_image.color.cicp {
             ui.label(format!(
                 "CICP: primaries {} | transfer {} | matrix {} | {} range",
                 cicp.color_primaries,
@@ -379,9 +380,9 @@ impl RenderState {
         }
         ui.label(format!(
             "ICC: {}",
-            if !loaded_image.embedded_profile {
+            if !loaded_image.color.embedded_profile {
                 "not embedded"
-            } else if loaded_image.icc_profile_parsed {
+            } else if loaded_image.color.icc_profile_parsed {
                 "parsed from XYZ/TRC tags"
             } else {
                 "present, color data unavailable"
@@ -439,13 +440,13 @@ impl RenderState {
         }
         ui.label(format!(
             "Active transfer function: {}",
-            if loaded_image.eotf == EotfType::LinearSrgb {
+            if loaded_image.color.eotf == EotfType::LinearSrgb {
                 profile_override
                     .map(ProfilePreset::transfer_function)
-                    .unwrap_or(loaded_image.source_transfer)
+                    .unwrap_or(loaded_image.color.source_transfer)
                     .label()
             } else {
-                loaded_image.eotf.label()
+                loaded_image.color.eotf.label()
             }
         ));
         ui.add(egui::Slider::new(hdr_multiplier, 1.0..=10.0).text("HDR Multiplier"));
@@ -526,7 +527,7 @@ impl RenderState {
         let window_size = self.window.inner_size();
         let scale_factor = self.window.scale_factor();
         let loaded_image = &self.loaded_image;
-        let detected_primaries = loaded_image.primaries;
+        let detected_primaries = loaded_image.color.primaries;
         let local_assets = &self.local_assets;
         let mut profile_override = self.profile_override;
         let mut hdr_multiplier = self.hdr_multiplier;
@@ -574,18 +575,18 @@ impl RenderState {
         let active_primaries = self
             .profile_override
             .map(ProfilePreset::definition)
-            .or(self.loaded_image.primaries);
+            .or(self.loaded_image.color.primaries);
         let color_matrix = active_primaries
             .map(source_to_scrgb_matrix_for_primaries)
             .unwrap_or_else(Matrix3::identity)
             .to_wgsl_columns();
-        let active_eotf = self.loaded_image.eotf;
+        let active_eotf = self.loaded_image.color.eotf;
         let active_source_transfer = if active_eotf == EotfType::LinearSrgb {
             self.profile_override
                 .map(ProfilePreset::transfer_function)
-                .unwrap_or(self.loaded_image.source_transfer)
+                .unwrap_or(self.loaded_image.color.source_transfer)
         } else {
-            self.loaded_image.source_transfer
+            self.loaded_image.color.source_transfer
         };
         self.hdr_pipeline.update_uniform(
             &self.queue,

@@ -1,172 +1,208 @@
 # Theia Architecture
 
-## Scope
+This document describes the target architecture for phases 1 and 2 in
+[requirements.md](../requirements.md). Sections marked **Planned** do not exist
+in the code yet. The last section maps the current code to the target.
 
-Theia is a Rust workspace using `winit` for the native window, `wgpu` for GPU
-rendering, and `egui` for the inspector UI. The viewer loads PNG, JPEG, WebP,
-and AVIF images, including 16-bit PNG plus 8/10/12-bit AVIF samples. Shared
-color math, codecs, and GPU resources are separate crates, so the GUI and
-headless CLI can reuse the same image pipeline without sharing UI lifecycle
-dependencies.
+Code and tests are authoritative. This document describes structure and
+responsibilities, and deliberately avoids naming individual fields, enum values
+or line-level details.
 
-## High-level data flow
+## Overview
 
-```text
-+---------------------+
-| Image file bytes    |
-| PNG / JPEG / WebP   |
-| AVIF                |
-+----------+----------+
-           |
-           v
-+---------------------+
-| CPU image decoder   |
-| RGBA expansion      |
-| ICC/CICP metadata   |
-| encoded + linear f32|
-+----------+----------+
-           | LoadedImage
-           v
-+---------------------+       +-------------------------+
-| Color engine        |       | egui inspector          |
-| RGB -> XYZ          |<------| profile + HDR controls  |
-| XYZ -> scRGB        |       | metadata + pixel sample |
-+----------+----------+       +------------+------------+
-           | matrix [f32; 12]                    | uniform values
-           +------------------+------------------+
-                              v
-                    +---------------------+
-                    | GPU image texture   |
-                    | Rgba16Float encoded |
-                    | texture + sampler   |
-                    +----------+----------+
-                               |
-                               v
-                    +---------------------+
-                    | WGSL fragment       |
-                    | sample texture      |
-                    | apply source EOTF   |
-                    | * HDR multiplier    |
-                    | * color matrix      |
-                    +----------+----------+
-                               | linear scRGB fragment output
-                               v
-                    +---------------------+
-                    | FP16 scRGB surface  |
-                    | Rgba16Float         |
-                    | ExtendedSrgbLinear  |
-                    +----------+----------+
-                               |
-                               v
-                    +---------------------+
-                    | Windows / display   |
-                    | HDR presentation    |
-                    +---------------------+
-```
+Theia is two programs built on shared library crates:
 
-`LoadedImage` in `theia-codecs` retains two normalized RGBA buffers. `pixels` contains linear
-values when the source transfer is known and otherwise preserves the encoded
-source values; `encoded_pixels` is uploaded as FP16 to the GPU so the shader
-can apply the selected source transfer function exactly once. AVIF CICP
-metadata is retained alongside the decoded pixels, including the color
-primaries, transfer characteristics, matrix coefficients, and range. ICC
-matrix colorants and per-channel tone curves are retained as well; arbitrary
-ICC tone curves use the LUT path rather than being reduced to a named preset.
-For 10/12-bit AVIF, zenavif returns high-depth RGB/RGBA samples; Theia recovers
-the native integer before dividing by 1023 or 4095. Alpha is expanded and
-passed through unchanged. AVIF decoding runs on a dedicated 8 MiB-stack
-worker thread to accommodate zenavif's native decoder stack requirements on
-Windows. The current GPU path fills the viewport with the sampled image;
-aspect-ratio fitting is not yet a separate display mode.
-
-## Runtime modules
+* **The viewer** (`theia-gui`) is one desktop app with a library view, an
+  image view and a compare view. It runs on Windows and Linux.
+* **The converter** (`theia-cli`) is a command-line tool for batch conversion
+  and export. It comes first, in phase 1, and today only inspects files.
 
 ```text
-crates/theia-core
-    color math, profiles, primaries, EOTFs, ICC transfer LUTs
-    |
-    +--> crates/theia-codecs
-    |       PNG/JPEG/WebP/AVIF decoding and decoded image metadata
-    |       |
-    |       +--> crates/theia-cli
-    |               headless inspection now; future batch conversion commands
-    |
-    +--> crates/theia-render-wgpu
-      FP16 texture upload, fullscreen pipeline, surface selection
-      |
-      +--> crates/theia-gui
-        winit application lifecycle, egui inspector, local assets
+                 theia-core
+          color math, CPU reference
+                     |
+                theia-codecs
+       decoding now, encoding in phase 2
+             /                  \
+   theia-render-wgpu          theia-cli
+   GPU resources,             converter
+   surface selection
+             |
+         theia-gui
+          viewer
 ```
 
-## Frame sequence
+### Dependency rules
 
-1. `theia-gui::App::resumed` creates the native window and scans `test_assets/`.
-2. The first discovered sample is decoded when available; otherwise a 1x1
-   placeholder is used.
-3. `RenderState::new` creates the `wgpu` instance, surface, adapter, device,
-   queue, surface configuration, egui renderer, image texture, and pipeline.
-4. `App::about_to_wait` requests a redraw.
-5. `RenderState::render` gathers egui input and builds the inspector UI.
-6. The UI edits the optional fixed `ProfilePreset` override and HDR multiplier
-  on local copies; detected primaries and transfers are used when no override
+* `theia-core` depends on no image, GPU, windowing or UI crates.
+* `theia-codecs` depends on `theia-core` and codec libraries only.
+* `theia-render-wgpu` adds `wgpu`, and never windowing or UI crates.
+* `theia-gui` is the only crate that uses `winit` and `egui`.
+* `theia-cli` never depends on `theia-render-wgpu` or `theia-gui`, so the
+  converter runs without a GPU or display.
+* Every dependency must have a permissive license: MIT, Apache-2.0, BSD or
+  zlib. No GPL or AGPL.
+
+## Crates
+
+| Crate | Responsibility |
+| --- | --- |
+| `theia-core` | Primaries, white points and gamut matrices. Transfer functions, including sRGB, Rec.2020, PQ and HLG. ICC tone curves. The CPU reference for all color math. |
+| `theia-codecs` | Decoding every supported format into the shared decoded-image model. Reading color metadata such as CICP and ICC. Downscaling and thumbnail generation. Encoders in phase 2. |
+| `theia-render-wgpu` | Surface selection, the HDR image pipeline and shader, and image textures. |
+| `theia-gui` | The window, event loop, views, worker threads, caches and UI. |
+| `theia-cli` | The converter's commands, batch scheduling and progress output. |
+
+## Decoded Image Model
+
+**Planned.** Every decoder produces the same model, shared by the viewer and
+the converter:
+
+* **Dimensions and channel layout.**
+* **Samples at native depth.** Floating-point sources such as JPEG XR scRGB are
+  stored as 16-bit float. Integer sources such as 10-bit AVIF or 16-bit PNG are
+  stored as 16-bit integers, normalized when read.
+* **A color description.** This holds the primaries and one transfer function
+  from a single model: sRGB, gamma, Rec.709/Rec.2020, PQ, HLG, linear scRGB,
+  ICC tone curves or unknown. It also records where that description came from:
+  embedded in the file, a format default, or unknown.
+* **Raw source metadata,** such as CICP values and the ICC profile, for display
+  in the metadata panel.
+
+There is no full-size linear copy. The pixel inspector converts one pixel on
+demand. The converter converts rows or tiles as it goes. The viewer uploads the
+native samples to the GPU and converts them in the shader.
+
+## Color Pipeline
+
+Linear scRGB is the working space: sRGB primaries with a D65 white, where 1.0
+equals 80 nits and values above 1.0 are HDR headroom.
+
+```text
+Display (GPU):
+  native samples -> transfer decode -> luminance scaling -> gamut matrix -> scRGB surface
+
+Conversion (CPU):
+  native samples -> transfer decode -> gamut matrix -> target transfer -> quantize -> encoder
+```
+
+Luminance scaling depends on the kind of content:
+
+* **Absolute content,** meaning PQ and scRGB, keeps its encoded luminance. Only
+  an explicit exposure offset changes how it displays, and the UI shows when one
   is set.
-  The multiplier starts at `3.0` and can be adjusted from `1.0` to `10.0`.
-7. The selected matrix, EOTF selector, source transfer identifier, and
-  multiplier are uploaded to group 0 with `Queue::write_buffer`.
-8. The fullscreen WGSL pass samples the group 1 FP16 texture, applies the
-  source EOTF, HDR multiplier, and source-to-scRGB matrix. EOTF `0` is
-  linear/sRGB, `1` is PQ, and `2` is HLG.
-9. egui draws its inspector on top of the image pass.
-10. The command encoder is submitted and the surface texture is presented.
+* **SDR-relative content,** meaning sRGB, gamma and ICC images, is scaled so that
+  its white lands on the chosen SDR reference white.
+* **Reported values never change.** The inspector always reports source
+  luminance, whatever viewing adjustments are active.
 
-## Input and interaction
+`theia-core` holds the CPU reference for every step. The WGSL shader mirrors
+it, and tests check that both give the same results on sample pixels. The
+converter calls the CPU functions directly, so viewer and converter cannot
+disagree about what an image means.
 
-The Open dialog accepts PNG, JPEG, WebP, and AVIF files. `DroppedFile` events
-use the same decoder and texture replacement path. Files in `test_assets/` are
-shown in the local sample picker, including the recursive `test_assets/avif`
-fixture corpus. The inspector reports dimensions, source channel count, bit
-depth, detected colorimetry, parsed chromaticities, CICP metadata, EOTF, and
-whether an ICC payload was present. The profile selector is an explicit manual
-override for the shader and CPU pixel readout; loading a new image resets it so
-detected primaries and transfers are active again. Unknown colorimetry uses
-identity passthrough until an override is selected.
-Untagged 8-bit JPEGs and
-PNG files without `sRGB`, `gAMA`, or `iCCP` metadata use sRGB as a
-format-defined implicit default; the inspector and load log label that choice
-as assumed rather than embedded.
+## Viewer
 
-## Surface and monitor changes
+### Views
 
-`swapchain::select_surface` checks the format and color-space pair together.
-The preferred path is:
+* **Library view (Planned):** a thumbnail grid of one folder, sortable by name
+  or capture time. Opening an image switches to the image view.
+* **Image view:** one image with fit-to-window, 1:1, zoom and pan, plus the
+  metadata panel and the pixel inspector. Zoom, pan and stepping are planned.
+* **Compare view (Planned):** two images with a split divider and one shared
+  zoom and pan state. It also compares a converted file against its original.
 
-```text
-Rgba16Float + ExtendedSrgbLinear -> SurfaceMode::ScRgb
-```
+### Threading
 
-If that pair is unavailable, the surface falls back to an sRGB format. A
-`Resized` or `ScaleFactorChanged` event asks the surface selector for a new
-configuration. If the format changes, format-dependent egui and pipeline
-resources are recreated. The known Windows mixed-DPI dragging limitation is
-documented in the root README and is intentionally not corrected with an
-application-level resize hack.
+**Planned.**
 
-## Ownership and boundaries
+* **UI thread.** It runs the event loop, egui and GPU submission, and it never
+  decodes or reads files.
+* **Decode workers.** A worker pool takes decode requests in priority order:
+  the visible image first, then its neighbors, then thumbnails. Results return
+  to the UI thread through a channel, and the UI thread uploads textures.
+* **Redraws** happen on input, on decode completion and during animations
+  only. The viewer does not redraw every frame.
 
-- `theia-gui::App` owns the winit lifecycle, event-loop decisions, asset
-  discovery, and initial image loading.
-- GUI-only `RenderState` owns the window handle, egui state, GPU resources,
-  current image, and rendering settings.
-- `theia-core`, `theia-codecs`, and `theia-render-wgpu` publish no winit or
-  egui code. The renderer crate contains only reusable wgpu resources and
-  surface policy.
-- `ProfilePreset` is a small set of explicit UI assumptions. Copying it into
-  the UI closure avoids borrowing the whole renderer while egui builds a
-  frame.
-- `HdrPipeline` owns the GPU uniform buffer, image pipeline, and bind groups.
-  Updating values or replacing `GfxTexture` does not rebuild the render
-  pipeline.
-- `LoadedImage` is the codec/render boundary. It owns CPU pixel buffers and
-  metadata without depending on a window or GPU device.
-- The surface configuration is negotiated at runtime because capabilities can
-  differ between adapters, backends, and monitors.
+### Caches
+
+**Planned.**
+
+* **Image cache.** Decoded images and their GPU textures stay within a RAM and
+  VRAM budget, with least-recently-used eviction. Neighbor preloading works
+  within that budget.
+* **Thumbnail cache.** Thumbnails are stored on disk in the platform's cache
+  directory. An entry is keyed by the source file's path, size and modification
+  time. Thumbnails keep HDR range so highlights show in the grid. The storage
+  format is not decided yet.
+
+### Rendering
+
+The viewer renders with `wgpu`. One image pass draws each visible image, and
+the compare view draws two passes split by a scissor rectangle. egui draws on
+top in the same frame. The uniform buffer shared by Rust and WGSL must keep
+identical layouts on both sides, and a test checks its size and offsets.
+
+### Surface and Platforms
+
+Surface selection is the only behavior allowed to differ between platforms.
+
+* **Windows** uses DirectX 12 with a 16-bit float surface in linear scRGB when
+  the display is in HDR mode.
+* **Linux** uses Vulkan. It gets the same scRGB surface when the driver and
+  compositor offer it, for example a Wayland session on KDE Plasma 6.
+* **Elsewhere** the viewer falls back to an SDR surface and shows the active
+  mode in the UI.
+
+Selection is renegotiated when the window is resized or moves to another
+monitor. A known Windows issue with dragging between monitors that use
+different scaling is documented in the [README](../README.md).
+
+## Converter
+
+**Planned for phase 1.**
+
+1. Scan the input folder.
+2. Decode each file with the shared decoders.
+3. Convert with the CPU color pipeline.
+4. Encode with a permissively licensed encoder.
+5. Write to an output folder, never over a source file.
+
+The main conversion is JPEG XR to 10-bit PQ Rec.2020 AVIF, with optional 4:4:4
+chroma. JPEG XL is evaluated as a second output format, and tone-mapped SDR
+export comes after that. Thumbnails use the same function as the viewer's
+cache. Files are processed in parallel, with progress output.
+
+## Format Support
+
+| Format | Use | Status |
+| --- | --- | --- |
+| JPEG XR, scRGB float | NVIDIA and Windows HDR captures | Planned. Use one cross-platform decoder. The `jpegxr` crate, which wraps Microsoft's reference library, is the first candidate. Verify it on an NVIDIA capture first. |
+| AVIF, 8 to 12-bit, CICP | HDR captures, converter output | Implemented with an AGPL decoder that must be replaced. |
+| PNG, 8 and 16-bit | SDR references, HDR with `cICP` | 8 and 16-bit SDR implemented. HDR `cICP` is planned. |
+| JPEG, WebP | SDR references | Implemented. |
+| Gain-map JPEG and AVIF | Phone HDR photos | Deferred. |
+
+## Current Code Versus Target
+
+| Area | Current code | Target | Requirement |
+| --- | --- | --- | --- |
+| AVIF decoder | `zenavif`, AGPL-3.0 or commercial | Permissive decoder | NFR-3.1 |
+| JPEG XR | Not supported | Cross-platform decoder | FR-1.1 |
+| Image model | Encoded and linear 32-bit float copies | Native-depth samples, no linear copy | FR-1.5 |
+| Transfer model | Two overlapping models with special cases at each use | One transfer model | FR-2.1 |
+| Brightness | One multiplier applied to all content, including PQ | Absolute content stays absolute | FR-2.5 |
+| Loading | Decodes on the UI thread | Decode worker pool | NFR-1.3 |
+| Redraw | Every frame | Only on change | NFR-1.4 |
+| Viewport | Image stretched to the window | Fit, 1:1, zoom, pan | FR-3.6 |
+| Browsing | Dropdown of files in `test_assets` | Library view with thumbnail cache | FR-4.1 to FR-4.3 |
+| Comparison | None | Compare view | FR-6.1 to FR-6.3 |
+| Converter | Prints metadata for one file | Batch conversion | FR-7.1 to FR-7.4 |
+
+## Related Documents
+
+* [COLOR_ENGINE.md](COLOR_ENGINE.md) explains color science concepts.
+* [GPU_MEMORY.md](GPU_MEMORY.md) explains uniform buffer layout rules.
+
+Both predate this architecture. Where they name specific fields, file paths or
+numeric selectors, they may be out of date, and the code wins.

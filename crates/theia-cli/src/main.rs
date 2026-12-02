@@ -24,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("dimensions: {}x{}", image.width, image.height);
             println!("channels: {}", image.channels);
             println!("bit depth: {}", image.bit_depth.bits());
-            println!("color: {}", image.color_description);
+            println!("color: {}", image.color.color_description);
         }
     }
     Ok(())
