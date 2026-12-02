@@ -1,6 +1,6 @@
 # Theia Architecture
 
-This document describes the target architecture for phases 1 and 2 in
+This document describes the target architecture for phase 1 in
 [requirements.md](../requirements.md). Sections marked **Planned** do not exist
 in the code yet. The last section maps the current code to the target.
 
@@ -14,18 +14,21 @@ Theia is two programs built on shared library crates:
 
 * **The viewer** (`theia-gui`) is one desktop app with a library view, an
   image view and a compare view. It runs on Windows and Linux.
-* **The converter** (`theia-cli`) is a command-line tool for batch conversion
-  and export. It comes first, in phase 1, and today only inspects files.
+* **The inspector** (`theia-cli`) is a small command-line tool that prints a
+  file's metadata and color description without a GPU or display.
+
+Theia does not convert images. hdrshot does that, and the viewer can run it as
+an external tool (see Conversion below).
 
 ```text
                  theia-core
           color math, CPU reference
                      |
                 theia-codecs
-       decoding now, encoding in phase 2
+                  decoding
              /                  \
    theia-render-wgpu          theia-cli
-   GPU resources,             converter
+   GPU resources,             inspector
    surface selection
              |
          theia-gui
@@ -39,7 +42,7 @@ Theia is two programs built on shared library crates:
 * `theia-render-wgpu` adds `wgpu`, and never windowing or UI crates.
 * `theia-gui` is the only crate that uses `winit` and `egui`.
 * `theia-cli` never depends on `theia-render-wgpu` or `theia-gui`, so the
-  converter runs without a GPU or display.
+  inspector runs without a GPU or display.
 * Every dependency must have a permissive license: MIT, Apache-2.0, BSD or
   zlib. No GPL or AGPL.
 
@@ -48,15 +51,15 @@ Theia is two programs built on shared library crates:
 | Crate | Responsibility |
 | --- | --- |
 | `theia-core` | Primaries, white points and gamut matrices. Transfer functions, including sRGB, Rec.2020, PQ and HLG. ICC tone curves. The CPU reference for all color math. |
-| `theia-codecs` | Decoding every supported format into the shared decoded-image model. Reading color metadata such as CICP and ICC. Downscaling and thumbnail generation. Encoders in phase 2. |
+| `theia-codecs` | Decoding every supported format into the shared decoded-image model. Reading color metadata such as CICP and ICC. Downscaling and thumbnail generation. No encoders. |
 | `theia-render-wgpu` | Surface selection, the HDR image pipeline and shader, and image textures. |
-| `theia-gui` | The window, event loop, views, worker threads, caches and UI. |
-| `theia-cli` | The converter's commands, batch scheduling and progress output. |
+| `theia-gui` | The window, event loop, views, worker threads, caches, external tools and UI. |
+| `theia-cli` | Printing a file's metadata and color description. |
 
 ## Decoded Image Model
 
-**Planned.** Every decoder produces the same model, shared by the viewer and
-the converter:
+**Planned.** Every decoder produces the same model, shared by the viewer, the
+inspector and tests:
 
 * **Dimensions and channel layout.**
 * **Samples at native depth.** Floating-point sources such as JPEG XR scRGB are
@@ -70,8 +73,8 @@ the converter:
   in the metadata panel.
 
 There is no full-size linear copy. The pixel inspector converts one pixel on
-demand. The converter converts rows or tiles as it goes. The viewer uploads the
-native samples to the GPU and converts them in the shader.
+demand, and the viewer uploads the native samples to the GPU and converts them
+in the shader.
 
 ## Color Pipeline
 
@@ -79,11 +82,11 @@ Linear scRGB is the working space: sRGB primaries with a D65 white, where 1.0
 equals 80 nits and values above 1.0 are HDR headroom.
 
 ```text
-Display (GPU):
+Display (GPU, every pixel):
   native samples -> transfer decode -> luminance scaling -> gamut matrix -> scRGB surface
 
-Conversion (CPU):
-  native samples -> transfer decode -> gamut matrix -> target transfer -> quantize -> encoder
+Pixel inspector (CPU, one pixel):
+  native sample -> transfer decode -> gamut matrix -> linear value and nits
 ```
 
 Luminance scaling depends on the kind of content:
@@ -98,8 +101,8 @@ Luminance scaling depends on the kind of content:
 
 `theia-core` holds the CPU reference for every step. The WGSL shader mirrors
 it, and tests check that both give the same results on sample pixels. The
-converter calls the CPU functions directly, so viewer and converter cannot
-disagree about what an image means.
+pixel inspector calls the CPU functions directly, so the values it reports and
+the pixels on screen cannot disagree about what an image means.
 
 ## Viewer
 
@@ -158,30 +161,40 @@ Selection is renegotiated when the window is resized or moves to another
 monitor. A known Windows issue with dragging between monitors that use
 different scaling is documented in the [README](../README.md).
 
-## Converter
+### External Tools
 
-**Planned for phase 1.**
+**Planned.** The user configures commands that run on the current image or its
+folder. Each run is a child process started on a worker thread, with arguments
+passed directly and never through a shell. Before starting, the viewer
+resolves the output path and refuses to run if it is the source file. When the
+command finishes, its output can open in the compare view against the source.
 
-1. Scan the input folder.
-2. Decode each file with the shared decoders.
-3. Convert with the CPU color pipeline.
-4. Encode with a permissively licensed encoder.
-5. Write to an output folder, never over a source file.
+The default configuration includes two hdrshot commands, one for the AVIF to
+keep and one for the Ultra HDR JPEG to share. Other tools, such as an AI
+enhancer, are added the same way.
 
-The main conversion is JPEG XR to 10-bit PQ Rec.2020 AVIF, with optional 4:4:4
-chroma. JPEG XL is evaluated as a second output format, and tone-mapped SDR
-export comes after that. Thumbnails use the same function as the viewer's
-cache. Files are processed in parallel, with progress output.
+## Conversion
+
+Theia has no converter. hdrshot (Apache-2.0, Rust) converts JPEG XR captures
+to 10-bit PQ Rec.2020 AVIF for keeping and to Ultra HDR JPEG for sharing, in
+batches, on Windows and Linux. Its accuracy and recommended settings are
+recorded in [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md).
+
+The viewer's part is to run hdrshot as an external tool and to check its
+output against the JPEG XR original in the compare view. If Theia ever needs
+its own converter, it would reuse the shared decoders and the CPU color
+reference.
 
 ## Format Support
 
 | Format | Use | Status |
 | --- | --- | --- |
-| JPEG XR, scRGB float | NVIDIA and Windows HDR captures | Planned. Use one cross-platform decoder. The `jpegxr` crate, which wraps Microsoft's reference library, is the first candidate. Verify it on an NVIDIA capture first. |
-| AVIF, 8 to 12-bit, CICP | HDR captures, converter output | Implemented with an AGPL decoder that must be replaced. |
-| PNG, 8 and 16-bit | SDR references, HDR with `cICP` | 8 and 16-bit SDR implemented. HDR `cICP` is planned. |
-| JPEG, WebP | SDR references | Implemented. |
-| Gain-map JPEG and AVIF | Phone HDR photos | Deferred. |
+| JPEG XR, scRGB float | NVIDIA and Windows HDR captures | Planned. Use the `jxr` crate: pure Rust, MIT or Apache-2.0, and the decoder inside hdrshot, which decoded an NVIDIA capture correctly. A test checks it against the Windows imaging codec's output. |
+| AVIF, 8 to 12-bit, CICP | hdrshot output, other HDR AVIF | Implemented with an AGPL decoder that must be replaced. |
+| PNG, 8 and 16-bit | SDR images, HDR with `cICP` | 8 and 16-bit SDR implemented. HDR `cICP` is planned. |
+| JPEG, WebP | SDR images | Implemented. |
+| Ultra HDR gain-map JPEG | hdrshot sharing copies, phone HDR photos | Shown as SDR today. Applying the gain map is planned, last in phase 1. |
+| Gain-map AVIF | Phone HDR photos | Deferred. |
 
 ## Current Code Versus Target
 
@@ -197,12 +210,17 @@ cache. Files are processed in parallel, with progress output.
 | Viewport | Image stretched to the window | Fit, 1:1, zoom, pan | FR-3.6 |
 | Browsing | Dropdown of files in `test_assets` | Library view with thumbnail cache | FR-4.1 to FR-4.3 |
 | Comparison | None | Compare view | FR-6.1 to FR-6.3 |
-| Converter | Prints metadata for one file | Batch conversion | FR-7.1 to FR-7.4 |
+| External tools | None | Custom commands with an hdrshot preset | FR-7.1 to FR-7.4 |
 
 ## Related Documents
 
 * [COLOR_ENGINE.md](COLOR_ENGINE.md) explains color science concepts.
+* [HDR_AND_SDR.md](HDR_AND_SDR.md) is a primer on brightness: nits, SDR
+  white, PQ, HDR to SDR conversion, gain maps and displays.
+* [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md) records conversion
+  experiments and tool evaluations.
 * [GPU_MEMORY.md](GPU_MEMORY.md) explains uniform buffer layout rules.
 
-Both predate this architecture. Where they name specific fields, file paths or
-numeric selectors, they may be out of date, and the code wins.
+COLOR_ENGINE.md and GPU_MEMORY.md predate this architecture. Where they name
+specific fields, file paths or numeric selectors, they may be out of date, and
+the code wins.

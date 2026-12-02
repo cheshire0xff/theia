@@ -10,10 +10,10 @@ floating-point scRGB, about 33 MB each. A library holds roughly 10 GB per game.
 
 | Component | Crate | Platforms | Phase |
 | --- | --- | --- | --- |
-| Converter: batch conversion and export | `theia-cli` | Windows, Linux | 1 |
-| Viewer: one desktop app for browsing, comparing and inspecting | `theia-gui` | Windows, Linux | 2 |
+| Viewer: one desktop app for browsing, comparing and inspecting | `theia-gui` | Windows, Linux | 1 |
+| Inspector: prints a file's metadata and color description | `theia-cli` | Windows, Linux | 1 |
 | Shared color math | `theia-core` | any | 1 |
-| Shared decoding, later encoding | `theia-codecs` | any | 1 |
+| Shared decoding | `theia-codecs` | any | 1 |
 | Shared GPU resources | `theia-render-wgpu` | Windows, Linux | 1 |
 
 The viewer is a single application with three views:
@@ -23,26 +23,31 @@ The viewer is a single application with three views:
   (sections 3 and 5).
 * **Compare view:** two images side by side with a split divider (section 6).
 
-The viewer and converter share decoding, color description, transfer math and
-thumbnail generation through the library crates. Each tool checks the other:
-a converted file opened in the viewer is compared against its original.
+### Conversion
+
+Theia does not convert images. hdrshot, an existing Apache-2.0 tool, converts
+JPEG XR captures to HDR AVIF for keeping and to Ultra HDR JPEG for sharing,
+with measured accuracy good enough for daily use. The measurements and recommended
+settings are in [docs/research/HDR_FINDINGS.md](docs/research/HDR_FINDINGS.md).
+
+Theia's part is to view all three kinds of file, the JPEG XR original, the HDR
+AVIF and the Ultra HDR JPEG, to compare a conversion against its original, and
+to run hdrshot from the viewer as an external tool (section 7).
 
 ### Phases
 
-1. **Converter.** Converts JPEG XR captures to HDR AVIF and to SDR images.
-   This is the daily need: it shrinks the library and produces shareable files.
-   Until the viewer exists, outputs are checked in the operating system's own
-   viewer and with a headless comparison against the source.
-2. **Viewer.** Browses, compares and inspects a local folder, starting with
-   HDR AVIF and SDR images. JPEG XR display comes from the shared decoder. No
-   network access.
-3. **Later.** Remote distribution, DLSS pairing and other items in "Deferred".
+1. **Viewer.** Browses, compares and inspects a local folder. It starts with
+   HDR AVIF and SDR images, the files used daily, then adds JPEG XR originals
+   for conversion checks, then Ultra HDR in HDR. No network access.
+2. **Later.** Remote distribution, DLSS pairing and other items in "Deferred".
 
 ### Out of Scope for Now
 
+* **A built-in converter.** hdrshot covers conversion. Revisit only if it stops
+  meeting the need.
 * **Android.** It needs its own HDR display path, file access model and touch
   controls.
-* **Web app and cloud storage.** Deferred to phase 3.
+* **Web app and cloud storage.** Deferred to phase 2.
 * **Zonerama as storage.** It has no API, and its terms forbid scripted access.
   Its help page also says 10-bit AVIF is converted to JPEG on free accounts.
 
@@ -54,18 +59,26 @@ a converted file opened in the viewer is compared against its original.
 
 * **FR-1.1 (JPEG XR):** Decode NVIDIA and Windows HDR JPEG XR captures,
   including floating-point scRGB, with one cross-platform decoder used on both
-  Windows and Linux. Do not depend on the Windows imaging codecs.
-* **FR-1.2 (HDR AVIF):** Decode 10-bit and 12-bit AVIF with CICP signaling,
-  including PQ and HLG transfers and Rec.2020 primaries.
+  Windows and Linux. Do not depend on the Windows imaging codecs, but verify
+  the decoder against their output on an NVIDIA capture.
+* **FR-1.2 (AVIF):** Decode 8, 10 and 12-bit AVIF with CICP signaling,
+  including PQ and HLG transfers, Rec.2020 primaries, and 4:2:0 and 4:4:4
+  chroma. HDR AVIF as hdrshot writes it comes first; 8-bit SDR AVIF, as
+  enhancers write it, is also needed.
 * **FR-1.3 (HDR PNG):** Decode 16-bit PNG that signals PQ or HLG through a
   `cICP` chunk.
-* **FR-1.4 (SDR Formats):** Decode PNG, JPEG and WebP so SDR images can be
-  viewed and used as references.
+* **FR-1.4 (SDR Formats):** Decode PNG, JPEG and WebP so SDR exports, enhancer
+  outputs and other SDR images can be viewed and used as references.
 * **FR-1.5 (Native-Depth Image Model):** Keep decoded samples at their native
   depth, as 16-bit float or 16-bit integer, together with the image's color
   description. Do not keep a second full-size linear copy.
 * **FR-1.6 (Headless Decoding):** Decoding must work without a window or GPU,
-  so the converter and tests can use it.
+  so the inspector and tests can use it.
+* **FR-1.7 (Gain-Map Images):** Decode Ultra HDR and ISO 21496-1 gain-map
+  JPEG, applying the gain map for display at the viewer's SDR white and
+  headroom. Honor the base image's ICC profile, which may be wide-gamut with a
+  non-sRGB curve. Lowest priority in phase 1; until then these files show as
+  SDR.
 
 ### 2. Color Management (shared, `theia-core`)
 
@@ -125,20 +138,26 @@ a converted file opened in the viewer is compared against its original.
 * **FR-6.1 (Split View):** Compare two images, or two renderings of one image,
   with an interactive split divider.
 * **FR-6.2 (Synchronized Viewport):** Lock zoom and pan across both sides.
-* **FR-6.3 (Conversion Check):** Compare a converted file against its original
-  to confirm conversion kept brightness and color.
+* **FR-6.3 (Conversion Check):** Compare a converted HDR AVIF or Ultra HDR
+  JPEG against its JPEG XR original to confirm conversion kept brightness and
+  color.
 
-### 7. Conversion (converter, phase 1)
+### 7. External Tools (viewer)
 
-* **FR-7.1 (HDR Conversion):** Convert JPEG XR captures to 10-bit PQ Rec.2020
-  AVIF, with high quality and optional 4:4:4 chroma so fine detail survives for
-  comparisons. Evaluate JPEG XL as a second output format.
-* **FR-7.2 (SDR Export):** Export tone-mapped SDR images with selectable
-  tone-mapping operators and embedded standard color metadata.
-* **FR-7.3 (Thumbnails):** Generate thumbnails with the same shared function the
-  viewer's cache uses.
-* **FR-7.4 (Batch Processing):** Convert many files in parallel in the
-  background, with progress reporting.
+* **FR-7.1 (Custom Commands):** Let the user configure commands that run on
+  the current image or its folder, such as a converter or an AI enhancer. A
+  command is a program path and an argument template with placeholders for the
+  input file, its folder and its name without extension, plus an output path
+  pattern.
+* **FR-7.2 (Safe Execution):** Run commands in the background, pass arguments
+  without a shell, show progress and errors, and never let a command's output
+  path overwrite the source file.
+* **FR-7.3 (Result Comparison):** When a command produces an output image,
+  optionally open it in the compare view against the source.
+* **FR-7.4 (Conversion Presets):** Include ready-made, editable hdrshot
+  commands that convert the current JPEG XR capture to HDR AVIF for keeping
+  and to Ultra HDR JPEG for sharing, with the recommended settings. Only the
+  path to hdrshot needs setting.
 
 ---
 
@@ -149,8 +168,8 @@ a converted file opened in the viewer is compared against its original.
 * **NFR-1.1 (GPU Offloading):** Do per-pixel color math for display on the GPU.
 * **NFR-1.2 (Smooth Interaction):** Keep zoom, pan and slider changes smooth on
   4K and larger images.
-* **NFR-1.3 (Non-Blocking I/O):** Read, decode and convert on background
-  threads so the UI never waits on a file.
+* **NFR-1.3 (Non-Blocking I/O):** Read and decode on background threads so the
+  UI never waits on a file.
 * **NFR-1.4 (Idle Efficiency):** Redraw only when something changes, not every
   frame.
 
@@ -188,7 +207,7 @@ a converted file opened in the viewer is compared against its original.
 
 ---
 
-## Deferred (Phase 3 and Later)
+## Deferred (Phase 2 and Later)
 
 * **Remote distribution:** Upload converted files to object storage, such as
   Cloudflare R2 with a read-only bucket token or Google Drive through its
@@ -199,14 +218,15 @@ a converted file opened in the viewer is compared against its original.
 * **DLSS 5 pairing:** Pair on and off shots by capture time, then confirm with
   a lighting-robust structural comparison. Mark which side uses DLSS 5 by
   capture order or a small classifier.
-* **Gain-map images:** Decode Ultra HDR and ISO 21496-1 gain-map JPEG and AVIF.
+* **Gain-map AVIF:** Decode AVIF with an ISO 21496-1 gain map, as some phones
+  write it.
 * **Android viewer.**
 
 ---
 
 ## Known Gaps in the Current Code
 
-The first two block the converter. The rest block the viewer.
+All of these block phase 1.
 
 * The AVIF decoder (`zenavif`, with `rav1d-safe`) is AGPL-3.0 or commercial.
   This violates NFR-3.1.
