@@ -1,0 +1,135 @@
+//! The images of a folder, in the order the viewer steps through them.
+
+use std::cmp::Ordering;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// The extensions the decoders read.
+pub const EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "avif"];
+
+pub fn is_supported(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            EXTENSIONS
+                .iter()
+                .any(|supported| extension.eq_ignore_ascii_case(supported))
+        })
+}
+
+/// A folder's supported images, not its subfolders', in name order.
+pub fn list_images(folder: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut images = std::fs::read_dir(folder)?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file() && is_supported(path))
+        .collect::<Vec<_>>();
+    images.sort_by(|a, b| natural_order(&file_name(a), &file_name(b)));
+    Ok(images)
+}
+
+pub fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+}
+
+/// Name order as File Explorer shows it: case ignored, and runs of digits
+/// compared as numbers, so `shot 9` comes before `shot 10`. Comparison sets
+/// such as `01a`, `01b` and `02a` stay together.
+pub fn natural_order(a: &str, b: &str) -> Ordering {
+    let mut left = a.chars().peekable();
+    let mut right = b.chars().peekable();
+    loop {
+        match (left.peek().copied(), right.peek().copied()) {
+            (None, None) => return a.cmp(b),
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
+                let number = |chars: &mut std::iter::Peekable<std::str::Chars<'_>>| {
+                    let mut digits = String::new();
+                    while let Some(&c) = chars.peek().filter(|c| c.is_ascii_digit()) {
+                        digits.push(c);
+                        chars.next();
+                    }
+                    digits
+                };
+                let (x, y) = (number(&mut left), number(&mut right));
+                let (x_trimmed, y_trimmed) = (x.trim_start_matches('0'), y.trim_start_matches('0'));
+                let order = x_trimmed
+                    .len()
+                    .cmp(&y_trimmed.len())
+                    .then_with(|| x_trimmed.cmp(y_trimmed))
+                    .then_with(|| x.len().cmp(&y.len()));
+                if order != Ordering::Equal {
+                    return order;
+                }
+            }
+            (Some(x), Some(y)) => {
+                let order = x.to_lowercase().cmp(y.to_lowercase());
+                if order != Ordering::Equal {
+                    return order;
+                }
+                left.next();
+                right.next();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn supported_extensions_ignore_case() {
+        assert!(is_supported(Path::new("shot.PNG")));
+        assert!(is_supported(Path::new("shot.jpeg")));
+        assert!(is_supported(Path::new("shot.avif")));
+        assert!(!is_supported(Path::new("shot.txt")));
+        assert!(!is_supported(Path::new("avif")));
+    }
+
+    #[test]
+    fn names_sort_naturally() {
+        let mut names = vec![
+            "shot 10.png",
+            "Shot 9.png",
+            "02a.avif",
+            "01b.png",
+            "01a.jxr",
+            "01c.jpg",
+            "shot 9.jpg",
+        ];
+        names.sort_by(|a, b| natural_order(a, b));
+        assert_eq!(
+            names,
+            [
+                "01a.jxr",
+                "01b.png",
+                "01c.jpg",
+                "02a.avif",
+                "shot 9.jpg",
+                "Shot 9.png",
+                "shot 10.png"
+            ]
+        );
+    }
+
+    #[test]
+    fn lists_only_supported_files_in_the_folder() {
+        let folder = std::env::temp_dir().join(format!("theia-folder-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("inner")).unwrap();
+        for name in ["b10.png", "b9.avif", "notes.txt", "inner/c.png"] {
+            std::fs::write(folder.join(name), b"").unwrap();
+        }
+        let listed = list_images(&folder);
+        std::fs::remove_dir_all(&folder).ok();
+        let names = listed
+            .unwrap()
+            .iter()
+            .map(|path| file_name(path))
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["b9.avif", "b10.png"]);
+    }
+}

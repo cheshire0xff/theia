@@ -1,0 +1,217 @@
+//! What the system says about the display showing the window and about its
+//! colors. Only Windows reports these; elsewhere every reading is `None`
+//! and the viewer uses its defaults.
+
+use theia_core::color::SCRGB_WHITE_NITS;
+
+/// The display under the window, as far as the system reports it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DisplayInfo {
+    /// Windows' "SDR content brightness": where SDR white lands in HDR mode.
+    pub sdr_white_nits: Option<f32>,
+    /// Whether the display runs in HDR. Advanced color on an SDR display
+    /// (Auto Color Management) does not count.
+    pub hdr_enabled: Option<bool>,
+}
+
+/// Read the display a monitor handle names. `monitor_name` is the GDI
+/// device name winit gives, such as `\\.\DISPLAY1`.
+pub fn read(monitor_name: &str) -> DisplayInfo {
+    platform::read(monitor_name)
+}
+
+/// The system's accent color as sRGB, if it has one.
+pub fn accent_color() -> Option<[u8; 3]> {
+    platform::accent_color()
+}
+
+/// Windows reports SDR white in thousandths of scRGB's 80 nits.
+fn sdr_white_from_level(level: u32) -> f32 {
+    level as f32 / 1000.0 * SCRGB_WHITE_NITS
+}
+
+#[cfg(windows)]
+mod platform {
+    use std::mem::size_of;
+
+    use windows_sys::Win32::Devices::Display::{
+        DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
+        DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+        DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO,
+        DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SDR_WHITE_LEVEL,
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME, DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes,
+        QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
+    };
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+
+    use super::{DisplayInfo, sdr_white_from_level};
+
+    pub fn read(monitor_name: &str) -> DisplayInfo {
+        let Some(path) = find_path(monitor_name) else {
+            return DisplayInfo::default();
+        };
+        let target = &path.targetInfo;
+
+        let mut white = DISPLAYCONFIG_SDR_WHITE_LEVEL {
+            header: header(
+                DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL,
+                size_of::<DISPLAYCONFIG_SDR_WHITE_LEVEL>(),
+                target.adapterId,
+                target.id,
+            ),
+            SDRWhiteLevel: 0,
+        };
+        // SAFETY: the packet is a correctly sized, initialized request.
+        let sdr_white_nits = (unsafe { DisplayConfigGetDeviceInfo(&mut white.header) }
+            == ERROR_SUCCESS as i32
+            && white.SDRWhiteLevel > 0)
+            .then(|| sdr_white_from_level(white.SDRWhiteLevel));
+
+        let mut color = DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO {
+            header: header(
+                DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
+                size_of::<DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>(),
+                target.adapterId,
+                target.id,
+            ),
+            ..Default::default()
+        };
+        // SAFETY: as above.
+        let hdr_enabled = (unsafe { DisplayConfigGetDeviceInfo(&mut color.header) }
+            == ERROR_SUCCESS as i32)
+            .then(|| {
+                // SAFETY: both union members are the same 32 bits.
+                let bits = unsafe { color.Anonymous.value };
+                // advancedColorEnabled, and not wideColorEnforced (advanced
+                // color forced on an SDR display).
+                bits & 0b10 != 0 && bits & 0b100 == 0
+            });
+
+        DisplayInfo {
+            sdr_white_nits,
+            hdr_enabled,
+        }
+    }
+
+    /// The active display path whose source has this GDI device name.
+    fn find_path(monitor_name: &str) -> Option<DISPLAYCONFIG_PATH_INFO> {
+        let (mut path_count, mut mode_count) = (0u32, 0u32);
+        // SAFETY: plain out-parameters.
+        if unsafe {
+            GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut path_count, &mut mode_count)
+        } != ERROR_SUCCESS
+        {
+            return None;
+        }
+        let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); path_count as usize];
+        // SAFETY: an all-zero mode is a valid value of this plain C struct.
+        let mut modes =
+            vec![unsafe { std::mem::zeroed::<DISPLAYCONFIG_MODE_INFO>() }; mode_count as usize];
+        // SAFETY: the buffers hold the counts passed; QDC_ONLY_ACTIVE_PATHS
+        // takes no topology pointer.
+        if unsafe {
+            QueryDisplayConfig(
+                QDC_ONLY_ACTIVE_PATHS,
+                &mut path_count,
+                paths.as_mut_ptr(),
+                &mut mode_count,
+                modes.as_mut_ptr(),
+                std::ptr::null_mut(),
+            )
+        } != ERROR_SUCCESS
+        {
+            return None;
+        }
+        paths.truncate(path_count as usize);
+        paths.into_iter().find(|path| {
+            let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
+                header: header(
+                    DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                    size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>(),
+                    path.sourceInfo.adapterId,
+                    path.sourceInfo.id,
+                ),
+                viewGdiDeviceName: [0; 32],
+            };
+            // SAFETY: a correctly sized, initialized request.
+            let status = unsafe { DisplayConfigGetDeviceInfo(&mut source.header) };
+            status == ERROR_SUCCESS as i32
+                && wide_to_string(&source.viewGdiDeviceName) == monitor_name
+        })
+    }
+
+    fn header(
+        kind: i32,
+        size: usize,
+        adapter: windows_sys::Win32::Foundation::LUID,
+        id: u32,
+    ) -> DISPLAYCONFIG_DEVICE_INFO_HEADER {
+        DISPLAYCONFIG_DEVICE_INFO_HEADER {
+            r#type: kind,
+            size: size as u32,
+            adapterId: adapter,
+            id,
+        }
+    }
+
+    fn wide_to_string(wide: &[u16]) -> String {
+        let end = wide
+            .iter()
+            .position(|&unit| unit == 0)
+            .unwrap_or(wide.len());
+        String::from_utf16_lossy(&wide[..end])
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(Some(0)).collect()
+    }
+
+    /// The accent Windows shows in Settings, stored as 0xAABBGGRR.
+    pub fn accent_color() -> Option<[u8; 3]> {
+        let key = wide(r"Software\Microsoft\Windows\DWM");
+        let value = wide("AccentColor");
+        let mut data = 0u32;
+        let mut size = size_of::<u32>() as u32;
+        // SAFETY: a DWORD read into a DWORD-sized buffer.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&raw mut data).cast(),
+                &mut size,
+            )
+        };
+        (status == ERROR_SUCCESS).then(|| {
+            let [red, green, blue, _] = data.to_le_bytes();
+            [red, green, blue]
+        })
+    }
+}
+
+#[cfg(not(windows))]
+mod platform {
+    use super::DisplayInfo;
+
+    pub fn read(_monitor_name: &str) -> DisplayInfo {
+        DisplayInfo::default()
+    }
+
+    pub fn accent_color() -> Option<[u8; 3]> {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn white_level_is_in_thousandths_of_80_nits() {
+        assert_eq!(sdr_white_from_level(1000), 80.0);
+        assert_eq!(sdr_white_from_level(2500), 200.0);
+    }
+}

@@ -19,8 +19,8 @@ floating-point scRGB, about 33 MB each. A library holds roughly 10 GB per game.
 The viewer is a single application with three views:
 
 * **Library view:** a thumbnail grid of a folder (section 4).
-* **Image view:** one image with zoom, pan, metadata and the pixel inspector
-  (sections 3 and 5).
+* **Image view:** one image with zoom, pan and an inspector: metadata, pixel
+  values, a histogram and statistics (sections 3 and 5).
 * **Compare view:** two images side by side with a split divider (section 6).
 
 ### Conversion
@@ -45,6 +45,9 @@ to run hdrshot from the viewer as an external tool (section 7).
 
 * **A built-in converter.** hdrshot covers conversion. Revisit only if it stops
   meeting the need.
+* **An image editor** (curves, levels, color space changes, saving edits).
+  Theia views and inspects; edits go through external tools (FR-7), and
+  their results open in the compare view.
 * **Android.** It needs its own HDR display path, file access model and touch
   controls.
 * **Web app and cloud storage.** Deferred to phase 2.
@@ -70,8 +73,8 @@ to run hdrshot from the viewer as an external tool (section 7).
 * **FR-1.4 (SDR Formats):** Decode PNG, JPEG and WebP so SDR exports, enhancer
   outputs and other SDR images can be viewed and used as references.
 * **FR-1.5 (Native-Depth Image Model):** Keep decoded samples at their native
-  depth, as 16-bit float or 16-bit integer, together with the image's color
-  description. Do not keep a second full-size linear copy.
+  depth, as 8 or 16-bit integer or 16-bit float, together with the image's
+  color description. Do not keep a second full-size linear copy.
 * **FR-1.6 (Headless Decoding):** Decoding must work without a window or GPU,
   so the inspector and tests can use it.
 * **FR-1.7 (Gain-Map Images):** Decode Ultra HDR and ISO 21496-1 gain-map
@@ -113,6 +116,8 @@ to run hdrshot from the viewer as an external tool (section 7).
   brightness to preview how an image looks on a non-HDR display.
 * **FR-3.6 (Viewport):** Preserve aspect ratio and provide fit-to-window, 1:1,
   smooth zoom and pan.
+* **FR-3.7 (Display Peak):** Know the display's peak luminance: read it from
+  the system where the system reports it, and let the user override it.
 
 ### 4. Library View (viewer)
 
@@ -126,12 +131,22 @@ to run hdrshot from the viewer as an external tool (section 7).
 * **FR-4.4 (Opening Files):** Open files and folders by drag-and-drop, file
   dialog and command-line arguments.
 
-### 5. Inspection (viewer, image view)
+### 5. Inspection (viewer, image and compare views)
 
 * **FR-5.1 (Metadata Panel):** Show format, dimensions, bit depth and color
   description, and distinguish tagged color from assumed color.
 * **FR-5.2 (Pixel Inspector):** Show the encoded value, linear value and
   luminance in nits for the pixel under the cursor, correct at any zoom and pan.
+* **FR-5.3 (Histogram):** Show a histogram of luminance and of each channel
+  over a logarithmic nits axis, marking SDR white and the display's peak.
+* **FR-5.4 (Statistics):** Show the minimum, average and maximum of each
+  channel and of luminance over the whole image, the share of pixels above
+  SDR white, above the display's peak and outside sRGB, and the number of NaN
+  and infinite samples in floating-point images. Compute them in the
+  background, once per image.
+* **FR-5.5 (Pinned Pixels):** Pin pixels so their values stay listed while the
+  cursor moves. Keep the pins while stepping through images of the same size,
+  and show both images' values and their difference in the compare view.
 
 ### 6. Comparison (viewer, compare view)
 
@@ -220,21 +235,12 @@ to run hdrshot from the viewer as an external tool (section 7).
   capture order or a small classifier.
 * **Gain-map AVIF:** Decode AVIF with an ISO 21496-1 gain map, as some phones
   write it.
+* **Chromaticity diagram:** Plot the image's gamut, the display's gamut, sRGB
+  and the pixel under the cursor on a CIE 1931 xy diagram in the inspector.
 * **Android viewer.**
 
 ---
 
 ## Known Gaps in the Current Code
 
-All of these block phase 1.
-
-* The AVIF decoder (`zenavif`, with `rav1d-safe`) is AGPL-3.0 or commercial.
-  This violates NFR-3.1.
-* There is no JPEG XR decoder, so FR-1.1 is unmet.
-* The HDR multiplier is applied to PQ content and to its nits readout, which
-  breaks FR-2.5.
-* Decoding keeps a full-size linear float copy that only tests read, which
-  breaks FR-1.5.
-* Decoding blocks the UI thread and the window redraws every frame, which
-  breaks NFR-1.3 and NFR-1.4.
-* Images stretch to fill the window with no zoom or pan, which breaks FR-3.6.
+* There is no JPEG XR decoder, so FR-1.1 is unmet. This blocks phase 1.

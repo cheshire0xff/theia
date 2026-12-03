@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia library</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#40acff}a:hover{color:#7cc6ff}
+</style>
+</helmet>
+<div style="height: 100vh; display: flex; flex-wrap: wrap; background: #0b0b0b; color: #ffffff; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px; overflow: hidden">
+
+  <nav aria-label="Theia" style="flex: 0 0 264px; box-sizing: border-box; height: 100vh; padding: 20px 16px; border-right: 1px solid #212121; display: flex; flex-direction: column; gap: 4px">
+    <div style="font-size: 20px; font-weight: 600; padding: 4px 16px 20px">theia</div>
+    <a href="Main.dc.html" aria-current="page" style="position: relative; height: 44px; border-radius: 6px; background: rgba(64, 172, 255, 0.14); color: #ffffff; text-decoration: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; font-weight: 600">
+      <span style="position: absolute; left: 0; top: 13px; width: 3px; height: 18px; border-radius: 2px; background: #40acff"></span>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#40acff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 22H4a2 2 0 0 1-2-2V6"></path><path d="m22 13-1.296-1.296a2.41 2.41 0 0 0-3.408 0L11 18"></path><circle cx="12" cy="8" r="2"></circle><rect width="16" height="16" x="6" y="2" rx="2"></rect></svg>
+      Library
+    </a>
+    <a href="Main.dc.html" style="height: 44px; border-radius: 6px; color: #ffffff; text-decoration: none; display: flex; align-items: center; gap: 12px; padding: 0 16px">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4h-7"></path><path d="M10 4H3"></path><path d="M21 12h-9"></path><path d="M8 12H3"></path><path d="M21 20h-5"></path><path d="M12 20H3"></path><path d="M14 2v4"></path><path d="M8 10v4"></path><path d="M16 18v4"></path></svg>
+      Settings
+    </a>
+
+    <div style="margin: 24px 16px 8px; font-size: 13px; color: #c4c4c4">Folders</div>
+    <sc-for list="{{folders}}" as="folder" hint-placeholder-count="3">
+      <a href="Main.dc.html" style="height: 36px; border-radius: 6px; color: {{folder.color}}; font-weight: {{folder.weight}}; text-decoration: none; display: flex; align-items: center; gap: 12px; padding: 0 16px">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path></svg>
+        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{folder.name}}</span>
+      </a>
+    </sc-for>
+    <button type="button" style="height: 36px; border: 0; border-radius: 6px; background: transparent; color: #40acff; font: inherit; display: flex; align-items: center; gap: 12px; padding: 0 16px; cursor: pointer">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
+      Open folder…
+    </button>
+
+    <div style="flex-grow: 1"></div>
+    <div style="padding: 8px 16px; display: flex; flex-direction: column; gap: 2px">
+      <div style="display: flex; align-items: center; gap: 10px; color: #c4c4c4">
+        <span style="width: 8px; height: 8px; border-radius: 4px; background: #6ccb5f"></span>
+        HDR output
+      </div>
+      <div style="padding-left: 18px; font-size: 13px; color: #c4c4c4">SDR white 203 nits</div>
+    </div>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; height: 100vh; display: flex; flex-direction: column">
+    <header style="height: 64px; flex-shrink: 0; box-sizing: border-box; padding: 0 32px; background: #1c1c1c; display: flex; align-items: center; gap: 16px">
+      <h1 style="margin: 0; font-size: 24px; font-weight: 600">Screenshots</h1>
+      <span style="font-size: 13px; color: #c4c4c4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">D:\Captures\Screenshots</span>
+      <div style="flex-grow: 1"></div>
+      <span style="color: #c4c4c4; white-space: nowrap">312 images · 41 HDR</span>
+      <div style="position: relative">
+        <label for="sort" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Sort</label>
+        <select id="sort" style="height: 40px; border: 0; background: transparent; color: #ffffff; font: inherit; font-size: 15px; padding: 0 28px 0 8px; appearance: none; cursor: pointer">
+          <option>Name A–Z</option>
+          <option>Capture time</option>
+        </select>
+        <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true" style="position: absolute; right: 8px; top: 17px; pointer-events: none"><path d="M0 0h10L5 6z" fill="#c4c4c4"></path></svg>
+      </div>
+    </header>
+
+    <div style="padding: 20px 32px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+      <div style="position: relative; flex: 0 1 360px; min-width: 200px">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position: absolute; left: 12px; top: 11px"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+        <label for="filter" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Filter by name</label>
+        <input id="filter" type="text" placeholder="Filter by name" style="width: 100%; height: 40px; box-sizing: border-box; border: 0; border-radius: 4px; background: #1c1c1c; color: #ffffff; font: inherit; padding: 0 12px 0 40px">
+      </div>
+      <div role="group" aria-label="Show" style="display: flex; gap: 6px">
+        <sc-for list="{{kinds}}" as="kind" hint-placeholder-count="3">
+          <button type="button" aria-pressed="{{kind.pressed}}" onClick="{{kind.pick}}" style="height: 40px; box-sizing: border-box; padding: 0 16px; border-radius: 4px; border: 1px solid {{kind.border}}; background: {{kind.bg}}; color: {{kind.color}}; font: inherit; font-weight: {{kind.weight}}; cursor: pointer">{{kind.label}}</button>
+        </sc-for>
+      </div>
+      <div style="flex-grow: 1"></div>
+      <div style="display: flex; align-items: center; gap: 12px; color: #c4c4c4">
+        Size
+        <div style="position: relative; width: 120px; height: 20px">
+          <div style="position: absolute; left: 0; right: 0; top: 9px; height: 2px; border-radius: 1px; background: #3c3c3c"></div>
+          <div style="position: absolute; left: 0; width: 45%; top: 9px; height: 2px; border-radius: 1px; background: #40acff"></div>
+          <div style="position: absolute; left: calc(45% - 9px); top: 1px; width: 18px; height: 18px; border-radius: 9px; background: #40acff"></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="flex-grow: 1; min-height: 0; margin: 0 32px 32px; border-radius: 6px; background: #151515; padding: 16px; overflow: auto">
+      <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px 12px">
+        <sc-for list="{{tiles}}" as="tile" hint-placeholder-count="16">
+          <a href="Image.dc.html" style="color: #ffffff; text-decoration: none; display: flex; flex-direction: column; gap: 6px; min-width: 0">
+            <div style="position: relative; aspect-ratio: 16 / 9; border-radius: 4px; overflow: hidden; background: {{tile.bg}}; box-shadow: {{tile.ring}}">
+              <sc-if value="{{tile.hdr}}" hint-placeholder-val="{{true}}">
+                <span style="position: absolute; top: 8px; right: 8px; height: 22px; padding: 0 8px; border-radius: 11px; background: rgba(0, 0, 0, 0.62); font-size: 12px; font-weight: 600; display: flex; align-items: center">HDR</span>
+              </sc-if>
+              <span style="position: absolute; left: 8px; bottom: 8px; height: 22px; padding: 0 8px; border-radius: 11px; background: rgba(0, 0, 0, 0.62); font-size: 12px; display: flex; align-items: center">{{tile.format}}</span>
+            </div>
+            <span style="font-size: 13px; color: {{tile.caption}}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{tile.name}}</span>
+          </a>
+        </sc-for>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = '#40acff';
+    const kind = this.state.kind ?? 'All';
+    const scenes = {
+      sunset: 'radial-gradient(circle at 64% 64%, #fff6dc 0 3%, rgba(255, 196, 120, 0.7) 6%, transparent 22%), linear-gradient(180deg, #13214a 0%, #3b3f7c 34%, #c0627a 56%, #f3a15b 68%, #2a1d33 69%, #120e1c 100%)',
+      neon: 'radial-gradient(circle at 25% 40%, rgba(255, 60, 180, 0.85) 0 4%, transparent 16%), radial-gradient(circle at 72% 30%, rgba(40, 220, 255, 0.8) 0 3%, transparent 14%), radial-gradient(circle at 55% 75%, rgba(255, 140, 40, 0.6) 0 5%, transparent 20%), linear-gradient(180deg, #07060f 0%, #161233 60%, #0b0a14 100%)',
+      forest: 'radial-gradient(ellipse at 50% 8%, rgba(255, 250, 210, 0.8) 0 8%, transparent 40%), linear-gradient(180deg, #a9c7a1 0%, #4f7a4c 35%, #24402a 65%, #0f1d12 100%)',
+      desert: 'radial-gradient(circle at 80% 20%, #fffbe8 0 4%, rgba(255, 240, 200, 0.5) 9%, transparent 25%), linear-gradient(180deg, #8fc3ea 0%, #d9e6ee 42%, #e7b36c 43%, #b86a35 75%, #6e3a1d 100%)',
+      snow: 'radial-gradient(circle at 30% 18%, #ffffff 0 5%, transparent 24%), linear-gradient(180deg, #5d86b8 0%, #b7cde6 40%, #eef4fb 41%, #ffffff 60%, #c9d6e4 100%)',
+      ocean: 'radial-gradient(ellipse at 50% 46%, rgba(255, 255, 255, 0.75) 0 2%, transparent 30%), linear-gradient(180deg, #2c6fb3 0%, #8cc2ea 46%, #0f5d8c 47%, #083352 100%)',
+      cave: 'radial-gradient(circle at 38% 55%, rgba(255, 170, 70, 0.95) 0 3%, rgba(255, 120, 40, 0.45) 9%, transparent 30%), linear-gradient(180deg, #0d0a08 0%, #1d1410 60%, #070505 100%)',
+      aurora: 'radial-gradient(ellipse at 40% 35%, rgba(80, 255, 170, 0.55) 0 10%, transparent 40%), radial-gradient(ellipse at 70% 25%, rgba(140, 90, 255, 0.45) 0 8%, transparent 35%), linear-gradient(180deg, #050b1a 0%, #0c1f33 70%, #0a1410 71%, #040806 100%)',
+      nebula: 'radial-gradient(ellipse at 60% 45%, rgba(255, 120, 200, 0.6) 0 8%, transparent 35%), radial-gradient(ellipse at 35% 60%, rgba(90, 140, 255, 0.5) 0 10%, transparent 40%), radial-gradient(circle at 20% 20%, #ffffff 0 0.5%, transparent 1%), radial-gradient(circle at 80% 72%, #ffffff 0 0.4%, transparent 1%), #04030a',
+      lava: 'radial-gradient(ellipse at 50% 88%, rgba(255, 110, 20, 0.95) 0 10%, rgba(255, 60, 0, 0.5) 25%, transparent 50%), linear-gradient(180deg, #1a0d0a 0%, #2b120b 70%, #3a0f05 100%)',
+      room: 'radial-gradient(ellipse at 30% 28%, rgba(255, 230, 180, 0.85) 0 6%, transparent 35%), linear-gradient(135deg, #3a2f28 0%, #6b5646 50%, #2a221c 100%)',
+      city: 'radial-gradient(circle at 75% 22%, #ffffff 0 3%, rgba(255, 255, 255, 0.4) 7%, transparent 20%), linear-gradient(180deg, #9ec9f0 0%, #dceaf6 52%, #6f7a86 53%, #3c444d 100%)',
+      chart: 'radial-gradient(circle at 25% 50%, #ffffff 0 9%, transparent 9.5%), radial-gradient(circle at 50% 50%, #d8d8d8 0 9%, transparent 9.5%), radial-gradient(circle at 75% 50%, #b0b0b0 0 9%, transparent 9.5%), linear-gradient(90deg, #000000 0%, #3a3a3a 100%)',
+      desktop: 'linear-gradient(180deg, #1f2937 0%, #1f2937 8%, #e5e7eb 8%, #e5e7eb 100%)'
+    };
+    const list = [
+      ['01a.png', 'PNG', true, 'chart'],
+      ['01b.avif', 'AVIF', true, 'chart'],
+      ['01c.jpg', 'Ultra HDR', true, 'chart'],
+      ['Screenshot 2026.11.21 - 20.41.17.08.jxr', 'JXR', true, 'neon'],
+      ['Screenshot 2026.11.21 - 20.44.52.91.jxr', 'JXR', true, 'cave'],
+      ['Screenshot 2026.11.24 - 18.02.33.10.jxr', 'JXR', true, 'forest'],
+      ['Screenshot 2026.11.24 - 18.09.05.77.avif', 'AVIF', true, 'desert'],
+      ['Screenshot 2026.11.26 - 22.30.48.12.jxr', 'JXR', true, 'aurora'],
+      ['Screenshot 2026.11.28 - 21.14.03.62.avif', 'AVIF', true, 'sunset'],
+      ['Screenshot 2026.11.28 - 21.14.03.62.jxr', 'JXR', true, 'sunset'],
+      ['Screenshot 2026.11.29 - 12.15.44.03.jpg', 'Ultra HDR', true, 'snow'],
+      ['Screenshot 2026.11.29 - 12.18.20.56.png', 'PNG', false, 'ocean'],
+      ['Screenshot 2026.11.30 - 23.51.09.40.jxr', 'JXR', true, 'nebula'],
+      ['Screenshot 2026.12.01 - 19.27.31.18.jxr', 'JXR', true, 'lava'],
+      ['Screenshot 2026.12.02 - 08.03.12.66.png', 'PNG', false, 'room'],
+      ['Desktop 2026.12.02 - 09.12.40.21.png', 'PNG', false, 'desktop'],
+      ['Screenshot 2026.12.02 - 17.45.58.30.jxr', 'JXR', true, 'city']
+    ];
+    const tiles = list
+      .filter(([, , hdr]) => kind === 'All' || (kind === 'HDR') === hdr)
+      .map(([name, format, hdr, scene]) => {
+        const selected = name === 'Screenshot 2026.11.28 - 21.14.03.62.avif';
+        return {
+          name,
+          format,
+          hdr,
+          bg: scenes[scene],
+          ring: selected ? '0 0 0 2px #151515, 0 0 0 4px ' + accent : 'none',
+          caption: selected ? '#ffffff' : '#c4c4c4'
+        };
+      });
+    const kinds = ['All', 'HDR', 'SDR'].map((label) => {
+      const on = label === kind;
+      return {
+        label,
+        pressed: on ? 'true' : 'false',
+        border: on ? accent : '#2b2b2b',
+        bg: on ? 'rgba(64, 172, 255, 0.14)' : 'transparent',
+        color: on ? accent : '#ffffff',
+        weight: on ? 600 : 400,
+        pick: () => this.setState({ kind: label })
+      };
+    });
+    const folders = [
+      ['Screenshots', true],
+      ['hdr-comparisons', false],
+      ['Converted', false]
+    ].map(([name, current]) => ({
+      name,
+      color: current ? '#ffffff' : '#c4c4c4',
+      weight: current ? 600 : 400
+    }));
+    return { tiles, kinds, folders };
+  }
+}
+</script>
+</body>
+</html>

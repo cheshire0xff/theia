@@ -1,19 +1,30 @@
 mod app;
-mod assets;
+mod display_info;
+mod folder;
+mod gpu;
+mod icons;
+mod inspect;
+mod loader;
+mod session;
+mod theme;
+mod viewport;
+mod views;
+mod widgets;
 
-use app::App;
+use std::path::PathBuf;
+
+use app::{App, AppEvent};
 use clap::Parser;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 use winit::event_loop::EventLoop;
 
 #[derive(Debug, Parser)]
-#[command(
-    name = "theia",
-    version,
-    about = "Theia HDR image viewer and converter"
-)]
+#[command(name = "theia", version, about = "Theia HDR image viewer")]
 struct Arguments {
+    /// An image, or a folder to step through, to open at start.
+    path: Option<PathBuf>,
+
     /// Enable detailed monitor, DPI, surface, and rendering diagnostics.
     #[arg(long)]
     debug: bool,
@@ -35,8 +46,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
     info!(debug_mode = arguments.debug, "Theia starting");
 
-    let event_loop = EventLoop::new()?;
-    let mut app = App::default();
+    let event_loop = EventLoop::<AppEvent>::with_user_event().build()?;
+    let mut app = App::new(event_loop.create_proxy(), arguments.path);
     event_loop.run_app(&mut app)?;
 
     Ok(())

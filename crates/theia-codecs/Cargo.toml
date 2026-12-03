@@ -2,12 +2,14 @@
 name = "theia-codecs"
 version = "0.1.0"
 edition = "2024"
+publish = false
 
 [dependencies]
+half = "2.6"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 moxcms = "0.2"
 png = "0.18"
-rgb = "0.8"
+# AV1 decoding for AVIF. Without its assembly, so no assembler is needed.
+rav1d = { version = "1.1", default-features = false, features = ["bitdepth_8", "bitdepth_16"] }
+rayon = "1.12"
 theia-core = { path = "../theia-core" }
-zenavif = "0.1.6"
-zenpixels = "0.2"

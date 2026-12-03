@@ -1,0 +1,42 @@
+//! Lucide icons, drawn white and tinted when painted. egui_extras' SVG
+//! loader rasterizes them at the size and scale they are shown at.
+
+use egui::{Color32, ImageSource, Rect, Ui, include_image};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Icon {
+    Back,
+    Previous,
+    Next,
+    Close,
+    SdrPreview,
+    Details,
+    Copy,
+    Library,
+    OpenFolder,
+    OpenImage,
+}
+
+impl Icon {
+    fn source(self) -> ImageSource<'static> {
+        match self {
+            Self::Back => include_image!("../assets/icons/arrow-left.svg"),
+            Self::Previous => include_image!("../assets/icons/chevron-left.svg"),
+            Self::Next => include_image!("../assets/icons/chevron-right.svg"),
+            Self::Close => include_image!("../assets/icons/x.svg"),
+            Self::SdrPreview => include_image!("../assets/icons/sun-dim.svg"),
+            Self::Details => include_image!("../assets/icons/panel-right.svg"),
+            Self::Copy => include_image!("../assets/icons/copy.svg"),
+            Self::Library => include_image!("../assets/icons/images.svg"),
+            Self::OpenFolder => include_image!("../assets/icons/folder-open.svg"),
+            Self::OpenImage => include_image!("../assets/icons/image.svg"),
+        }
+    }
+
+    /// Paint the icon into `rect`, tinted.
+    pub fn paint(self, ui: &Ui, rect: Rect, tint: Color32) {
+        egui::Image::new(self.source())
+            .tint(tint)
+            .paint_at(ui, rect);
+    }
+}

@@ -49,11 +49,14 @@ which is what Theia's viewer is for.
 | --- | --- | --- | --- | --- |
 | Original JPEG XR | 34.2 MB | | | 881 nits |
 | HDR PNG, 16-bit PQ | 22.9 MB | 4.4 s | 0.35% | 883 |
-| AVIF q100 | 10.9 MB | 8.2 s | 0.6% | 908 |
-| AVIF q98 | 4.7 MB | 5.3 s | 1.1% | 926 |
-| AVIF q90 (default) | 1.5 MB | 3.8 s | 4.6% | 1161 (overshoot) |
-| jxr_to_avif, 12-bit 4:4:4 | 19.6 MB | | 0.09% | 881 |
+| AVIF q100 | 10.9 MB | 8.2 s | 0.37% | 897 |
+| AVIF q98 | 4.7 MB | 5.3 s | 0.96% | 921 |
+| AVIF q90 (default) | 1.5 MB | 3.8 s | 4.5% | 1153 (overshoot) |
+| jxr_to_avif, 12-bit 4:4:4 | 19.6 MB | | 0.08% | 881 |
 
+* AVIF numbers come from Theia's own AVIF decoder (`rav1d`). The first
+  measurements used `zenavif`, which read each level about one 10-bit code
+  too bright and made every AVIF error look slightly larger.
 * AVIF output is 10-bit, 4:4:4, full range, CICP 9/16/9, with CLLI and mDCV.
   MaxCLL 881 and MaxFALL 101 match the source.
 * Error falls steadily with quality, so it is compression, not a color bug.
@@ -141,8 +144,8 @@ original:
 | | Ultra HDR | AVIF q98 |
 | --- | --- | --- |
 | Mean and peak luminance | Match, including 10,000-nit lights | Match |
-| Median per-pixel luminance error | 2.3 to 3.4% | 1.1 to 1.2% |
-| 99th percentile error | 17 to 21% | 4.5 to 5% |
+| Median per-pixel luminance error | 2.3 to 3.4% | 0.95 to 1.15% |
+| 99th percentile error | 17 to 21% | 4.3 to 4.9% |
 | Chromaticity error | About twice AVIF's | Lower |
 | Size | 3.6 to 5.2 MB | 4.5 to 5.9 MB |
 

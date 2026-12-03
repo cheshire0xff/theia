@@ -1,4 +1,4 @@
-use wgpu;
+use theia_core::color::Output;
 
 // This enum is application-level metadata. The wgpu configuration stores the
 // actual format and color space, while this value gives the UI a readable name
@@ -14,6 +14,14 @@ impl SurfaceMode {
         match self {
             Self::ScRgb => "Rgba16Float (scRGB)",
             Self::SdrFallback => "SDR Fallback",
+        }
+    }
+
+    /// What the surface's 1.0 means for the image shader.
+    pub const fn output(self) -> Output {
+        match self {
+            Self::ScRgb => Output::ScRgb,
+            Self::SdrFallback => Output::Sdr,
         }
     }
 }

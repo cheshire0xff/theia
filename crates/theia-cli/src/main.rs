@@ -4,7 +4,11 @@ use clap::{Parser, Subcommand};
 use theia_codecs::load_image_from_path;
 
 #[derive(Debug, Parser)]
-#[command(name = "theia-cli", version, about = "Theia image conversion tools")]
+#[command(
+    name = "theia-cli",
+    version,
+    about = "Prints an image's metadata and color description"
+)]
 struct Arguments {
     #[command(subcommand)]
     command: Command,
@@ -20,11 +24,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     match Arguments::parse().command {
         Command::Inspect { input } => {
             let image = load_image_from_path(&input)?;
+            let source = &image.source;
             println!("path: {}", image.path.display());
+            println!("format: {}", source.format.label());
             println!("dimensions: {}x{}", image.width, image.height);
-            println!("channels: {}", image.channels);
-            println!("bit depth: {}", image.bit_depth.bits());
-            println!("color: {}", image.color.color_description);
+            println!("bit depth: {}", source.bit_depth);
+            println!("alpha: {}", if source.has_alpha { "yes" } else { "no" });
+            println!("color: {}", image.color);
+            println!("color from: {}", source.color_evidence);
+            if let Some(chroma) = source.chroma {
+                println!("chroma: {chroma}");
+            }
+            if let Some(cicp) = source.cicp {
+                println!("cicp: {cicp}");
+            }
+            if let Some(level) = source.content_light_level {
+                println!("content light level: {level}");
+            }
+            if let Some(display) = source.mastering_display {
+                println!("mastering display: {display}");
+            }
+            if let Some(icc) = &source.icc_profile {
+                println!("icc profile: {} bytes", icc.len());
+            }
         }
     }
     Ok(())

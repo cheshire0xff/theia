@@ -1,0 +1,177 @@
+# Phase 1 Implementation Plan
+
+The order of work for phase 1 of [requirements.md](../requirements.md). Each
+step ends with something usable and with tests. The "Current Code Versus
+Target" table in [ARCHITECTURE.md](ARCHITECTURE.md) shrinks as steps land.
+Delete this file when phase 1 is done.
+
+## Progress
+
+* Done: Rust 1.100, the HDR test chart in `test_assets` (PQ PNG, AVIF q98 and
+  Ultra HDR, every level a known number of nits), the `cargo deny check
+  licenses` allowlist for NFR-3.1, and steps 1 and 2. `cargo deny check
+  licenses` passes.
+* The UI design ([design/README.md](design/README.md)) was approved on
+  2026-12-03, and step 3 was done the same day: on an HDR display the PNG
+  and AVIF charts show the word and circles, and comparison folders flip
+  without waiting. The Ultra HDR chart waits for gain maps (step 9).
+* Next: step 4.
+
+## Decisions
+
+1. **AVIF decoder: adapt hdrshot's reader.** hdrshot-core (Apache-2.0) has a
+   small ISOBMFF parser, an AVIF reader and a wrapper around `rav1d` (BSD-2,
+   pure Rust). Copy and adapt those modules, keeping their license notice. They
+   already read hdrshot's own files, and its gain-map reader serves step 9.
+   Depending on hdrshot-core directly would pull in screen capture, audio, an
+   AV1 encoder and several other codecs.
+   The alternative, `avif-decode` (BSD-3) with `avif-parse` (MPL-2.0), exposes
+   neither CICP nor ICC from the container, so that part would still need
+   writing, and MPL-2.0 is outside the NFR-3.1 list.
+2. **`rav1d` without assembly at first,** as hdrshot builds it, so no NASM is
+   needed. Measure a 4K decode; if stepping feels slow, enable the assembly
+   feature, which then needs NASM on every build machine.
+3. **8-bit sources stay 8-bit.** That halves their memory (FR-1.5).
+
+## Steps
+
+### 1. Color Model and Image Model (Done)
+
+FR-1.5, FR-1.6, FR-2.1, FR-2.2, FR-2.5, FR-2.4, NFR-5.2
+
+* One transfer model. Each transfer knows whether it is absolute (PQ, scRGB)
+  or relative to SDR white.
+* The color description records where it came from: embedded, a format
+  default, a viewer override, or unknown.
+* Samples stay at native depth, with no linear copy.
+* One CPU function gives the displayed value of a sample, another its source
+  light and nits for the inspector. SDR white and exposure replace the HDR
+  multiplier.
+* Tests: the shader's uniform layout and constants against the Rust side,
+  CPU against GPU for every transfer, and the chart's levels from PNG and
+  AVIF.
+
+### 2. Permissive AVIF (Done)
+
+FR-1.2, FR-1.3, NFR-3.1
+
+* The AVIF reader is adapted from hdrshot and decodes with `rav1d`; the
+  AGPL `zenavif` is gone.
+* It reads CICP and ICC from the container, plus content light level,
+  mastering display, bit depth, chroma subsampling and range. Without a
+  `colr` box it uses the AV1 sequence header.
+* Tests: the chart's PQ levels within 1%, and each at the nearest 10-bit
+  code, which `zenavif` missed by about one code. The existing AVIF assets
+  (8, 10 and 12-bit, 4:2:0 limited range, 4:4:4) decode. Alpha is
+  implemented but untested: no asset has an alpha plane linked to its still
+  image. The alpha plane is turned upright by its own `irot`/`imir`; a file
+  that puts them on the color item only would fail to load or misplace its
+  alpha (libavif applies the color item's to both).
+* A 4K release decode takes 0.4 to 0.5 s at q90 to q98, 0.85 s at q100 and
+  1.15 s for 12-bit, without assembly. Fast enough for now (decision 2).
+
+### UI Design, Before Step 3 (Done)
+
+Approved on 2026-12-03 in [design/README.md](design/README.md) with mockups:
+wallpaper_py's look; a dense, tabbed details sidebar, hidden by default,
+with a histogram, statistics and pinned pixels (step 5); wheel zoom; compare
+as a split with Space flipping A and B; and folders as a thumbnail grid.
+
+### 3. A Usable Viewer (Done)
+
+FR-3.4 to FR-3.6, FR-4.3 (folder stepping), FR-4.4, FR-5.1, FR-5.2,
+NFR-1.3, NFR-1.4
+
+* The look, the image view and the start page of
+  [design/README.md](design/README.md).
+* Decode on a worker thread, show progress, redraw only on change.
+* Fit, 1:1, zoom at the cursor and pan. The pixel inspector maps the cursor
+  through the viewport.
+* Arrow keys step through the folder's images in name order, with neighbors
+  preloaded. This makes `NNa`/`NNb` comparison folders flippable.
+* The details sidebar's tabs: the pixel table, tagged versus assumed color,
+  file facts, and controls for SDR white and exposure and the SDR preview
+  toggle. SDR white starts at Windows' own
+  SDR white level where it can be read, otherwise 203 nits.
+* Open from command-line arguments, drag-and-drop and the file dialog. The
+  `test_assets` dropdown goes.
+* Done when the chart shows its hidden word and distinct circles up to the
+  panel's peak, and the comparison folders flip without waiting.
+* Left from the step 2 review: catch a decoder panic on the worker and show
+  it as that file's error; shared formatting of light level and mastering
+  display for the panel and CLI; build the shader uniform only on change;
+  a placeholder that isn't labeled tagged; the stored bit depth of 1 to
+  4-bit PNGs.
+
+### 4. JPEG XR
+
+FR-1.1, NFR-5.1
+
+* Decode with `jxr`, store 16-bit float, mark it linear scRGB (absolute).
+* Test against WIC: commit a small file of pixel values sampled from the WIC
+  decode (`research/scripts/jxr_dump_wic.ps1`) and compare within a
+  tolerance. Full-image comparison stays a research script.
+* Measure decode time of the 34 MB capture. It bounds stepping speed.
+
+### 5. Histogram, Statistics and Pins
+
+FR-3.7, FR-5.3 to FR-5.5
+
+* Read the display's peak luminance from the system (DXGI on Windows), with
+  a setting to override it. Step 9's gain-map headroom uses it too.
+* After decoding, one pass on the worker fills the histograms and the
+  statistics: minimum, average and maximum, samples outside sRGB (a channel
+  below zero in scRGB) and NaN or infinite samples. The shares above SDR
+  white and above the display's peak come from a fine luminance histogram,
+  so moving SDR white needs no new pass.
+* The Inspect tab draws them, and the pins with their markers. Pins are kept
+  in image pixels while stepping through images of the same size.
+* Measure the pass on the 4K JPEG XR capture. It must not delay showing the
+  image.
+* Tests: the chart's statistics (its brightest level as the maximum, and
+  shares above known levels), NaN and infinity counted in a small float
+  image, and a pin showing the pixel inspector's values at its pixel.
+
+### 6. Compare View
+
+FR-6.1 to FR-6.3
+
+* Two images with a split divider and one shared zoom and pan. The inspector
+  shows both sides at the same pixel, with both histograms, both statistics
+  and the pins in both images.
+* Start it from the image view, against a chosen file or the next one in the
+  folder.
+
+### 7. Library View
+
+FR-4.1, FR-4.2, NFR-2.1
+
+* Thumbnail grid sorted by name or capture time, a disk cache keyed by path,
+  size and modification time, thumbnails that keep HDR range, and a RAM and
+  VRAM budget with least-recently-used eviction.
+
+### 8. External Tools
+
+FR-7.1 to FR-7.4
+
+* Commands with argument templates, run without a shell on a worker thread,
+  and the two hdrshot presets. Outputs open in the compare view.
+
+### 9. Ultra HDR Gain Maps
+
+FR-1.7
+
+* Adapt hdrshot's gain-map reader, but decode the base image through its ICC
+  profile, which hdrshot ignores (see the Zonerama section in
+  [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md)).
+* Apply the gain map in the shader, weighted by the display's headroom: its
+  peak (step 5) divided by SDR white.
+* Tests: the chart's Ultra HDR file shows its 1000-nit word near 1000 nits
+  when the headroom allows, and Zonerama's file `02c` decodes as well as
+  hdrshot's own.
+
+## Linux
+
+NFR-4.2 asks for Linux testing early. Build and run the tests on Linux (WSL
+works for that) after step 2. Try the HDR surface on a KDE Plasma 6 Wayland
+session once a Linux machine with an HDR display is available.

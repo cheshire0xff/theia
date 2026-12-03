@@ -7,3 +7,12 @@ members = [
 	"crates/theia-cli",
 ]
 resolver = "3"
+
+# Decoders such as rav1d are many times slower unoptimized, which makes debug
+# builds of the viewer unusable on 4K images. Optimize dependencies, and
+# theia-codecs, whose AVIF YUV to RGB conversion runs per pixel too.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev.package.theia-codecs]
+opt-level = 3

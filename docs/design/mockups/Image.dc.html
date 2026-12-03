@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia image view</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="height: 100vh; display: flex; flex-direction: column; background: #0b0b0b; color: #ffffff; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px; overflow: hidden">
+
+  <header style="min-height: 56px; flex-shrink: 0; box-sizing: border-box; padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+    <a href="Main.dc.html" aria-label="Back to the library (Esc)" title="Back to the library (Esc)" style="width: 40px; height: 40px; border-radius: 4px; color: #ffffff; display: flex; align-items: center; justify-content: center">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg>
+    </a>
+    <div style="flex: 1 1 280px; min-width: 0; display: flex; align-items: baseline; gap: 12px">
+      <h1 style="margin: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{file.name}}</h1>
+      <span style="flex-shrink: 0; font-size: 13px; color: #c4c4c4; white-space: nowrap">{{file.summary}} · {{position}} of 312</span>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+      <span title="The window shows HDR" style="height: 28px; padding: 0 10px; display: flex; align-items: center; gap: 8px; color: #c4c4c4; white-space: nowrap">
+        <span style="width: 8px; height: 8px; border-radius: 4px; background: #6ccb5f"></span>
+        HDR
+      </span>
+      <sc-if value="{{exposed}}" hint-placeholder-val="{{true}}">
+        <button type="button" onClick="{{resetExposure}}" aria-label="Exposure {{exposureText}}: reset to 0 EV" title="Reset exposure" style="height: 28px; border: 0; border-radius: 14px; padding: 0 8px 0 12px; background: rgba(64, 172, 255, 0.14); color: #40acff; font: inherit; font-weight: 600; display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap">
+          {{exposureText}}
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+        </button>
+      </sc-if>
+      <sc-if value="{{sdr}}" hint-placeholder-val="{{false}}">
+        <span style="height: 28px; border-radius: 14px; padding: 0 12px; background: rgba(64, 172, 255, 0.14); color: #40acff; font-weight: 600; display: flex; align-items: center; white-space: nowrap">SDR preview</span>
+      </sc-if>
+
+      <span style="width: 1px; height: 24px; background: #2b2b2b; margin: 0 4px"></span>
+      <button type="button" onClick="{{previous}}" aria-label="Previous image (Left)" title="Previous image (Left)" style="width: 40px; height: 40px; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>
+      </button>
+      <button type="button" onClick="{{next}}" aria-label="Next image (Right)" title="Next image (Right)" style="width: 40px; height: 40px; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+      </button>
+
+      <span style="width: 1px; height: 24px; background: #2b2b2b; margin: 0 4px"></span>
+      <div role="group" aria-label="Zoom" style="display: flex; gap: 6px">
+        <sc-for list="{{zooms}}" as="z" hint-placeholder-count="2">
+          <button type="button" aria-pressed="{{z.pressed}}" onClick="{{z.pick}}" title="{{z.hint}}" style="height: 34px; box-sizing: border-box; padding: 0 12px; border-radius: 4px; border: 1px solid {{z.border}}; background: {{z.bg}}; color: {{z.color}}; font: inherit; font-weight: {{z.weight}}; cursor: pointer">{{z.label}}</button>
+        </sc-for>
+      </div>
+      <span style="width: 44px; text-align: right; color: #c4c4c4; font-variant-numeric: tabular-nums">{{zoomText}}</span>
+
+      <span style="width: 1px; height: 24px; background: #2b2b2b; margin: 0 4px"></span>
+      <button type="button" onClick="{{toggleSdr}}" aria-pressed="{{sdrPressed}}" aria-label="SDR preview (S)" title="SDR preview (S)" style="width: 40px; height: 40px; border: 0; border-radius: 4px; background: {{sdrBg}}; color: {{sdrColor}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 4h.01"></path><path d="M20 12h.01"></path><path d="M12 20h.01"></path><path d="M4 12h.01"></path><path d="M17.657 6.343h.01"></path><path d="M17.657 17.657h.01"></path><path d="M6.343 17.657h.01"></path><path d="M6.343 6.343h.01"></path></svg>
+      </button>
+      <a href="Compare.dc.html" aria-label="Compare with another image (C)" title="Compare with another image (C)" style="width: 40px; height: 40px; border-radius: 4px; color: #ffffff; display: flex; align-items: center; justify-content: center">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M12 3v18"></path></svg>
+      </a>
+      <button type="button" onClick="{{toggleDetails}}" aria-pressed="{{openPressed}}" aria-label="Details (I)" title="Details (I)" style="width: 40px; height: 40px; border: 0; border-radius: 4px; background: {{openBg}}; color: {{openColor}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M15 3v18"></path></svg>
+      </button>
+    </div>
+  </header>
+
+  <div style="flex-grow: 1; min-height: 0; display: flex">
+    <div style="flex-grow: 1; min-width: 0; position: relative; background: #151515; container-type: size; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: crosshair">
+      <div style="position: relative; width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9">
+        <div role="img" aria-label="A sunset over mountains and a lake" style="position: absolute; inset: 0; overflow: hidden; transform: {{sceneTransform}}; transform-origin: 62% 64%; filter: {{file.filter}}">
+          <div style="position: absolute; inset: 0; background: radial-gradient(circle at 62% 66%, #fffaf0 0 1.6%, rgba(255, 226, 160, 0.9) 2.6%, rgba(255, 170, 90, 0.45) 9%, transparent 26%), linear-gradient(180deg, #0d1838 0%, #27346e 28%, #8c4f86 50%, #e07f6a 62%, #f7b267 68%, #ffd896 72%)"></div>
+          <div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 22%; background: linear-gradient(180deg, #6a4f86 0%, #3d3260 100%); clip-path: polygon(0 70%, 8% 40%, 15% 55%, 24% 20%, 33% 50%, 41% 35%, 50% 60%, 58% 30%, 66% 52%, 75% 18%, 84% 45%, 92% 32%, 100% 50%, 100% 100%, 0 100%)"></div>
+          <div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 14%; background: #231a36; clip-path: polygon(0 40%, 10% 70%, 20% 30%, 30% 65%, 38% 50%, 48% 80%, 60% 45%, 70% 75%, 80% 35%, 90% 60%, 100% 25%, 100% 100%, 0 100%)"></div>
+          <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 28%; background: radial-gradient(ellipse 7% 70% at 62% 0%, rgba(255, 226, 160, 0.85) 0 20%, rgba(255, 170, 90, 0.35) 50%, transparent 100%), linear-gradient(180deg, #e9906a 0%, #8a4e74 30%, #2b2140 70%, #120e1f 100%)"></div>
+          <div style="position: absolute; left: 0; bottom: 0; width: 30%; height: 50%; background: #07060c; clip-path: polygon(0 0, 6% 18%, 4% 18%, 10% 34%, 7% 34%, 14% 50%, 18% 38%, 16% 38%, 22% 54%, 20% 54%, 28% 72%, 40% 80%, 60% 88%, 100% 100%, 0 100%)"></div>
+          <div style="position: absolute; right: 0; bottom: 0; width: 22%; height: 34%; background: #07060c; clip-path: polygon(100% 0, 88% 24%, 91% 24%, 80% 46%, 84% 46%, 70% 70%, 40% 86%, 0 100%, 100% 100%)"></div>
+        </div>
+        <sc-for list="{{markers}}" as="m" hint-placeholder-count="2">
+          <span aria-hidden="true" style="position: absolute; left: calc({{m.x}}% - 11px); top: calc({{m.y}}% - 11px); width: 22px; height: 22px; box-sizing: border-box; border-radius: 11px; border: 2px solid #ffffff; background: rgba(0, 0, 0, 0.62); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; pointer-events: none">{{m.n}}</span>
+        </sc-for>
+      </div>
+    </div>
+
+    <sc-if value="{{open}}" hint-placeholder-val="{{false}}">
+      <aside aria-label="Details" style="flex: 0 0 420px; position: relative; box-sizing: border-box; border-left: 1px solid #212121; background: #0b0b0b; display: flex; flex-direction: column; min-height: 0">
+        <div title="Drag to resize" style="position: absolute; left: -4px; top: 0; bottom: 0; width: 7px; cursor: ew-resize; z-index: 1"></div>
+        <div role="tablist" aria-label="Details" style="height: 48px; flex-shrink: 0; box-sizing: border-box; padding: 0 24px; border-bottom: 1px solid #212121; display: flex; gap: 24px">
+          <sc-for list="{{tabs}}" as="tab" hint-placeholder-count="3">
+            <button type="button" role="tab" aria-selected="{{tab.selected}}" onClick="{{tab.pick}}" style="position: relative; height: 48px; border: 0; padding: 0; background: transparent; color: {{tab.color}}; font: inherit; font-weight: {{tab.weight}}; cursor: pointer">
+              {{tab.label}}
+              <span style="position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 2px; background: {{tab.bar}}"></span>
+            </button>
+          </sc-for>
+        </div>
+
+        <div style="flex-grow: 1; min-height: 0; overflow-y: auto; padding: 0 24px 24px">
+
+          <sc-if value="{{inspectTab}}" hint-placeholder-val="{{true}}">
+            <section aria-label="Pixel" style="padding: 16px 0; border-bottom: 1px solid #212121; display: flex; flex-direction: column; gap: 10px">
+              <div style="display: flex; align-items: center; gap: 10px">
+                <h2 style="margin: 0; font-size: 15px; font-weight: 600; flex-grow: 1">Pixel</h2>
+                <span style="width: 14px; height: 14px; box-sizing: border-box; border-radius: 3px; border: 1px solid rgba(255, 255, 255, 0.16); background: #f2c38a; filter: {{file.filter}}"></span>
+                <span style="font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; color: #c4c4c4">{{file.cursor}}</span>
+                <button type="button" onClick="{{pin}}" title="Pin the pixel under the cursor (P)" style="margin-left: 6px; border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Pin (P)</button>
+              </div>
+              <table style="border-collapse: collapse; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">
+                <thead>
+                  <tr style="color: #c4c4c4">
+                    <th scope="col" style="text-align: left; font-weight: 400; padding: 0 0 4px"></th>
+                    <th scope="col" style="text-align: right; font-weight: 400; padding: 0 0 4px; color: #ff7b7b">R</th>
+                    <th scope="col" style="text-align: right; font-weight: 400; padding: 0 0 4px; color: #6fdc7e">G</th>
+                    <th scope="col" style="text-align: right; font-weight: 400; padding: 0 0 4px; color: #6eb0ff">B</th>
+                    <th scope="col" style="text-align: right; font-weight: 400; padding: 0 0 4px">nits</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">{{file.codeLabel}}</th>
+                    <td style="text-align: right; padding: 2px 0">{{px.code.r}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{px.code.g}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{px.code.b}}</td>
+                    <td style="text-align: right; padding: 2px 0; color: #c4c4c4">–</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">Linear</th>
+                    <td style="text-align: right; padding: 2px 0">{{px.linear.r}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{px.linear.g}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{px.linear.b}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{px.linear.nits}}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">On screen</th>
+                    <td style="text-align: right; padding: 2px 0">{{px.screen.r}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{px.screen.g}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{px.screen.b}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{px.screen.nits}}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <span style="font-size: 13px; color: #c4c4c4">{{file.note}}</span>
+            </section>
+
+            <section aria-label="Histogram" style="padding: 16px 0; border-bottom: 1px solid #212121; display: flex; flex-direction: column; gap: 10px">
+              <div style="display: flex; align-items: center; gap: 12px">
+                <h2 style="margin: 0; font-size: 15px; font-weight: 600; flex-grow: 1">Histogram</h2>
+                <div role="group" aria-label="Vertical scale" style="display: flex; gap: 4px">
+                  <sc-for list="{{scales}}" as="sc" hint-placeholder-count="2">
+                    <button type="button" aria-pressed="{{sc.pressed}}" onClick="{{sc.pick}}" style="height: 26px; box-sizing: border-box; padding: 0 10px; border-radius: 4px; border: 1px solid {{sc.border}}; background: {{sc.bg}}; color: {{sc.color}}; font: inherit; font-size: 13px; font-weight: {{sc.weight}}; cursor: pointer">{{sc.label}}</button>
+                  </sc-for>
+                </div>
+              </div>
+              <svg width="372" height="160" viewBox="0 0 372 160" role="img" aria-label="Histogram of luminance and the R, G and B channels, in nits on a log scale" style="display: block; background: #151515; border-radius: 4px; overflow: visible">
+                <rect x="{{hist.peakX}}" y="20" width="{{hist.overWidth}}" height="120" fill="rgba(255, 255, 255, 0.05)"></rect>
+                <path d="M62 20V140M124 20V140M186 20V140M248 20V140M310 20V140" stroke="#232323" stroke-width="1" fill="none"></path>
+                <path d="{{hist.lumArea}}" fill="rgba(255, 255, 255, 0.14)" stroke="none"></path>
+                <path d="{{hist.r}}" fill="none" stroke="#ff7b7b" stroke-width="1.25" opacity="0.9"></path>
+                <path d="{{hist.g}}" fill="none" stroke="#6fdc7e" stroke-width="1.25" opacity="0.9"></path>
+                <path d="{{hist.b}}" fill="none" stroke="#6eb0ff" stroke-width="1.25" opacity="0.9"></path>
+                <path d="{{hist.lum}}" fill="none" stroke="rgba(255, 255, 255, 0.85)" stroke-width="1.25"></path>
+                <line x1="{{hist.whiteX}}" y1="16" x2="{{hist.whiteX}}" y2="140" stroke="#ffffff" stroke-width="1" stroke-dasharray="3 3"></line>
+                <line x1="{{hist.peakX}}" y1="16" x2="{{hist.peakX}}" y2="140" stroke="#40acff" stroke-width="1.5"></line>
+                <path d="{{hist.sdrBracket}}" stroke="#6a6a6a" stroke-width="1" fill="none"></path>
+                <path d="{{hist.hdrBracket}}" stroke="#6a6a6a" stroke-width="1" fill="none"></path>
+                <rect x="{{hist.sdrLabelBox}}" y="2" width="36" height="14" fill="#0b0b0b"></rect>
+                <text x="{{hist.sdrLabelX}}" y="13" text-anchor="middle" font-size="11" fill="#c4c4c4">SDR</text>
+                <rect x="{{hist.hdrLabelBox}}" y="2" width="36" height="14" fill="#0b0b0b"></rect>
+                <text x="{{hist.hdrLabelX}}" y="13" text-anchor="middle" font-size="11" fill="#c4c4c4">HDR</text>
+                <text x="{{hist.overLabelX}}" y="13" text-anchor="middle" font-size="11" fill="#c4c4c4">over</text>
+                <text x="0" y="156" font-size="11" fill="#c4c4c4">0.01</text>
+                <text x="62" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">0.1</text>
+                <text x="124" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">1</text>
+                <text x="186" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">10</text>
+                <text x="248" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">100</text>
+                <text x="310" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">1000</text>
+                <text x="372" y="156" text-anchor="end" font-size="11" fill="#c4c4c4">nits</text>
+              </svg>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: #c4c4c4">
+                <span style="display: flex; align-items: center; gap: 6px"><span style="width: 12px; height: 0; border-top: 1px dashed #ffffff"></span>SDR white {{white}}</span>
+                <span style="display: flex; align-items: center; gap: 6px"><span style="width: 12px; height: 2px; background: #40acff"></span>Display peak 1015</span>
+                <span style="display: flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: rgba(255, 255, 255, 0.3)"></span>Luminance</span>
+                <span style="color: #ff7b7b">R</span><span style="color: #6fdc7e">G</span><span style="color: #6eb0ff">B</span>
+              </div>
+            </section>
+
+            <section aria-label="Statistics" style="padding: 16px 0; border-bottom: 1px solid #212121; display: flex; flex-direction: column; gap: 10px">
+              <div style="display: flex; align-items: baseline; justify-content: space-between">
+                <h2 style="margin: 0; font-size: 15px; font-weight: 600">Statistics</h2>
+                <span style="font-size: 13px; color: #c4c4c4">Whole image, linear</span>
+              </div>
+              <table style="border-collapse: collapse; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">
+                <thead>
+                  <tr style="color: #c4c4c4">
+                    <th scope="col" style="text-align: left; font-weight: 400; padding: 0 0 4px"></th>
+                    <th scope="col" style="text-align: right; font-weight: 400; padding: 0 0 4px; color: #ff7b7b">R</th>
+                    <th scope="col" style="text-align: right; font-weight: 400; padding: 0 0 4px; color: #6fdc7e">G</th>
+                    <th scope="col" style="text-align: right; font-weight: 400; padding: 0 0 4px; color: #6eb0ff">B</th>
+                    <th scope="col" style="text-align: right; font-weight: 400; padding: 0 0 4px">nits</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">Minimum</th>
+                    <td style="text-align: right; padding: 2px 0">{{st.min.r}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.min.g}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.min.b}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.min.nits}}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">Average</th>
+                    <td style="text-align: right; padding: 2px 0">{{st.avg.r}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.avg.g}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.avg.b}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.avg.nits}}</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">Maximum</th>
+                    <td style="text-align: right; padding: 2px 0">{{st.max.r}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.max.g}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.max.b}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.max.nits}}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <dl style="margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px">
+                <sc-for list="{{counts}}" as="c" hint-placeholder-count="4">
+                  <div style="display: flex; justify-content: space-between; gap: 8px">
+                    <dt style="color: #c4c4c4">{{c.label}}</dt>
+                    <dd style="margin: 0; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">{{c.value}}</dd>
+                  </div>
+                </sc-for>
+              </dl>
+            </section>
+
+            <section aria-label="Pinned pixels" style="padding: 16px 0 0; display: flex; flex-direction: column; gap: 8px">
+              <div style="display: flex; align-items: baseline; justify-content: space-between">
+                <h2 style="margin: 0; font-size: 15px; font-weight: 600">Pinned pixels</h2>
+                <sc-if value="{{hasPins}}" hint-placeholder-val="{{true}}">
+                  <button type="button" onClick="{{clearPins}}" style="border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Clear</button>
+                </sc-if>
+              </div>
+              <sc-for list="{{pinRows}}" as="pin" hint-placeholder-count="2">
+                <div style="display: flex; align-items: center; gap: 10px; height: 32px">
+                  <span style="width: 20px; height: 20px; flex-shrink: 0; box-sizing: border-box; border-radius: 10px; border: 2px solid #ffffff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{pin.n}}</span>
+                  <span style="width: 14px; height: 14px; flex-shrink: 0; box-sizing: border-box; border-radius: 3px; border: 1px solid rgba(255, 255, 255, 0.16); background: {{pin.swatch}}; filter: {{file.filter}}"></span>
+                  <span style="flex-grow: 1; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; color: #c4c4c4; white-space: pre">{{pin.at}}</span>
+                  <span style="font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; white-space: pre">{{pin.nits}} nits</span>
+                  <button type="button" onClick="{{pin.unpin}}" aria-label="Unpin pixel {{pin.n}}" title="Unpin" style="width: 28px; height: 28px; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+                  </button>
+                </div>
+              </sc-for>
+              <span style="font-size: 13px; color: #c4c4c4">{{pinNote}}</span>
+            </section>
+          </sc-if>
+
+          <sc-if value="{{imageTab}}" hint-placeholder-val="{{false}}">
+            <section aria-label="Color" style="padding: 16px 0; border-bottom: 1px solid #212121; display: flex; flex-direction: column; gap: 10px">
+              <div style="display: flex; align-items: center; justify-content: space-between">
+                <h2 style="margin: 0; font-size: 15px; font-weight: 600">Color</h2>
+                <span style="height: 22px; padding: 0 10px; border-radius: 11px; background: {{file.badgeBg}}; color: {{file.badgeColor}}; font-size: 12px; font-weight: 600; display: flex; align-items: center">{{file.badge}}</span>
+              </div>
+              <dl style="margin: 0; display: flex; flex-direction: column; gap: 4px">
+                <sc-for list="{{file.colorRows}}" as="row" hint-placeholder-count="5">
+                  <div style="display: flex; gap: 12px">
+                    <dt style="width: 96px; flex-shrink: 0; color: #c4c4c4">{{row.label}}</dt>
+                    <dd style="margin: 0; min-width: 0">{{row.value}}</dd>
+                  </div>
+                </sc-for>
+              </dl>
+            </section>
+
+            <section aria-label="File" style="padding: 16px 0; border-bottom: 1px solid #212121; display: flex; flex-direction: column; gap: 10px">
+              <h2 style="margin: 0; font-size: 15px; font-weight: 600">File</h2>
+              <dl style="margin: 0; display: flex; flex-direction: column; gap: 4px">
+                <div style="display: flex; gap: 12px">
+                  <dt style="width: 96px; flex-shrink: 0; color: #c4c4c4">Format</dt>
+                  <dd style="margin: 0; min-width: 0">{{file.format}}</dd>
+                </div>
+                <div style="display: flex; gap: 12px">
+                  <dt style="width: 96px; flex-shrink: 0; color: #c4c4c4">Size</dt>
+                  <dd style="margin: 0; min-width: 0">{{file.size}}</dd>
+                </div>
+              </dl>
+              <span style="font-size: 13px; color: #c4c4c4; overflow-wrap: anywhere; user-select: text">D:\Captures\Screenshots\{{file.name}}</span>
+              <button type="button" style="align-self: flex-start; height: 32px; border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; display: flex; align-items: center; gap: 8px; cursor: pointer">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>
+                Copy path
+              </button>
+            </section>
+
+            <section aria-label="Chromaticity" style="padding: 16px 0 0; display: flex; flex-direction: column; gap: 10px">
+              <div style="display: flex; align-items: center; justify-content: space-between">
+                <h2 style="margin: 0; font-size: 15px; font-weight: 600">Chromaticity</h2>
+                <span title="Not in phase 1" style="height: 22px; padding: 0 10px; border-radius: 11px; background: #2b2b2b; color: #c4c4c4; font-size: 12px; font-weight: 600; display: flex; align-items: center">Later</span>
+              </div>
+              <svg width="372" height="372" viewBox="0 0 372 372" role="img" aria-label="CIE 1931 chromaticity diagram with the image's gamut, the display's gamut, sRGB, the D65 white point and the pixel under the cursor" style="display: block; background: #151515; border-radius: 4px">
+                <defs>
+                  <clipPath id="locus-clip"><path d="{{chroma.locus}}"></path></clipPath>
+                  <radialGradient id="glow-red"><stop offset="0" stop-color="#ff3030" stop-opacity="0.55"></stop><stop offset="1" stop-color="#ff3030" stop-opacity="0"></stop></radialGradient>
+                  <radialGradient id="glow-green"><stop offset="0" stop-color="#30ff60" stop-opacity="0.45"></stop><stop offset="1" stop-color="#30ff60" stop-opacity="0"></stop></radialGradient>
+                  <radialGradient id="glow-blue"><stop offset="0" stop-color="#4060ff" stop-opacity="0.6"></stop><stop offset="1" stop-color="#4060ff" stop-opacity="0"></stop></radialGradient>
+                  <radialGradient id="glow-white"><stop offset="0" stop-color="#ffffff" stop-opacity="0.3"></stop><stop offset="1" stop-color="#ffffff" stop-opacity="0"></stop></radialGradient>
+                </defs>
+                <path d="{{chroma.grid}}" stroke="#232323" stroke-width="1" fill="none"></path>
+                <g clip-path="url(#locus-clip)">
+                  <rect x="0" y="0" width="372" height="372" fill="#1d1d1d"></rect>
+                  <circle cx="{{chroma.red.x}}" cy="{{chroma.red.y}}" r="190" fill="url(#glow-red)"></circle>
+                  <circle cx="{{chroma.green.x}}" cy="{{chroma.green.y}}" r="230" fill="url(#glow-green)"></circle>
+                  <circle cx="{{chroma.blue.x}}" cy="{{chroma.blue.y}}" r="170" fill="url(#glow-blue)"></circle>
+                  <circle cx="{{chroma.d65.x}}" cy="{{chroma.d65.y}}" r="90" fill="url(#glow-white)"></circle>
+                </g>
+                <path d="{{chroma.locus}}" stroke="#6a6a6a" stroke-width="1" fill="none"></path>
+                <polygon points="{{chroma.srgb}}" fill="none" stroke="#9a9a9a" stroke-width="1" stroke-dasharray="1 3"></polygon>
+                <polygon points="{{chroma.display}}" fill="none" stroke="#40acff" stroke-width="1.5" stroke-dasharray="5 3"></polygon>
+                <polygon points="{{chroma.image}}" fill="none" stroke="#ffffff" stroke-width="1.5"></polygon>
+                <circle cx="{{chroma.d65.x}}" cy="{{chroma.d65.y}}" r="3" fill="#ffffff"></circle>
+                <circle cx="{{chroma.pixel.x}}" cy="{{chroma.pixel.y}}" r="5" fill="#f2c38a" stroke="#000000" stroke-width="1.5"></circle>
+                <text x="{{chroma.rLabel.x}}" y="{{chroma.rLabel.y}}" font-size="12" font-weight="600" fill="#ffffff">R</text>
+                <text x="{{chroma.gLabel.x}}" y="{{chroma.gLabel.y}}" font-size="12" font-weight="600" fill="#ffffff">G</text>
+                <text x="{{chroma.bLabel.x}}" y="{{chroma.bLabel.y}}" font-size="12" font-weight="600" fill="#ffffff">B</text>
+                <text x="40" y="366" text-anchor="middle" font-size="11" fill="#c4c4c4">0</text>
+                <text x="116" y="366" text-anchor="middle" font-size="11" fill="#c4c4c4">0.2</text>
+                <text x="192" y="366" text-anchor="middle" font-size="11" fill="#c4c4c4">0.4</text>
+                <text x="268" y="366" text-anchor="middle" font-size="11" fill="#c4c4c4">0.6</text>
+                <text x="344" y="366" text-anchor="middle" font-size="11" fill="#c4c4c4">0.8</text>
+                <text x="32" y="278" text-anchor="end" font-size="11" fill="#c4c4c4">0.2</text>
+                <text x="32" y="202" text-anchor="end" font-size="11" fill="#c4c4c4">0.4</text>
+                <text x="32" y="126" text-anchor="end" font-size="11" fill="#c4c4c4">0.6</text>
+                <text x="32" y="50" text-anchor="end" font-size="11" fill="#c4c4c4">0.8</text>
+              </svg>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: #c4c4c4">
+                <span style="display: flex; align-items: center; gap: 6px"><span style="width: 14px; height: 2px; background: #ffffff"></span>{{file.gamut}}</span>
+                <span style="display: flex; align-items: center; gap: 6px"><span style="width: 14px; height: 0; border-top: 2px dashed #40acff"></span>Display, from Windows</span>
+                <span style="display: flex; align-items: center; gap: 6px"><span style="width: 14px; height: 0; border-top: 1px dotted #c4c4c4"></span>sRGB</span>
+                <span style="display: flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 5px; background: #f2c38a; filter: {{file.filter}}"></span>Pixel</span>
+              </div>
+            </section>
+          </sc-if>
+
+          <sc-if value="{{viewingTab}}" hint-placeholder-val="{{false}}">
+            <section aria-label="Viewing" style="padding: 16px 0; display: flex; flex-direction: column; gap: 16px">
+              <div style="display: flex; flex-direction: column; gap: 6px">
+                <div style="display: flex; justify-content: space-between">
+                  <label for="white">SDR white</label>
+                  <span style="font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">{{white}} nits</span>
+                </div>
+                <div style="position: relative; height: 20px">
+                  <div style="position: absolute; left: 0; right: 0; top: 9px; height: 2px; border-radius: 1px; background: #3c3c3c"></div>
+                  <div style="position: absolute; left: 0; width: {{whitePercent}}%; top: 9px; height: 2px; border-radius: 1px; background: #40acff"></div>
+                  <div style="position: absolute; left: calc({{whitePercent}}% - 9px); top: 1px; width: 18px; height: 18px; border-radius: 9px; background: #40acff"></div>
+                  <input id="white" type="range" min="80" max="1000" step="1" value="{{white}}" onChange="{{setWhite}}" style="position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer">
+                </div>
+                <span style="font-size: 13px; color: #c4c4c4">Starts at Windows' SDR content brightness</span>
+              </div>
+
+              <div style="display: flex; flex-direction: column; gap: 6px">
+                <div style="display: flex; align-items: center; gap: 12px">
+                  <label for="exposure" style="flex-grow: 1">Exposure</label>
+                  <sc-if value="{{exposed}}" hint-placeholder-val="{{true}}">
+                    <button type="button" onClick="{{resetExposure}}" style="border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Reset</button>
+                  </sc-if>
+                  <span style="min-width: 64px; text-align: right; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">{{exposureText}}</span>
+                </div>
+                <div style="position: relative; height: 20px">
+                  <div style="position: absolute; left: 0; right: 0; top: 9px; height: 2px; border-radius: 1px; background: #3c3c3c"></div>
+                  <div style="position: absolute; left: 50%; top: 5px; width: 1px; height: 10px; background: #6a6a6a"></div>
+                  <div style="position: absolute; left: {{exposureFillLeft}}%; width: {{exposureFillWidth}}%; top: 9px; height: 2px; border-radius: 1px; background: #40acff"></div>
+                  <div style="position: absolute; left: calc({{exposurePercent}}% - 9px); top: 1px; width: 18px; height: 18px; border-radius: 9px; background: #40acff"></div>
+                  <input id="exposure" type="range" min="-4" max="4" step="0.1" value="{{exposure}}" onChange="{{setExposure}}" style="position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer">
+                </div>
+                <span style="font-size: 13px; color: #c4c4c4">At 0 EV, PQ and scRGB show at their own brightness</span>
+              </div>
+
+              <div style="display: flex; align-items: center; gap: 16px">
+                <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 2px">
+                  <span id="sdr-label">SDR preview</span>
+                  <span style="font-size: 13px; color: #c4c4c4">Nothing brighter than SDR white</span>
+                </div>
+                <button type="button" role="switch" aria-checked="{{sdrPressed}}" aria-labelledby="sdr-label" onClick="{{toggleSdr}}" style="position: relative; width: 44px; height: 24px; border: 0; padding: 0; background: transparent; cursor: pointer">
+                  <span style="position: absolute; left: 3px; right: 3px; top: 6px; height: 12px; border-radius: 6px; background: {{switchTrack}}"></span>
+                  <span style="position: absolute; left: {{switchKnobLeft}}px; top: 0; width: 24px; height: 24px; border-radius: 12px; background: {{switchKnob}}"></span>
+                </button>
+              </div>
+
+              <div style="display: flex; flex-direction: column; gap: 6px">
+                <label for="show-as">Show as</label>
+                <div style="position: relative">
+                  <select id="show-as" style="width: 100%; height: 34px; box-sizing: border-box; border: 0; border-radius: 4px; background: #1c1c1c; color: #ffffff; font: inherit; padding: 0 32px 0 12px; appearance: none; cursor: pointer">
+                    <option>As tagged</option>
+                    <option>sRGB</option>
+                    <option>Display P3</option>
+                    <option>Rec. 2020</option>
+                    <option>Adobe RGB</option>
+                  </select>
+                  <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true" style="position: absolute; right: 12px; top: 14px; pointer-events: none"><path d="M0 0h10L5 6z" fill="#c4c4c4"></path></svg>
+                </div>
+                <span style="font-size: 13px; color: #c4c4c4">Overrides the file's color description</span>
+              </div>
+            </section>
+          </sc-if>
+        </div>
+      </aside>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"detailsOpen":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = '#40acff';
+    const accentFill = 'rgba(64, 172, 255, 0.14)';
+    const displayPeak = 1015;
+
+    // Color spaces: luminance weights, the matrix to scRGB (linear sRGB primaries) and the primaries' xy.
+    const REC2020 = {
+      weights: [0.2627, 0.6780, 0.0593],
+      toScrgb: [[1.6605, -0.5876, -0.0728], [-0.1246, 1.1329, -0.0083], [-0.0182, -0.1006, 1.1187]],
+      xy: [[0.708, 0.292], [0.170, 0.797], [0.131, 0.046]]
+    };
+    const P3 = {
+      weights: [0.2290, 0.6917, 0.0793],
+      toScrgb: [[1.2249, -0.2247, 0], [-0.0420, 1.0419, 0], [-0.0197, -0.0786, 1.0979]],
+      xy: [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]]
+    };
+    const SRGB = {
+      weights: [0.2126, 0.7152, 0.0722],
+      toScrgb: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+      xy: [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06]]
+    };
+    const dot = (v, w) => v[0] * w[0] + v[1] * w[1] + v[2] * w[2];
+    const pq = (nits) => {
+      const p = Math.pow(Math.max(nits, 0) / 10000, 0.1593017578125);
+      return Math.pow((0.8359375 + 18.8515625 * p) / (1 + 18.6875 * p), 78.84375);
+    };
+    const srgbEncode = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
+
+    // Histogram shapes over log10 of nits (absolute) or of the value relative to SDR white.
+    const g = (t, mu, sd) => Math.exp(-0.5 * Math.pow((t - mu) / sd, 2));
+    const hdrShape = (t) => g(t, 0.3, 0.45) + 0.8 * g(t, 1.6, 0.35) + 0.55 * g(t, 2.15, 0.2)
+      + 0.12 * g(t, 2.75, 0.15) + 0.06 * g(t, 3.0, 0.04) + 0.05 * g(t, 3.15, 0.03);
+    const sdrShape = (t) => g(t, -1.3, 0.4) + 0.8 * g(t, -0.65, 0.28) + 0.45 * g(t, -0.2, 0.12) + 0.3 * g(t, -0.01, 0.015);
+    const gainShape = (t) => sdrShape(t) + 0.3 * g(t, 0.35, 0.15) + 0.12 * g(t, 0.6, 0.05);
+
+    const files = [
+      {
+        name: 'Screenshot 2026.11.28 - 21.14.03.62.avif', summary: 'AVIF · 3840 × 2160', position: 9, width: 3840,
+        filter: 'none', space: REC2020, absolute: true, cursor: '2214, 1260',
+        codeLabel: 'Encoded', linear: [5.6012, 4.2963, 2.0811], encode: (v) => pq(v * 80),
+        note: 'Linear in Rec. 2020 primaries, 1.0 = 80 nits. PQ is absolute: the nits come from the file. On screen is scRGB after exposure.',
+        format: 'AVIF, 10-bit, 4:2:0', size: '3840 × 2160 · 4.2 MB', tagged: true,
+        color: [['Primaries', 'Rec. 2020'], ['Transfer', 'PQ, absolute'], ['From', 'AVIF nclx box'], ['Light level', 'MaxCLL 1481, MaxFALL 52 nits'], ['Mastering', 'P3 D65, 0.005 to 1000 nits']],
+        gamut: 'Image, Rec. 2020', pixelXy: [0.468, 0.402],
+        shape: hdrShape, shifts: [0.08, 0, -0.22], cap: Math.log10(1481),
+        stats: { min: [0, 0, 0], avg: [0.7287, 0.6198, 0.5913], max: [18.512, 18.297, 17.904] },
+        outside: '0.9%', float: false
+      },
+      {
+        name: 'Screenshot 2026.11.28 - 21.14.03.62.jxr', summary: 'JPEG XR · 3840 × 2160', position: 10, width: 3840,
+        filter: 'none', space: SRGB, absolute: true, cursor: '2214, 1260',
+        codeLabel: 'Stored', linear: [6.6484, 4.1680, 1.7822], encode: (v) => v,
+        note: 'scRGB: sRGB primaries, 1.0 = 80 nits, absolute. Values below 0 or above 1 hold colors outside sRGB and HDR.',
+        format: 'JPEG XR, 16-bit float', size: '3840 × 2160 · 33.8 MB', tagged: true,
+        color: [['Primaries', 'sRGB, extended (scRGB)'], ['Transfer', 'Linear scRGB, absolute'], ['From', 'JPEG XR pixel format']],
+        gamut: 'Image, sRGB primaries, values beyond', pixelXy: [0.468, 0.402],
+        shape: hdrShape, shifts: [0.08, 0, -0.22], cap: Math.log10(1488),
+        stats: { min: [-0.0213, -0.0041, -0.0087], avg: [0.8285, 0.5960, 0.5817], max: [18.877, 18.226, 17.889] },
+        outside: '1.1%', float: true
+      },
+      {
+        name: 'Screenshot 2026.11.29 - 12.15.44.03.jpg', summary: 'Ultra HDR JPEG · 3840 × 2160', position: 11, width: 3840,
+        filter: 'hue-rotate(170deg)', space: P3, absolute: false, gainMap: true, cursor: '2214, 1260',
+        codeLabel: 'Base', code: [0.7021, 0.8130, 0.9058], linear: [1.2180, 1.6905, 2.1577],
+        note: 'Linear in Display P3 primaries, 1.0 = SDR white, with the gain map applied for this display. Base is the SDR image as stored.',
+        format: 'JPEG with a gain map', size: '3840 × 2160 · 2.9 MB', tagged: true,
+        color: [['Primaries', 'Display P3'], ['Transfer', 'sRGB, gain map up to 4 stops'], ['From', 'ICC profile and gain map']],
+        gamut: 'Image, Display P3', pixelXy: [0.262, 0.318],
+        shape: gainShape, shifts: [-0.25, 0.02, 0.08],
+        stats: { min: [0, 0, 0], avg: [0.2410, 0.2991, 0.3655], max: [3.1250, 3.4102, 3.6875] },
+        outside: '0.3%', float: false
+      },
+      {
+        name: 'Screenshot 2026.11.29 - 12.18.20.56.png', summary: 'PNG · 2560 × 1440', position: 12, width: 2560,
+        filter: 'hue-rotate(200deg) saturate(0.8)', space: SRGB, absolute: false, cursor: '1476,  840',
+        codeLabel: 'Encoded', linear: [0.2122, 0.4342, 0.6939], encode: srgbEncode,
+        note: 'Linear in sRGB primaries, 1.0 = SDR white. The file has no color tags, so sRGB is assumed.',
+        format: 'PNG, 8-bit', size: '2560 × 1440 · 3.1 MB', tagged: false,
+        color: [['Primaries', 'sRGB, assumed'], ['Transfer', 'sRGB, assumed'], ['From', 'No color tags']],
+        gamut: 'Image, sRGB, assumed', pixelXy: [0.255, 0.290],
+        shape: sdrShape, shifts: [-0.3, 0, 0.1],
+        stats: { min: [0, 0, 0], avg: [0.1872, 0.2214, 0.2650], max: [1, 1, 1] },
+        outside: '0%', float: false
+      }
+    ];
+
+    const index = Math.min(Math.max(this.state.index ?? 0, 0), files.length - 1);
+    const raw = files[index];
+    const open = this.state.open ?? (this.props.detailsOpen ?? false);
+    const zoom = this.state.zoom ?? 'fit';
+    const sdr = this.state.sdr ?? false;
+    const exposure = this.state.exposure ?? 0.5;
+    const white = this.state.white ?? 203;
+    const tab = this.state.tab ?? 'Inspect';
+    const scale = this.state.scale ?? 'Linear';
+    const pins = this.state.pins ?? [1, 2];
+
+    const num = (v) => (Math.abs(v) >= 10 ? v.toFixed(3) : v.toFixed(4)).replace('-', '−');
+    const nitsText = (n) => (n < 10 ? n.toFixed(2) : n.toFixed(1));
+    const unit = raw.absolute ? 80 : white;
+    const nitsOf = (linear) => unit * dot(linear, raw.space.weights);
+
+    // The pixel under the cursor.
+    const code = raw.code ?? raw.linear.map(raw.encode);
+    const sourceNits = nitsOf(raw.linear);
+    const gain = Math.pow(2, exposure);
+    let screen = raw.space.toScrgb.map((row) => dot(raw.linear, row) * (unit / 80) * gain);
+    if (sdr) screen = screen.map((v) => Math.min(Math.max(v, 0), white / 80));
+    const px = {
+      code: { r: num(code[0]), g: num(code[1]), b: num(code[2]) },
+      linear: { r: num(raw.linear[0]), g: num(raw.linear[1]), b: num(raw.linear[2]), nits: nitsText(sourceNits) },
+      screen: { r: num(screen[0]), g: num(screen[1]), b: num(screen[2]), nits: nitsText(80 * dot(screen, SRGB.weights)) }
+    };
+
+    // Statistics over the whole image.
+    const statRow = (v) => ({ r: num(v[0]), g: num(v[1]), b: num(v[2]), nits: nitsText(Math.max(nitsOf(v), 0)) });
+    const st = { min: statRow(raw.stats.min), avg: statRow(raw.stats.avg), max: statRow(raw.stats.max) };
+
+    // The histogram: 160 bins over 0.01 to 10000 nits, log scale.
+    const W = 372, top = 20, height = 120, bins = 160;
+    const logAt = (i) => -2 + (6 * i) / (bins - 1);
+    const nitsX = (nits) => ((Math.log10(nits) + 2) / 6) * W;
+    const noise = (i, k) => {
+      const s = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+      return s - Math.floor(s);
+    };
+    const cap = raw.absolute ? raw.cap : raw.gainMap ? Math.log10(Math.min(16, displayPeak / white)) : 0;
+    const channel = (shift, k) => Array.from({ length: bins }, (_, i) => {
+      const x = raw.absolute ? logAt(i) : logAt(i) - Math.log10(white);
+      if (x > cap) return 0;
+      return raw.shape(x - shift) * (0.86 + 0.28 * noise(i, k + index));
+    });
+    const series = {
+      lum: channel(0, 1),
+      r: channel(raw.shifts[0], 2),
+      g: channel(raw.shifts[1], 3),
+      b: channel(raw.shifts[2], 4)
+    };
+    const peak = Math.max(...series.lum, ...series.r, ...series.g, ...series.b);
+    const level = scale === 'Log'
+      ? (v) => Math.log10(1 + (200 * v) / peak) / Math.log10(201)
+      : (v) => v / peak;
+    const line = (values) => values.map((v, i) =>
+      (i ? 'L' : 'M') + ((i / (bins - 1)) * W).toFixed(1) + ' ' + (top + height - level(v) * (height - 6)).toFixed(1)).join(' ');
+    const whiteX = nitsX(white);
+    const peakX = nitsX(displayPeak);
+    const bracket = (from, to) => 'M' + from + ' 14 V9 H' + to + ' V14';
+    const hist = {
+      lum: line(series.lum),
+      lumArea: line(series.lum) + ' L' + W + ' ' + (top + height) + ' L0 ' + (top + height) + ' Z',
+      r: line(series.r),
+      g: line(series.g),
+      b: line(series.b),
+      whiteX: whiteX.toFixed(1),
+      peakX: peakX.toFixed(1),
+      overWidth: (W - peakX).toFixed(1),
+      sdrBracket: bracket(1, (whiteX - 3).toFixed(1)),
+      hdrBracket: bracket((whiteX + 3).toFixed(1), (peakX - 3).toFixed(1)),
+      sdrLabelX: (whiteX / 2).toFixed(1),
+      sdrLabelBox: (whiteX / 2 - 18).toFixed(1),
+      hdrLabelX: ((whiteX + peakX) / 2).toFixed(1),
+      hdrLabelBox: ((whiteX + peakX) / 2 - 18).toFixed(1),
+      overLabelX: ((peakX + W) / 2).toFixed(1)
+    };
+    const total = series.lum.reduce((sum, v) => sum + v, 0);
+    const shareAbove = (limit) => series.lum.reduce((sum, v, i) => sum + (Math.pow(10, logAt(i)) > limit ? v : 0), 0) / total;
+    const percent = (s) => (s === 0 ? '0%' : s < 0.001 ? '< 0.1%' : (s * 100).toFixed(1) + '%');
+    const counts = [
+      { label: 'Above SDR white', value: percent(shareAbove(white)) },
+      { label: 'Above the display', value: percent(shareAbove(displayPeak)) },
+      { label: 'Outside sRGB', value: raw.outside }
+    ];
+    if (raw.float) counts.push({ label: 'NaN or infinite', value: '0' });
+
+    // Pinned pixels, in this image's pixels: kept while stepping through images of the same size.
+    const spots = {
+      1: { at: '2214, 1260', x: 57.66, y: 58.33, ratio: 1, swatch: '#f2c38a' },
+      2: { at: ' 806, 1728', x: 20.99, y: 80.0, ratio: 0.0086, swatch: '#2a2140' },
+      3: { at: '3100,  400', x: 80.73, y: 18.52, ratio: 0.21, swatch: '#3b3f7c' }
+    };
+    const sameSize = raw.width === 3840;
+    const zoomed = zoom !== 'fit';
+    const place = (v, origin) => (zoomed ? origin + (v - origin) * 2.4 : v).toFixed(2);
+    const pinRows = sameSize ? pins.map((id) => ({
+      n: String(id),
+      at: spots[id].at,
+      swatch: spots[id].swatch,
+      nits: nitsText(sourceNits * spots[id].ratio).padStart(6),
+      unpin: () => this.setState({ pins: pins.filter((p) => p !== id) })
+    })) : [];
+    const markers = open && sameSize ? pins.map((id) => ({ n: String(id), x: place(spots[id].x, 62), y: place(spots[id].y, 64) })) : [];
+    let pinNote = 'P pins the pixel under the cursor. Pins stay while stepping through images of the same size, such as 01a, 01b and 01c.';
+    if (!sameSize && pins.length) pinNote = pins.length + ' pins are hidden: they belong to 3840 × 2160 images.';
+    else if (!pins.length) pinNote = 'No pins. P pins the pixel under the cursor.';
+    const free = [1, 2, 3].find((id) => !pins.includes(id));
+
+    // The chromaticity diagram: CIE 1931 xy, 380 px per unit.
+    const s = 380, ox = 40, oy = 350;
+    const xyPx = ([x, y]) => ({ x: +(ox + x * s).toFixed(1), y: +(oy - y * s).toFixed(1) });
+    const pt = (c) => { const p = xyPx(c); return p.x + ',' + p.y; };
+    const locus = [
+      [0.1741, 0.0050], [0.1733, 0.0048], [0.1714, 0.0051], [0.1644, 0.0109], [0.1566, 0.0177],
+      [0.1440, 0.0297], [0.1241, 0.0578], [0.1096, 0.0868], [0.0913, 0.1327], [0.0687, 0.2007],
+      [0.0454, 0.2950], [0.0235, 0.4127], [0.0082, 0.5384], [0.0039, 0.6548], [0.0139, 0.7502],
+      [0.0389, 0.8120], [0.0743, 0.8338], [0.1142, 0.8262], [0.1547, 0.8059], [0.1929, 0.7816],
+      [0.2296, 0.7543], [0.2658, 0.7243], [0.3016, 0.6923], [0.3373, 0.6589], [0.3731, 0.6245],
+      [0.4087, 0.5896], [0.4441, 0.5547], [0.4788, 0.5202], [0.5125, 0.4866], [0.5448, 0.4544],
+      [0.5752, 0.4242], [0.6029, 0.3965], [0.6270, 0.3725], [0.6658, 0.3340], [0.6915, 0.3083],
+      [0.7079, 0.2920], [0.7190, 0.2809], [0.7260, 0.2740], [0.7347, 0.2653]
+    ];
+    let grid = '';
+    for (let k = 0; k <= 8; k++) grid += 'M' + (ox + 38 * k) + ' ' + oy + ' V' + (oy - 0.9 * s) + ' ';
+    for (let k = 0; k <= 9; k++) grid += 'M' + ox + ' ' + (oy - 38 * k) + ' H' + (ox + 0.8 * s) + ' ';
+    const [pr, pg, pb] = raw.space.xy.map(xyPx);
+    const chroma = {
+      locus: 'M' + locus.map(pt).join(' L') + ' Z',
+      grid,
+      image: raw.space.xy.map(pt).join(' '),
+      display: [[0.6797, 0.3203], [0.2656, 0.6904], [0.1504, 0.0596]].map(pt).join(' '),
+      srgb: SRGB.xy.map(pt).join(' '),
+      d65: xyPx([0.3127, 0.3290]),
+      pixel: xyPx(raw.pixelXy),
+      red: xyPx([0.70, 0.29]),
+      green: xyPx([0.10, 0.80]),
+      blue: xyPx([0.16, 0.03]),
+      rLabel: { x: pr.x + 6, y: pr.y + 4 },
+      gLabel: { x: pg.x + 6, y: pg.y - 4 },
+      bLabel: { x: pb.x - 14, y: pb.y + 12 }
+    };
+
+    const file = {
+      ...raw,
+      colorRows: raw.color.map(([label, value]) => ({ label, value })),
+      badge: raw.tagged ? 'Tagged' : 'Assumed',
+      badgeBg: raw.tagged ? accentFill : 'rgba(255, 184, 107, 0.16)',
+      badgeColor: raw.tagged ? accent : '#ffb86b'
+    };
+
+    const segmented = (on) => ({
+      pressed: on ? 'true' : 'false',
+      border: on ? accent : '#2b2b2b',
+      bg: on ? accentFill : 'transparent',
+      color: on ? accent : '#ffffff',
+      weight: on ? 600 : 400
+    });
+    const zooms = [['fit', 'Fit', 'Fit to window (F)'], ['1:1', '1:1', 'Actual pixels (1)']].map(([key, label, hint]) => ({
+      label, hint, ...segmented(key === zoom), pick: () => this.setState({ zoom: key })
+    }));
+    const scales = ['Linear', 'Log'].map((label) => ({
+      label, ...segmented(label === scale), pick: () => this.setState({ scale: label })
+    }));
+    const tabs = ['Inspect', 'Image', 'Viewing'].map((label) => {
+      const on = label === tab;
+      return {
+        label,
+        selected: on ? 'true' : 'false',
+        color: on ? '#ffffff' : '#c4c4c4',
+        weight: on ? 600 : 400,
+        bar: on ? accent : 'transparent',
+        pick: () => this.setState({ tab: label })
+      };
+    });
+
+    const exposurePercent = ((exposure + 4) / 8) * 100;
+    const sign = exposure > 0 ? '+' : exposure < 0 ? '−' : '';
+
+    return {
+      file,
+      position: raw.position,
+      open,
+      openPressed: open ? 'true' : 'false',
+      openBg: open ? accentFill : 'transparent',
+      openColor: open ? accent : '#ffffff',
+      toggleDetails: () => this.setState({ open: !open }),
+      tabs,
+      inspectTab: tab === 'Inspect',
+      imageTab: tab === 'Image',
+      viewingTab: tab === 'Viewing',
+      sdr,
+      sdrPressed: sdr ? 'true' : 'false',
+      sdrBg: sdr ? accentFill : 'transparent',
+      sdrColor: sdr ? accent : '#ffffff',
+      toggleSdr: () => this.setState({ sdr: !sdr }),
+      switchTrack: sdr ? 'rgba(64, 172, 255, 0.45)' : '#373737',
+      switchKnob: sdr ? accent : '#c4c4c4',
+      switchKnobLeft: sdr ? 20 : 0,
+      zooms,
+      zoomText: zoom === 'fit' ? '36%' : '100%',
+      sceneTransform: zoomed ? 'scale(2.4)' : 'none',
+      previous: () => this.setState({ index: Math.max(index - 1, 0) }),
+      next: () => this.setState({ index: Math.min(index + 1, files.length - 1) }),
+      exposure,
+      exposed: exposure !== 0,
+      exposureText: sign + Math.abs(exposure).toFixed(1) + ' EV',
+      exposurePercent,
+      exposureFillLeft: Math.min(50, exposurePercent),
+      exposureFillWidth: Math.abs(exposurePercent - 50),
+      setExposure: (event) => this.setState({ exposure: Number(event.target.value) }),
+      resetExposure: () => this.setState({ exposure: 0 }),
+      white,
+      whitePercent: ((white - 80) / 920) * 100,
+      setWhite: (event) => this.setState({ white: Number(event.target.value) }),
+      px,
+      st,
+      scales,
+      hist,
+      counts,
+      pinRows,
+      hasPins: pinRows.length > 0,
+      clearPins: () => this.setState({ pins: [] }),
+      pin: () => { if (sameSize && free) this.setState({ pins: [...pins, free].sort() }); },
+      pinNote,
+      markers,
+      chroma
+    };
+  }
+}
+</script>
+</body>
+</html>

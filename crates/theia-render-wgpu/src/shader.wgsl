@@ -1,23 +1,48 @@
-// This shader samples normalized image data, converts it to linear source RGB,
-// and routes it through the CIE XYZ-derived matrix into linear scRGB. On the
-// FP16 scRGB path, values greater than 1.0 can use display HDR headroom above
-// the 80-nit SDR reference white. An SDR fallback may clamp them.
+// Draws one image into a rectangle of the target: decodes its samples to
+// linear light, converts them to linear scRGB with the gamut matrix, and
+// scales them for the output surface. This mirrors
+// `ColorDescription::display` in theia-core, and a test checks that both
+// agree. Filtering happens after decoding, in linear light.
 
-struct ColorUniform {
-    // A vec4 keeps the Rust and WGSL uniform layouts at exactly 16 bytes.
-    hdr_multiplier: vec4<f32>,
-    // x selects linear/sRGB = 0, PQ = 1, or HLG = 2.
-    eotf_type: vec4<f32>,
-    // x selects the SDR transfer: sRGB = 0, Adobe RGB = 1, Rec.2020 = 2,
-    // linear = 3, unknown passthrough = 4, or an ICC LUT = 5.
-    source_transfer: vec4<f32>,
-    // WGSL gives each mat3x3 column a 16-byte stride, matching the three
-    // padded vec4 columns in the Rust [f32; 12] payload.
-    color_matrix: mat3x3<f32>,
+// Transfer selectors. The Rust side uses the same values (see pipeline.rs).
+const TRANSFER_SRGB: u32 = 0u;
+const TRANSFER_GAMMA: u32 = 1u;
+const TRANSFER_BT709: u32 = 2u;
+const TRANSFER_LINEAR: u32 = 3u;
+const TRANSFER_PQ: u32 = 4u;
+const TRANSFER_HLG: u32 = 5u;
+const TRANSFER_ICC: u32 = 6u;
+
+// Both match theia-core's constants; a test checks them.
+const HLG_SYSTEM_GAMMA: f32 = 1.2;
+// PQ decodes to a fraction of 10,000 nits; scRGB's 1.0 is 80 nits.
+const PQ_SCRGB_SCALE: f32 = 125.0;
+
+struct ImageUniform {
+    // Source primaries to linear scRGB.
+    to_scrgb: mat3x3<f32>,
+    // The source primaries' contributions to luminance, for HLG. w unused.
+    luminance_weights: vec4<f32>,
+    transfer: u32,
+    // The exponent for TRANSFER_GAMMA.
+    gamma: f32,
+    // Linear content to output surface values: SDR white, exposure and the
+    // surface's own unit together.
+    scale: f32,
+    // SDR preview's limit in output values, or 0 for none.
+    output_limit: f32,
+    // Where the image goes, in normalized device coordinates: left, top,
+    // right, bottom.
+    placement: vec4<f32>,
+    // Image texels per target pixel: above 1 the image is shrunk.
+    texels_per_pixel: f32,
+    _padding0: u32,
+    _padding1: u32,
+    _padding2: u32,
 };
 
 @group(0) @binding(0)
-var<uniform> color: ColorUniform;
+var<uniform> image: ImageUniform;
 
 @group(1) @binding(0)
 var image_texture: texture_2d<f32>;
@@ -25,129 +50,176 @@ var image_texture: texture_2d<f32>;
 @group(1) @binding(1)
 var image_sampler: sampler;
 
+// ICC tone curves, one row of RGBA texels.
 @group(1) @binding(2)
 var transfer_lut: texture_2d<f32>;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
-    // Interpolated normalized device-coordinate x tells the fragment shader
-    // where the sampled image is being drawn.
-    @location(0) ndc_x: f32,
-    @location(1) uv: vec2<f32>,
+    @location(0) uv: vec2<f32>,
 };
 
+// A triangle strip of four corners spans the image's rectangle.
 @vertex
 fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
-    // A single oversized triangle covers the viewport. The corresponding UV
-    // triangle keeps texture coordinates normalized over the visible region.
-    var positions = array<vec2<f32>, 3>(
-        vec2<f32>(-1.0, -1.0),
-        vec2<f32>(3.0, -1.0),
-        vec2<f32>(-1.0, 3.0),
-    );
-
-    let position = positions[vertex_index];
-    let uv = vec2<f32>(
-        (position.x + 1.0) * 0.5,
-        (1.0 - position.y) * 0.5,
-    );
-    return VertexOutput(
-        vec4<f32>(position, 0.0, 1.0),
-        position.x,
-        uv,
-    );
+    let corner = vec2<f32>(f32(vertex_index & 1u), f32(vertex_index >> 1u));
+    let position = mix(image.placement.xy, image.placement.zw, corner);
+    return VertexOutput(vec4<f32>(position, 0.0, 1.0), corner);
 }
 
-fn linearize_srgb(encoded: f32) -> f32 {
-    if encoded <= 0.04045 {
-        return encoded / 12.92;
+fn srgb_eotf(encoded: f32) -> f32 {
+    let e = clamp(encoded, 0.0, 1.0);
+    if e <= 0.04045 {
+        return e / 12.92;
     }
-    return pow((encoded + 0.055) / 1.055, 2.4);
+    return pow((e + 0.055) / 1.055, 2.4);
 }
 
-fn linearize_channel(encoded: f32, transfer: f32) -> f32 {
-    if transfer > 2.5 {
-        return encoded;
+fn bt709_inverse_oetf(encoded: f32) -> f32 {
+    let alpha = 1.0992968;
+    let beta = 0.01805397;
+    let e = clamp(encoded, 0.0, 1.0);
+    if e < beta * 4.5 {
+        return e / 4.5;
     }
-    if transfer < 0.5 {
-        return linearize_srgb(encoded);
-    }
-    if transfer < 1.5 {
-        return pow(encoded, 563.0 / 256.0);
-    }
-
-    // ITU-R BT.2020 inverse OETF constants.
-    let alpha = 1.09929682680944;
-    let beta = 0.018053968510807;
-    if encoded < beta * 4.5 {
-        return encoded / 4.5;
-    }
-    return pow((encoded + alpha - 1.0) / alpha, 1.0 / 0.45);
+    return pow((e + alpha - 1.0) / alpha, 1.0 / 0.45);
 }
 
-// SMPTE ST 2084 maps normalized code values to normalized 10,000-nit
-// luminance. Multiplying by 125 converts that luminance to linear scRGB,
-// whose SDR reference white is 80 nits.
-fn eotf_pq(encoded: f32) -> f32 {
+// SMPTE ST 2084: a code value to a fraction of 10,000 nits.
+fn pq_eotf(encoded: f32) -> f32 {
     let m1 = 2610.0 / 16384.0;
     let m2 = 2523.0 / 32.0;
     let c1 = 3424.0 / 4096.0;
     let c2 = 2413.0 / 128.0;
     let c3 = 2392.0 / 128.0;
-    let powered = pow(max(encoded, 0.0), 1.0 / m2);
-    let numerator = max(powered - c1, 0.0);
-    let denominator = max(c2 - c3 * powered, 0.000001);
-    return pow(numerator / denominator, 1.0 / m1) * 125.0;
+    let powered = pow(clamp(encoded, 0.0, 1.0), 1.0 / m2);
+    return pow(max(powered - c1, 0.0) / (c2 - c3 * powered), 1.0 / m1);
 }
 
-// HLG is scene-referred rather than absolute. Its inverse OETF returns a
-// relative linear value, so 1.0 remains the 80-nit scRGB reference white.
-fn eotf_hlg(encoded: f32) -> f32 {
+// The HLG signal to scene light, 0 to 1.
+fn hlg_inverse_oetf(encoded: f32) -> f32 {
     let a = 0.17883277;
     let b = 0.28466892;
-    let c = 0.55991073;
-    if encoded <= 0.5 {
-        return encoded * encoded / 3.0;
+    let c = 0.5599107;
+    let e = clamp(encoded, 0.0, 1.0);
+    if e <= 0.5 {
+        return e * e / 3.0;
     }
-    return (exp((encoded - c) / a) + b) / 12.0;
+    return (exp((e - c) / a) + b) / 12.0;
 }
 
-fn eotf_channel(encoded: f32, eotf_type: f32, source_transfer: f32) -> f32 {
-    if eotf_type < 0.5 {
-        return linearize_channel(encoded, source_transfer);
+// BT.2100 system gamma, then HLG reference white becomes 1.0 (SDR white).
+fn hlg_to_relative(scene: vec3<f32>) -> vec3<f32> {
+    let luminance = dot(scene, image.luminance_weights.xyz);
+    if luminance <= 0.0 {
+        return vec3<f32>(0.0);
     }
-    if eotf_type < 1.5 {
-        return eotf_pq(encoded);
+    let gain = pow(luminance, HLG_SYSTEM_GAMMA - 1.0);
+    let reference_white = pow(hlg_inverse_oetf(0.75), HLG_SYSTEM_GAMMA);
+    return scene * gain / reference_white;
+}
+
+// Entry i holds the value for encoded i / (size - 1), at texel center
+// (i + 0.5) / size.
+fn icc_lut(encoded: vec3<f32>) -> vec3<f32> {
+    let size = f32(textureDimensions(transfer_lut).x);
+    let u = (clamp(encoded, vec3<f32>(0.0), vec3<f32>(1.0)) * (size - 1.0) + 0.5) / size;
+    return vec3<f32>(
+        textureSampleLevel(transfer_lut, image_sampler, vec2<f32>(u.r, 0.5), 0.0).r,
+        textureSampleLevel(transfer_lut, image_sampler, vec2<f32>(u.g, 0.5), 0.0).g,
+        textureSampleLevel(transfer_lut, image_sampler, vec2<f32>(u.b, 0.5), 0.0).b,
+    );
+}
+
+// Encoded values to linear light in the source primaries: scRGB units for
+// absolute transfers, 1.0 = SDR white for relative ones.
+fn decode(e: vec3<f32>) -> vec3<f32> {
+    switch image.transfer {
+        case TRANSFER_SRGB: {
+            return vec3<f32>(srgb_eotf(e.r), srgb_eotf(e.g), srgb_eotf(e.b));
+        }
+        case TRANSFER_GAMMA: {
+            return pow(clamp(e, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(image.gamma));
+        }
+        case TRANSFER_BT709: {
+            return vec3<f32>(bt709_inverse_oetf(e.r), bt709_inverse_oetf(e.g), bt709_inverse_oetf(e.b));
+        }
+        case TRANSFER_PQ: {
+            return vec3<f32>(pq_eotf(e.r), pq_eotf(e.g), pq_eotf(e.b)) * PQ_SCRGB_SCALE;
+        }
+        case TRANSFER_HLG: {
+            return hlg_to_relative(
+                vec3<f32>(hlg_inverse_oetf(e.r), hlg_inverse_oetf(e.g), hlg_inverse_oetf(e.b)),
+            );
+        }
+        case TRANSFER_ICC: {
+            return icc_lut(e);
+        }
+        default: {
+            // TRANSFER_LINEAR
+            return e;
+        }
     }
-    return eotf_hlg(encoded);
+}
+
+// One texel in linear scRGB, with its alpha.
+fn texel(position: vec2<i32>) -> vec4<f32> {
+    let last = vec2<i32>(textureDimensions(image_texture)) - vec2<i32>(1);
+    let sample = textureLoad(image_texture, clamp(position, vec2<i32>(0), last), 0);
+    return vec4<f32>(image.to_scrgb * decode(sample.rgb), sample.a);
+}
+
+// A texel premultiplied by its alpha, for averaging.
+fn weighted(position: vec2<i32>) -> vec4<f32> {
+    let light = texel(position);
+    return vec4<f32>(light.rgb * light.a, light.a);
+}
+
+// Undo the alpha weighting of an average.
+fn unweighted(sum: vec4<f32>) -> vec4<f32> {
+    if sum.a <= 0.0 {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(sum.rgb / sum.a, sum.a);
+}
+
+// The image's light over one target pixel centered at `center`, in texels.
+fn filtered(center: vec2<f32>) -> vec4<f32> {
+    let footprint = image.texels_per_pixel;
+    if footprint > 1.001 {
+        // Shrunk: average a grid of texels across the pixel's footprint, up
+        // to 8 by 8, as a box filter in linear light.
+        let taps = i32(min(ceil(footprint), 8.0));
+        let step = footprint / f32(taps);
+        let start = center - vec2<f32>(footprint * 0.5) + vec2<f32>(step * 0.5);
+        var sum = vec4<f32>(0.0);
+        for (var y = 0; y < taps; y++) {
+            for (var x = 0; x < taps; x++) {
+                let at = start + vec2<f32>(f32(x), f32(y)) * step;
+                sum += weighted(vec2<i32>(floor(at)));
+            }
+        }
+        return unweighted(sum / f32(taps * taps));
+    }
+    if footprint < 0.999 && footprint > 0.5 {
+        // Slightly enlarged: bilinear between the four nearest texels.
+        let at = center - vec2<f32>(0.5);
+        let base = vec2<i32>(floor(at));
+        let t = fract(at);
+        let top = mix(weighted(base), weighted(base + vec2<i32>(1, 0)), t.x);
+        let bottom = mix(weighted(base + vec2<i32>(0, 1)), weighted(base + vec2<i32>(1, 1)), t.x);
+        return unweighted(mix(top, bottom, t.y));
+    }
+    // At 1:1 and when enlarged twice or more, each texel stays a sharp square.
+    return texel(vec2<i32>(floor(center)));
 }
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    let sample = textureSample(image_texture, image_sampler, input.uv);
-    var source_rgb: vec3<f32>;
-    if color.eotf_type.x < 0.5 {
-        if color.source_transfer.x > 4.5 {
-            source_rgb = vec3<f32>(
-                textureSample(transfer_lut, image_sampler, vec2<f32>(sample.r, 0.5)).r,
-                textureSample(transfer_lut, image_sampler, vec2<f32>(sample.g, 0.5)).g,
-                textureSample(transfer_lut, image_sampler, vec2<f32>(sample.b, 0.5)).b,
-            );
-        } else {
-            source_rgb = vec3<f32>(
-                eotf_channel(sample.r, color.eotf_type.x, color.source_transfer.x),
-                eotf_channel(sample.g, color.eotf_type.x, color.source_transfer.x),
-                eotf_channel(sample.b, color.eotf_type.x, color.source_transfer.x),
-            );
-        }
-    } else {
-        source_rgb = vec3<f32>(
-            eotf_channel(sample.r, color.eotf_type.x, color.source_transfer.x),
-            eotf_channel(sample.g, color.eotf_type.x, color.source_transfer.x),
-            eotf_channel(sample.b, color.eotf_type.x, color.source_transfer.x),
-        );
+    let light = filtered(input.uv * vec2<f32>(textureDimensions(image_texture)));
+    var rgb = light.rgb * image.scale;
+    if image.output_limit > 0.0 {
+        rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(image.output_limit));
     }
-    source_rgb *= color.hdr_multiplier.x;
-    let scrgb_rgb = color.color_matrix * source_rgb;
-    return vec4<f32>(scrgb_rgb, sample.a);
+    return vec4<f32>(rgb, light.a);
 }

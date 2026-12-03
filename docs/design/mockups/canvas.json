@@ -1,0 +1,86 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-03T12:00:00Z"
+  },
+  "title": "Theia UI mockups",
+  "launch": {
+    "view": "canvas"
+  },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Library",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Image.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Image view (details hidden, the default)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "ImageInfo.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Image view, details open (I): Inspect, Image and Viewing tabs",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Compare.dc.html": {
+      "x": 0,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "Compare: split, Space flips (details hidden, the default)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Start.dc.html": {
+      "x": 3040,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "Start, nothing open",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "CompareInfo.dc.html": {
+      "x": 1520,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "Compare, details open (I): A, B and B − A",
+      "expand": "fill",
+      "is_interactive": true
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Image.dc.html",
+    "ImageInfo.dc.html",
+    "Compare.dc.html",
+    "CompareInfo.dc.html",
+    "Start.dc.html"
+  ],
+  "notes": {
+    "title": {
+      "x": 0,
+      "y": -300,
+      "text": "Theia: the phase 1 views",
+      "kind": "title1",
+      "maxW": 4480
+    }
+  },
+  "designSystems": []
+}

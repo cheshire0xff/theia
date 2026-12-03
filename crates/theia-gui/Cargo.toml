@@ -2,6 +2,7 @@
 name = "theia-gui"
 version = "0.1.0"
 edition = "2024"
+publish = false
 
 [[bin]]
 name = "theia"
@@ -12,6 +13,7 @@ clap = { version = "4.5", features = ["derive"] }
 egui = "0.36.1"
 egui-wgpu = "0.36.1"
 egui-winit = "0.36.1"
+egui_extras = { version = "0.36.1", default-features = false, features = ["svg"] }
 pollster = "0.4.0"
 rfd = "0.15"
 theia-codecs = { path = "../theia-codecs" }
@@ -20,3 +22,6 @@ theia-render-wgpu = { path = "../theia-render-wgpu" }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 winit = "0.30.12"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Registry"] }

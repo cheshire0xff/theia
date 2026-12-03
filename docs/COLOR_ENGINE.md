@@ -21,32 +21,36 @@ being calculated. This matters for wide-gamut and HDR work: negative or
 above-one destination channel values can carry information that a later gamut
 mapping or display stage must decide how to handle.
 
-The reusable engine provides transfer-function decoding for sRGB/Rec.709,
-Adobe RGB (1998), and Rec.2020 through `linearize_channel` and `linearize_rgb`.
-It also decodes AVIF CICP transfer characteristics into linear, PQ, or HLG
-EOTFs. The decoder keeps both encoded and linear normalized RGBA buffers. The
-CPU `pixels` buffer is linear when its transfer function is known and preserves
-encoded values otherwise; the GPU viewer uploads `encoded_pixels` and applies
-the selected EOTF in WGSL so the same source data is not linearized twice.
+Every image carries one color description: its primaries, one transfer
+function from a single model, and where that description came from. Decoders
+keep the file's encoded samples at their native depth. The viewer uploads
+those samples and the shader decodes them, while the pixel inspector decodes
+one pixel on the CPU with the same functions, so the image is never linearized
+twice and never stored twice.
 
 When an image contains an ICC profile, the decoder uses `moxcms` to parse the
-binary `rXYZ`, `gXYZ`, `bXYZ`, `wtpt`, and `rTRC/gTRC/bTRC` tags. ICC matrix
-colorants are stored in the D50 PCS, so the decoder applies Bradford adaptation
-to the profile media white point before deriving dynamic `Primaries`. The three
-TRCs become a 4096-entry per-channel linearization LUT, preserving arbitrary
-parametric and sampled ICC curves instead of reducing them to a named gamma.
-This preserves custom camera and display profiles instead of reducing them to a
-name-based guess. Missing or unusable ICC components remain unknown rather than
-being relabeled as sRGB.
+binary `rXYZ`, `gXYZ`, `bXYZ`, `wtpt`, `chad` and `rTRC/gTRC/bTRC` tags. ICC
+matrix colorants are stored adapted to the D50 PCS white, so the decoder
+undoes that adaptation to recover the device's own primaries and white. A
+`chad` tag records the adaptation; version 4 display profiles always carry
+one, because their media white point is D50 as well. Without `chad`, the
+media white point is the device's white, and Bradford adaptation from D50 to
+it stands in. The three TRCs become a 4096-entry per-channel lookup table,
+preserving arbitrary parametric and sampled ICC curves instead of reducing
+them to a named gamma. Custom camera and display profiles therefore keep
+their measured values.
 
-For standard image formats, the decoder also follows their implicit color-space
-rules. An untagged 8-bit JPEG is labeled and processed as `Implicit sRGB`
-because JPEG does not provide an alternate default for that case. A PNG with
-no `sRGB`, `gAMA`, or `iCCP` chunk receives the same explicit label and sRGB
-primaries. A PNG `sRGB` chunk is recognized directly. A PNG `gAMA` chunk is
-reported as present but remains unknown until a general PNG gamma transfer is
-represented by the color engine; it is never silently treated as the metadata-
-free sRGB case.
+Primaries read from any file must describe a real RGB space: finite
+chromaticities, three primaries that span a triangle, and a white inside it.
+Primaries that fail this, such as a damaged `cHRM` chunk, are dropped and
+the image is displayed with sRGB primaries.
+
+Without an ICC profile, the decoder follows each format's own rules. PNG
+chunks apply in its specification's order: `cICP`, then `iCCP`, then `sRGB`,
+then `gAMA` with `cHRM`. A `gAMA` chunk alone gives a power curve with unknown
+primaries. An untagged JPEG, PNG or WebP is sRGB by its format's default and
+is labeled as assumed. When nothing describes an image, it is labeled
+untagged and displayed as sRGB, the convention every browser follows.
 
 This is the matrix/TRC portion of ICC color management. `moxcms` also parses
 profile connection-space LUT tags such as `A2B0` and `B2A0`, but the current
@@ -68,15 +72,12 @@ use a D65 reference white:
 | Adobe RGB (1998) | (0.640, 0.330) | (0.210, 0.710) | (0.150, 0.060) | D65 (0.3127, 0.3290) |
 | Rec.2020 | (0.708, 0.292) | (0.170, 0.797) | (0.131, 0.046) | D65 (0.3127, 0.3290) |
 
-The values are defined as `SRGB_PRIMARIES`, `DISPLAY_P3_PRIMARIES`,
-`ADOBE_RGB_PRIMARIES`, `REC2020_PRIMARIES`, and the corresponding white-point
-constants in
-[src/color/mod.rs](../src/color/mod.rs).
-
-ICC-loaded images carry an optional complete `Primaries` value, including the
-parsed white point. The viewer uses those dynamic primaries by default when
-available. The inspector exposes the fixed `ProfilePreset` values as explicit
-source-colorimetry overrides.
+ICC-loaded images carry their complete parsed primaries, including the white
+point, and the viewer uses them by default. The viewer also offers the fixed
+profiles above as explicit overrides. An override replaces the primaries, and
+the transfer of SDR content. PQ, HLG and linear scRGB content keeps its own
+transfer, because no preset offers one and an SDR curve would show HDR
+content as SDR.
 
 ## Transfer functions
 
@@ -99,47 +100,44 @@ C/12.92, & C \le 0.04045 \\
 \end{cases}
 $$
 
-`ProfilePreset` supplies primaries and a transfer function for explicit UI
-overrides. `TransferFunction` supplies the compact shader identifier: sRGB is
-`0`, Adobe RGB is `1`, Rec.2020 is `2`, linear is `3`, unknown passthrough is
-`4`, and an ICC per-channel LUT is `5`. These values are stored in the
-`source_transfer` `vec4` in the GPU uniform. The ICC value selects the RGB LUT
-texture; it is not a scalar approximation of the three curves.
+Each transfer also says how its linear values relate to brightness. PQ and
+linear scRGB are absolute: their values are nits. Every other transfer is
+relative to SDR white, which the viewer chooses. See "Brightness" below.
 
 ## AVIF bit depth and CICP
 
-AVIF is decoded through `zenavif` rather than the `image` crate's 8-bit AVIF
-conversion. `ManagedAvifDecoder::decode_full` supplies RGB/RGBA pixels and
-`ImageInfo`, which carries the CICP color primaries, transfer
-characteristics, matrix coefficients, and full-range flag. The public
-`DecodedImage` keeps this as `CicpMetadata` so the UI and future headless tools
-can inspect the source declaration instead of guessing from a filename.
+AVIF items are decoded with `rav1d`, the Rust port of dav1d, through a small
+container reader adapted from hdrshot. The decoder converts YUV to RGB with
+the matrix coefficients and range the file declares, at the image's own
+depth: 8-bit images stay 8-bit, and 10 and 12-bit images are scaled to the
+full 16-bit range, so the maximum code (1023 or 4095) becomes 65535. Reading
+divides by 255 or 65535 and recovers the native code's value exactly.
 
-The decoder supports 8, 10, and 12 bits per channel. zenavif represents its
-10/12-bit RGB output in `u16` with the low bits replicated. Theia reverses that
-expansion and then normalizes the native sample:
+The color description comes from the item's `colr` boxes. The code points
+come from the `nclx` box, or without one from the AV1 sequence header. An ICC
+profile with usable primaries wins over them, except when they say PQ or HLG:
+an ICC profile can't express those curves. H.273 maps the codes:
 
-$$
-v_{native} = v_{expanded} \gg (16-b), \qquad
-v_{encoded} = \frac{v_{native}}{2^b-1}
-$$
+| Code | Primaries | Transfer |
+| --- | --- | --- |
+| 1 | sRGB / Rec.709 | BT.709 camera curve |
+| 9 | Rec.2020 | |
+| 12 | Display P3 | |
+| 4, 5 | | Gamma 2.2, 2.8 |
+| 6, 14, 15 | BT.601 (6) | BT.709 camera curve |
+| 8 | | Linear |
+| 13 | | sRGB |
+| 16 | | PQ |
+| 18 | | HLG |
 
-Thus the high-depth denominators are 1023 and 4095, not 65535. `encoded_pixels`
-retains this normalized source value for GPU EOTF conversion. `pixels` contains
-the CPU-side linear result when the transfer is known and the encoded value
-when it is unknown. Alpha remains normalized but is never passed through an
-RGB EOTF.
-
-CICP transfer characteristic `8` is treated as linear, `16` selects PQ, and
-`18` selects HLG. Characteristics `14` and `15` use the Rec.2020 SDR transfer
-function; transfer values that are not handled remain `Unknown` and use
-identity passthrough. Internally, characteristic `8` uses the
-`source_transfer` marker `3.0`, while unknown transfer data uses `4.0`; both
-tell WGSL to leave the sampled value unchanged. An ICC transfer uses marker
-`5.0` and samples the per-channel LUT. CICP primaries `1`, `9`, and `12` map to
-sRGB/Rec.709, Rec.2020, and Display P3 respectively. An embedded ICC profile
-still supplies the actual primaries when present; CICP remains available as
-source metadata.
+Unspecified or unsupported codes leave that part unknown. Matrix
+coefficients 1 (BT.709), 2 and 5 to 6 (BT.601; unspecified is taken as BT.601,
+as libavif does), 4, 7, 9 and 10 (BT.2020; constant luminance is decoded as
+non-constant) and 12 (derived from the primaries) are supported, as is 0
+(identity, RGB stored directly). Others, such as YCgCo and ICtCp, fail with
+an "unsupported" error rather than decoding to wrong colors. The code points,
+chroma subsampling, content light level (`clli`) and mastering display
+(`mdcv`) are kept as metadata for the inspector.
 
 ## From chromaticity to XYZ
 
@@ -193,9 +191,9 @@ $$
 xyz = M_{RGB\rightarrow XYZ}c
 $$
 
-The implementation follows this sequence in `rgb_to_xyz_matrix`: build the
-unscaled primary matrix, invert it, multiply by the white vector, and scale
-each primary column.
+The implementation follows this sequence in `Primaries::to_scrgb_matrix`:
+build the unscaled primary matrix, invert it, multiply by the white vector,
+and scale each primary column.
 
 ## Inverse matrix
 
@@ -223,9 +221,10 @@ det(A) = a(ei-fh)-b(di-fg)+c(dh-eg)
 $$
 
 If the determinant is zero, the primary set cannot define an invertible RGB
-space. The implementation returns `None` for a singular `Matrix3`; the
-profile constructors use known valid primary sets and treat singularity as an
-invalid programming configuration.
+space. The implementation returns `None` for a singular `Matrix3`.
+`Primaries::is_usable` also requires each white scale $S$ to be positive,
+which holds only when the white lies inside the primaries' triangle; file
+primaries that fail are dropped before any matrix is built.
 
 ## Conversion into linear scRGB
 
@@ -236,8 +235,14 @@ an HDR-capable surface.
 For a selected source profile:
 
 $$
-M_{final} = M_{XYZ\rightarrow scRGB}\,M_{source\rightarrow XYZ}
+M_{final} = M_{XYZ\rightarrow scRGB}\,A_{W\rightarrow D65}\,M_{source\rightarrow XYZ}
 $$
+
+$A_{W\rightarrow D65}$ is the Bradford chromatic adaptation from the source
+white $W$ to D65, the identity when $W$ is D65. Without it, a source white
+such as D50 would not land on scRGB's white: D50 white would show as about
+$(1.18, 0.98, 0.72)$, a yellow cast. With it, RGB $(1,1,1)$ always becomes
+scRGB $(1,1,1)$.
 
 Since scRGB uses the sRGB chromaticities in this implementation:
 
@@ -252,7 +257,7 @@ $$
 scRGB = M_{final}\,sourceRGB
 $$
 
-No clipping is performed by `source_to_scrgb_matrix`. If the result contains a
+The matrix does not clip. If the result contains a
 negative channel or a channel above 1.0, that value remains in the linear
 floating-point result. The eventual surface and display path determine how it
 is presented.
@@ -334,24 +339,13 @@ Rec.2020 -> scRGB
 [-0.018150763  -0.100578898   1.118729661 ]
 ```
 
-## Rust representation
+## CPU reference and shader
 
-`Matrix3` stores readable row-major CPU values. `to_wgsl_columns` changes the
-byte order for WGSL by emitting the matrix column by column, with one padding
-`f32` after each three-value column. `ProfilePreset` is limited to fixed UI
-overrides, while `TransferFunction` represents detected transfer state,
-including `Unknown` and `Icc`. `Primaries` carries parsed ICC chromaticities
-and white points, while `IccTransferLut` carries the three parsed ICC tone
-curves. The matrix path can therefore represent profiles that do not match one
-of the standard definitions.
-
-The active matrix is calculated on the CPU and uploaded together with the HDR
-multiplier and transfer-function selectors. The shader's `eotf_type` uses
-`0 = Linear/sRGB`, `1 = PQ`, and `2 = HLG`; unknown transfer data is represented
-by `eotf_type = 0` with `source_transfer = 4`. It applies the selected EOTF,
-then performs the final matrix-vector multiplication. Parsed ICC or CICP
-primaries are used when available; otherwise the matrix is identity and the
-source remains explicitly unmanaged until the user selects a preset.
+The CPU functions in `theia-core` are the reference for all of this math. The
+shader mirrors them step by step: decode the transfer, apply the gamut
+matrix, then scale for brightness. A test renders sample pixels for every
+transfer on the GPU and compares them with the CPU result. When primaries are
+unknown, both use sRGB primaries, so the matrix is identity.
 
 ## HDR EOTFs and scRGB units
 
@@ -380,9 +374,8 @@ nits = 10000L_{10000}
 $$
 
 Consequently, PQ code value `1.0` becomes `125.0` scRGB and 10,000 nits.
-The multiplier is applied after the EOTF and before the color matrix.
 
-HLG is scene-referred and therefore does not use the absolute PQ multiplier:
+HLG is relative. Its inverse OETF gives scene light from 0 to 1:
 
 $$
 L_{HLG} = \begin{cases}
@@ -391,7 +384,31 @@ E^2/3, & E \le 1/2 \\
 \end{cases}
 $$
 
-with $a=0.17883277$, $b=0.28466892$, and $c=0.55991073$. Its upper endpoint
-is approximately 1.0 linear scRGB, preserving the 80-nit reference-white
-convention while leaving display-relative HDR behavior to the presentation
-path.
+with $a=0.17883277$, $b=0.28466892$, and $c=0.55991073$. BT.2100 then applies
+a system gamma of 1.2 to the luminance $Y_s$ of that scene light, which needs
+the source primaries' luminance weights:
+
+$$
+L_{display} = Y_s^{0.2}\,L_{HLG}
+$$
+
+Theia divides the result by the display light of HLG reference white (a 75%
+signal), so reference white becomes 1.0 and lands on SDR white like any other
+relative content. With SDR white at 203 nits this matches BT.2100 on its
+nominal 1000-nit display: peak signal reaches about 1000 nits.
+
+## Brightness
+
+Absolute and relative content are scaled differently on the way to the
+screen:
+
+* **Absolute** (PQ, linear scRGB): $nits = 80 \times scRGB$, and the image
+  displays at its encoded luminance.
+* **Relative** (everything else): 1.0 lands on the viewer's SDR white, so
+  $nits = linear \times W_{SDR}$.
+
+An exposure offset of $s$ stops multiplies both by $2^s$, and the viewer shows
+when one is set. On an scRGB surface the output unit is 80 nits; on an SDR
+surface it is SDR white, so SDR white maps to the display's white and
+anything brighter clips. The pixel inspector reports source luminance without
+the exposure offset.

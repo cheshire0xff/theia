@@ -1,51 +1,120 @@
-use wgpu;
+use theia_core::color::{ColorDescription, Output, Transfer, Viewing};
 
 use super::texture::GfxTexture;
 
-// Uniform buffers commonly use 16-byte alignment. The padding makes the Rust
-// representation match the WGSL representation exactly.
+/// Transfer selectors shared with `shader.wgsl`. A test checks that the
+/// shader's constants have the same values.
+pub mod transfer_id {
+    pub const SRGB: u32 = 0;
+    pub const GAMMA: u32 = 1;
+    pub const BT709: u32 = 2;
+    pub const LINEAR: u32 = 3;
+    pub const PQ: u32 = 4;
+    pub const HLG: u32 = 5;
+    pub const ICC: u32 = 6;
+}
+
+/// The shader's per-image uniform. Field order and padding match WGSL's
+/// uniform layout rules; a test checks the offsets against the shader.
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct ColorUniform {
-    // A vec4 in WGSL maps directly to four contiguous f32 values and has the
-    // required 16-byte uniform alignment.
-    hdr_multiplier: [f32; 4],
-    // x selects the shader EOTF: linear/sRGB = 0, PQ = 1, HLG = 2.
-    eotf_type: [f32; 4],
-    // x selects the SDR transfer: sRGB = 0, Adobe RGB = 1, Rec.2020 = 2,
-    // linear = 3, unknown passthrough = 4, or an ICC LUT = 5.
-    source_transfer: [f32; 4],
-    // WGSL stores a mat3x3 as three 16-byte columns. Each column is therefore
-    // represented by four f32 values on the Rust side; the fourth value is
-    // padding and is ignored by the shader.
-    color_matrix: [f32; 12],
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ImageUniform {
+    /// A WGSL `mat3x3<f32>`: three columns, each padded to 16 bytes.
+    pub to_scrgb: [[f32; 4]; 3],
+    pub luminance_weights: [f32; 4],
+    pub transfer: u32,
+    pub gamma: f32,
+    pub scale: f32,
+    /// SDR preview's limit in output values, or 0 for none.
+    pub output_limit: f32,
+    /// Where the image goes, in normalized device coordinates: left, top,
+    /// right, bottom.
+    pub placement: [f32; 4],
+    /// Image texels per target pixel: above 1 the image is shrunk and the
+    /// shader averages the texels each pixel covers.
+    pub texels_per_pixel: f32,
+    pub _padding: [u32; 3],
+}
+
+/// The whole target, with one texel per pixel.
+pub const FULL_TARGET: [f32; 4] = [-1.0, 1.0, 1.0, -1.0];
+
+impl ImageUniform {
+    /// The uniform for an image filling the whole target at one texel per
+    /// pixel; [`Self::placed`] puts it elsewhere.
+    pub fn new(color: &ColorDescription, viewing: &Viewing, output: Output) -> Self {
+        let (transfer, gamma) = match &color.transfer {
+            Transfer::Srgb | Transfer::Unknown => (transfer_id::SRGB, 1.0),
+            Transfer::Gamma(gamma) => (transfer_id::GAMMA, *gamma),
+            Transfer::Bt709 => (transfer_id::BT709, 1.0),
+            Transfer::Linear | Transfer::LinearScrgb => (transfer_id::LINEAR, 1.0),
+            Transfer::Pq => (transfer_id::PQ, 1.0),
+            Transfer::Hlg => (transfer_id::HLG, 1.0),
+            Transfer::Icc(_) => (transfer_id::ICC, 1.0),
+        };
+        let [r, g, b] = color.luminance_weights();
+        Self {
+            to_scrgb: color.to_scrgb_matrix().to_wgsl_columns(),
+            luminance_weights: [r, g, b, 0.0],
+            transfer,
+            gamma,
+            scale: viewing.display_scale(color.luminance(), output),
+            output_limit: viewing.output_limit(output).unwrap_or(0.0),
+            placement: FULL_TARGET,
+            texels_per_pixel: 1.0,
+            _padding: [0; 3],
+        }
+    }
+
+    /// Put the image at a rectangle of a `target` of physical pixels,
+    /// `[left, top, right, bottom]`, drawn at `scale` target pixels per
+    /// image pixel.
+    pub fn placed(self, rectangle: [f32; 4], target: [u32; 2], scale: f32) -> Self {
+        let [left, top, right, bottom] = rectangle;
+        let (width, height) = (target[0].max(1) as f32, target[1].max(1) as f32);
+        Self {
+            placement: [
+                left / width * 2.0 - 1.0,
+                1.0 - top / height * 2.0,
+                right / width * 2.0 - 1.0,
+                1.0 - bottom / height * 2.0,
+            ],
+            texels_per_pixel: 1.0 / scale,
+            ..self
+        }
+    }
 }
 
 pub struct HdrPipeline {
     render_pipeline: wgpu::RenderPipeline,
     uniform_buffer: wgpu::Buffer,
     uniform_bind_group: wgpu::BindGroup,
+    /// The last uniform written, so an unchanged one is not sent again.
+    uniform: Option<ImageUniform>,
 }
 
 impl HdrPipeline {
-    // Build the pipeline for the selected surface format. Reusing the format
-    // passed to egui-wgpu means both renderers target the same texture format.
+    /// Build the pipeline for a target format. Where the format can blend,
+    /// images with alpha are drawn over what the target holds; elsewhere
+    /// (such as the parity test's 32-bit float target) alpha is written as
+    /// is.
     pub fn new(
         device: &wgpu::Device,
         surface_format: wgpu::TextureFormat,
         texture_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("../shader.wgsl"));
+        let blendable = surface_format
+            .guaranteed_format_features(device.features())
+            .flags
+            .contains(wgpu::TextureFormatFeatureFlags::BLENDABLE);
 
-        // The bind-group layout is the contract between Rust and WGSL. Binding
-        // zero is a fragment-visible uniform buffer containing both the HDR
-        // multiplier and the source-to-scRGB color matrix.
         let uniform_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("HDR Uniform Bind Group Layout"),
+                label: Some("Image Uniform Bind Group Layout"),
                 entries: &[wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -55,17 +124,16 @@ impl HdrPipeline {
                 }],
             });
 
-        // The buffer is created once. `COPY_DST` grants the Queue permission to
-        // update its bytes later without destroying and recreating the buffer.
+        // Created once; `COPY_DST` lets the queue update it in place.
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Color and HDR Uniform Buffer"),
-            size: std::mem::size_of::<ColorUniform>() as u64,
+            label: Some("Image Uniform Buffer"),
+            size: std::mem::size_of::<ImageUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
 
         let uniform_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("HDR Uniform Bind Group"),
+            label: Some("Image Uniform Bind Group"),
             layout: &uniform_bind_group_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
@@ -74,7 +142,7 @@ impl HdrPipeline {
         });
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("HDR Test Pipeline Layout"),
+            label: Some("Image Pipeline Layout"),
             bind_group_layouts: &[
                 Some(&uniform_bind_group_layout),
                 Some(texture_bind_group_layout),
@@ -83,7 +151,7 @@ impl HdrPipeline {
         });
 
         let render_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("HDR Split Test Pipeline"),
+            label: Some("Image Pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -97,12 +165,24 @@ impl HdrPipeline {
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: surface_format,
-                    blend: None,
+                    blend: blendable.then_some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::SrcAlpha,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        // The window stays opaque.
+                        alpha: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::Zero,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                    }),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
             primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
                 ..Default::default()
             },
             depth_stencil: None,
@@ -115,36 +195,138 @@ impl HdrPipeline {
             render_pipeline,
             uniform_buffer,
             uniform_bind_group,
+            uniform: None,
         }
     }
 
-    // `write_buffer` copies these CPU bytes into the existing GPU buffer. The
-    // buffer handle and bind group remain valid, so changing the profile or
-    // slider does not require rebuilding the render pipeline.
-    pub fn update_uniform(
-        &self,
-        queue: &wgpu::Queue,
-        hdr_multiplier: f32,
-        color_matrix: [f32; 12],
-        eotf_type: f32,
-        source_transfer: f32,
-    ) {
-        let uniform = ColorUniform {
-            hdr_multiplier: [hdr_multiplier, 0.0, 0.0, 0.0],
-            eotf_type: [eotf_type, 0.0, 0.0, 0.0],
-            source_transfer: [source_transfer, 0.0, 0.0, 0.0],
-            color_matrix,
-        };
-        queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
+    /// Send the uniform to the GPU if it differs from the last one sent.
+    pub fn update_uniform(&mut self, queue: &wgpu::Queue, uniform: &ImageUniform) {
+        if self.uniform.as_ref() != Some(uniform) {
+            queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(uniform));
+            self.uniform = Some(*uniform);
+        }
     }
 
-    // Render a fullscreen triangle. Three vertices cover the whole viewport,
-    // so no vertex buffer is needed; the shader creates positions from the
-    // built-in vertex index.
+    /// Draw the image's rectangle. Four vertices make it, so no vertex buffer
+    /// is needed; the shader places them from the built-in vertex index.
     pub fn render(&self, render_pass: &mut wgpu::RenderPass<'_>, texture: &GfxTexture) {
         render_pass.set_pipeline(&self.render_pipeline);
         render_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
         render_pass.set_bind_group(1, texture.bind_group(), &[]);
-        render_pass.draw(0..3, 0..1);
+        render_pass.draw(0..4, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::mem::{offset_of, size_of};
+
+    use naga::{Expression, Literal, TypeInner};
+    use theia_core::color::{HLG_SYSTEM_GAMMA, PQ_SCRGB_SCALE};
+
+    use super::*;
+
+    fn shader() -> naga::Module {
+        naga::front::wgsl::parse_str(include_str!("../shader.wgsl")).expect("shader parses")
+    }
+
+    /// NFR-5.2: the Rust uniform must have the shader's size and offsets.
+    #[test]
+    fn image_uniform_matches_shader_layout() {
+        let module = shader();
+        let (members, span) = module
+            .types
+            .iter()
+            .find_map(|(_, ty)| match (&ty.name, &ty.inner) {
+                (Some(name), TypeInner::Struct { members, span }) if name == "ImageUniform" => {
+                    Some((members.clone(), *span))
+                }
+                _ => None,
+            })
+            .expect("shader declares ImageUniform");
+        let offsets = members
+            .iter()
+            .map(|member| {
+                (
+                    member.name.clone().unwrap_or_default(),
+                    member.offset as usize,
+                )
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(span as usize, size_of::<ImageUniform>());
+        assert_eq!(
+            offsets,
+            [
+                ("to_scrgb".to_owned(), offset_of!(ImageUniform, to_scrgb)),
+                (
+                    "luminance_weights".to_owned(),
+                    offset_of!(ImageUniform, luminance_weights)
+                ),
+                ("transfer".to_owned(), offset_of!(ImageUniform, transfer)),
+                ("gamma".to_owned(), offset_of!(ImageUniform, gamma)),
+                ("scale".to_owned(), offset_of!(ImageUniform, scale)),
+                (
+                    "output_limit".to_owned(),
+                    offset_of!(ImageUniform, output_limit)
+                ),
+                ("placement".to_owned(), offset_of!(ImageUniform, placement)),
+                (
+                    "texels_per_pixel".to_owned(),
+                    offset_of!(ImageUniform, texels_per_pixel)
+                ),
+                ("_padding0".to_owned(), offset_of!(ImageUniform, _padding)),
+                (
+                    "_padding1".to_owned(),
+                    offset_of!(ImageUniform, _padding) + 4
+                ),
+                (
+                    "_padding2".to_owned(),
+                    offset_of!(ImageUniform, _padding) + 8
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn placement_maps_pixels_to_device_coordinates() {
+        let color = ColorDescription::srgb(theia_core::color::ColorOrigin::Embedded);
+        let uniform = ImageUniform::new(&color, &Viewing::default(), Output::ScRgb).placed(
+            [100.0, 50.0, 300.0, 150.0],
+            [400, 200],
+            0.5,
+        );
+        assert_eq!(uniform.placement, [-0.5, 0.5, 0.5, -0.5]);
+        assert_eq!(uniform.texels_per_pixel, 2.0);
+    }
+
+    /// The shader's constants must equal the Rust ones. The GPU parity
+    /// test would also catch a difference, but it needs a GPU.
+    #[test]
+    fn shader_constants_match_rust() {
+        let module = shader();
+        let constant = |name: &str| {
+            let (_, constant) = module
+                .constants
+                .iter()
+                .find(|(_, constant)| constant.name.as_deref() == Some(name))
+                .unwrap_or_else(|| panic!("shader defines {name}"));
+            match module.global_expressions[constant.init] {
+                Expression::Literal(literal) => literal,
+                ref other => panic!("{name} is {other:?}"),
+            }
+        };
+        assert_eq!(constant("TRANSFER_SRGB"), Literal::U32(transfer_id::SRGB));
+        assert_eq!(constant("TRANSFER_GAMMA"), Literal::U32(transfer_id::GAMMA));
+        assert_eq!(constant("TRANSFER_BT709"), Literal::U32(transfer_id::BT709));
+        assert_eq!(
+            constant("TRANSFER_LINEAR"),
+            Literal::U32(transfer_id::LINEAR)
+        );
+        assert_eq!(constant("TRANSFER_PQ"), Literal::U32(transfer_id::PQ));
+        assert_eq!(constant("TRANSFER_HLG"), Literal::U32(transfer_id::HLG));
+        assert_eq!(constant("TRANSFER_ICC"), Literal::U32(transfer_id::ICC));
+        assert_eq!(constant("HLG_SYSTEM_GAMMA"), Literal::F32(HLG_SYSTEM_GAMMA));
+        assert_eq!(constant("PQ_SCRGB_SCALE"), Literal::F32(PQ_SCRGB_SCALE));
     }
 }

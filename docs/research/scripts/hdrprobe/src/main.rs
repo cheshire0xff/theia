@@ -56,9 +56,9 @@ fn main() {
         println!("   container: {}", chunk_info(path));
         if p.ends_with(".jpg") { continue; }
         let img = theia_codecs::load_image_from_path(path).unwrap();
-        println!("   theia: {}x{} bits {} color '{}' cicp {:?}", img.width, img.height, img.bit_depth.bits(), img.color.color_description, img.color.cicp.as_ref().map(|c| (c.color_primaries, c.transfer_characteristics, c.matrix_coefficients, c.full_range)));
+        println!("   theia: {}x{} bits {} color '{}' cicp {:?}", img.width, img.height, img.source.bit_depth, img.color, img.source.cicp.as_ref().map(|c| (c.color_primaries, c.transfer_characteristics, c.matrix_coefficients, c.full_range)));
         assert_eq!((img.width as usize, img.height as usize), (w, h));
-        let e = img.encoded.as_slice();
+        let e: Vec<f32> = (0..w * h).flat_map(|i| img.samples.rgba(i)).collect();
         let mut ys = Vec::with_capacity(w * h);
         let mut rel = Vec::new();
         let mut chroma = Vec::new();

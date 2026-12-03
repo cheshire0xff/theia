@@ -58,13 +58,14 @@ an external tool (see Conversion below).
 
 ## Decoded Image Model
 
-**Planned.** Every decoder produces the same model, shared by the viewer, the
-inspector and tests:
+Every decoder produces the same model, shared by the viewer, the inspector and
+tests:
 
 * **Dimensions and channel layout.**
 * **Samples at native depth.** Floating-point sources such as JPEG XR scRGB are
-  stored as 16-bit float. Integer sources such as 10-bit AVIF or 16-bit PNG are
-  stored as 16-bit integers, normalized when read.
+  stored as 16-bit float. 8-bit sources stay 8-bit. Deeper integer sources such
+  as 10-bit AVIF or 16-bit PNG are stored as 16-bit integers, normalized when
+  read.
 * **A color description.** This holds the primaries and one transfer function
   from a single model: sRGB, gamma, Rec.709/Rec.2020, PQ, HLG, linear scRGB,
   ICC tone curves or unknown. It also records where that description came from:
@@ -95,7 +96,9 @@ Luminance scaling depends on the kind of content:
   an explicit exposure offset changes how it displays, and the UI shows when one
   is set.
 * **SDR-relative content,** meaning sRGB, gamma and ICC images, is scaled so that
-  its white lands on the chosen SDR reference white.
+  its white lands on the chosen SDR reference white. HLG counts as relative:
+  its reference white lands there too.
+* **Untagged content** is displayed as sRGB and labeled untagged.
 * **Reported values never change.** The inspector always reports source
   luminance, whatever viewing adjustments are active.
 
@@ -117,19 +120,21 @@ the pixels on screen cannot disagree about what an image means.
 
 ### Threading
 
-**Planned.**
+Built in step 3, except thumbnails.
 
 * **UI thread.** It runs the event loop, egui and GPU submission, and it never
   decodes or reads files.
-* **Decode workers.** A worker pool takes decode requests in priority order:
-  the visible image first, then its neighbors, then thumbnails. Results return
+* **Decode workers.** Two workers take decode requests in priority order:
+  the visible image first, then its neighbors, then thumbnails. A new
+  request replaces the queue, and a decoder panic becomes that file's error. Results return
   to the UI thread through a channel, and the UI thread uploads textures.
 * **Redraws** happen on input, on decode completion and during animations
   only. The viewer does not redraw every frame.
 
 ### Caches
 
-**Planned.**
+**Planned.** For now the viewer keeps only the current image and its two
+neighbors, decoded and on the GPU.
 
 * **Image cache.** Decoded images and their GPU textures stay within a RAM and
   VRAM budget, with least-recently-used eviction. Neighbor preloading works
@@ -190,8 +195,8 @@ reference.
 | Format | Use | Status |
 | --- | --- | --- |
 | JPEG XR, scRGB float | NVIDIA and Windows HDR captures | Planned. Use the `jxr` crate: pure Rust, MIT or Apache-2.0, and the decoder inside hdrshot, which decoded an NVIDIA capture correctly. A test checks it against the Windows imaging codec's output. |
-| AVIF, 8 to 12-bit, CICP | hdrshot output, other HDR AVIF | Implemented with an AGPL decoder that must be replaced. |
-| PNG, 8 and 16-bit | SDR images, HDR with `cICP` | 8 and 16-bit SDR implemented. HDR `cICP` is planned. |
+| AVIF, 8 to 12-bit, CICP | hdrshot output, other HDR AVIF | Implemented with `rav1d` (BSD-2) and a container reader adapted from hdrshot (Apache-2.0). Reads CICP, ICC, content light level, mastering display, grids, rotation, mirroring and alpha. |
+| PNG, 8 and 16-bit | SDR images, HDR with `cICP` | Implemented, including `cICP`, ICC, sRGB and gAMA chunks. |
 | JPEG, WebP | SDR images | Implemented. |
 | Ultra HDR gain-map JPEG | hdrshot sharing copies, phone HDR photos | Shown as SDR today. Applying the gain map is planned, last in phase 1. |
 | Gain-map AVIF | Phone HDR photos | Deferred. |
@@ -200,15 +205,9 @@ reference.
 
 | Area | Current code | Target | Requirement |
 | --- | --- | --- | --- |
-| AVIF decoder | `zenavif`, AGPL-3.0 or commercial | Permissive decoder | NFR-3.1 |
 | JPEG XR | Not supported | Cross-platform decoder | FR-1.1 |
-| Image model | Encoded and linear 32-bit float copies | Native-depth samples, no linear copy | FR-1.5 |
-| Transfer model | Two overlapping models with special cases at each use | One transfer model | FR-2.1 |
-| Brightness | One multiplier applied to all content, including PQ | Absolute content stays absolute | FR-2.5 |
-| Loading | Decodes on the UI thread | Decode worker pool | NFR-1.3 |
-| Redraw | Every frame | Only on change | NFR-1.4 |
-| Viewport | Image stretched to the window | Fit, 1:1, zoom, pan | FR-3.6 |
-| Browsing | Dropdown of files in `test_assets` | Library view with thumbnail cache | FR-4.1 to FR-4.3 |
+| Browsing | Arrow keys step through one folder; open from arguments, drag-and-drop or a dialog | Library view with thumbnail cache | FR-4.1 to FR-4.3 |
+| Image cache | Current image and its two neighbors | RAM and VRAM budget, LRU | NFR-1.3 |
 | Comparison | None | Compare view | FR-6.1 to FR-6.3 |
 | External tools | None | Custom commands with an hdrshot preset | FR-7.1 to FR-7.4 |
 

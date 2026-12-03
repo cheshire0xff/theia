@@ -6,3 +6,4 @@
 pub mod pipeline;
 pub mod swapchain;
 pub mod texture;
+pub mod ui_layer;

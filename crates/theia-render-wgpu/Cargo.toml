@@ -2,6 +2,7 @@
 name = "theia-render-wgpu"
 version = "0.1.0"
 edition = "2024"
+publish = false
 
 [dependencies]
 bytemuck = { version = "1.25.0", features = ["derive"] }
@@ -9,3 +10,6 @@ half = { version = "2.6", features = ["bytemuck"] }
 theia-codecs = { path = "../theia-codecs" }
 theia-core = { path = "../theia-core" }
 wgpu = "30.0.1"
+[dev-dependencies]
+naga = { version = "30.0.1", features = ["wgsl-in"] }
+pollster = "0.4.0"

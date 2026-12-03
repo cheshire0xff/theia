@@ -2,76 +2,32 @@
 
 ## The CPU/GPU layout is a contract
 
-A `wgpu` uniform buffer is a byte array interpreted according to the WGSL
-structure declared by the shader. Rust's field order and byte representation
-must therefore match WGSL's field offsets, alignment, and matrix column
-strides.
+A `wgpu` uniform buffer is a byte array that the shader reads according to its
+WGSL struct declaration. The Rust struct that fills it must therefore match
+WGSL's field offsets, alignment and matrix column strides exactly. Rust's
+`#[repr(C)]` keeps the declared field order, and `bytemuck` lets the struct be
+viewed as raw bytes for `Queue::write_buffer`.
 
-The current uniform is declared in Rust as:
+The layout is not written down here. A test parses the shader with `naga`, the
+WGSL compiler that `wgpu` uses, and compares every member offset and the struct
+size with the Rust side. A second test checks that the shader's transfer
+selector constants match the Rust values.
 
-```rust
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct ColorUniform {
-    hdr_multiplier: [f32; 4],
-  eotf_type: [f32; 4],
-  source_transfer: [f32; 4],
-    color_matrix: [f32; 12],
-}
-```
+## Alignment rules
 
-The matching WGSL declaration is:
+| WGSL type | Alignment | Size in a uniform |
+| --- | ---: | ---: |
+| `f32`, `u32` | 4 bytes | 4 bytes |
+| `vec2<f32>` | 8 bytes | 8 bytes |
+| `vec3<f32>` | 16 bytes | 12 bytes, but a 16-byte stride in arrays and matrices |
+| `vec4<f32>` | 16 bytes | 16 bytes |
+| `mat3x3<f32>` | 16 bytes | 3 columns x 16 = 48 bytes |
 
-```wgsl
-struct ColorUniform {
-    hdr_multiplier: vec4<f32>,
-  eotf_type: vec4<f32>,
-  source_transfer: vec4<f32>,
-    color_matrix: mat3x3<f32>,
-};
-```
+A struct's size is rounded up to its largest member alignment, so a uniform
+that ends with scalars may need explicit padding fields to make both sides the
+same size.
 
-The uniform bind group exposes that buffer at group 0, binding 0. Group 1 is a
-separate image bind group containing the sampled `texture_2d<f32>` at binding 0
-and filtering `sampler` at binding 1. The Rust side updates the uniform with
-`queue.write_buffer`; image bytes are uploaded with `queue.write_texture`.
-
-## Alignment rules used here
-
-The useful rules for this structure are:
-
-| WGSL type | Alignment | Logical values | Uniform storage used |
-| --- | ---: | ---: | ---: |
-| `f32` | 4 bytes | 1 | 4 bytes |
-| `vec2<f32>` | 8 bytes | 2 | 8 bytes |
-| `vec3<f32>` | 16 bytes | 3 | 12 bytes, with a 16-byte stride in arrays/matrices |
-| `vec4<f32>` | 16 bytes | 4 | 16 bytes |
-| `mat3x3<f32>` | 16 bytes | 3 columns | 3 x 16 = 48 bytes |
-
-A WGSL `mat3x3<f32>` is conceptually three `vec3<f32>` columns. Even though
-each column has only three meaningful floats, its array stride is 16 bytes.
-The fourth float-sized slot is padding.
-
-## Byte map for `ColorUniform`
-
-The current structure occupies 96 bytes:
-
-```text
-Byte offset  Size       Meaning
-0            16 bytes   hdr_multiplier = vec4<f32>
-16           16 bytes   eotf_type = vec4<f32>
-32           16 bytes   source_transfer = vec4<f32>
-48           16 bytes   color_matrix column 0: m00, m10, m20, padding
-64           16 bytes   color_matrix column 1: m01, m11, m21, padding
-80           16 bytes   color_matrix column 2: m02, m12, m22, padding
-0..95        96 bytes   complete uniform payload
-```
-
-The padding is not optional. Sending only nine tightly packed matrix floats
-would make column 1 begin at byte 28 instead of byte 32, so WGSL would read the
-wrong values for every column after the first.
-
-## Why Rust uses `[f32; 12]`
+## Matrices are padded columns
 
 The CPU color engine keeps matrices as readable row-major values:
 
@@ -81,8 +37,8 @@ The CPU color engine keeps matrices as readable row-major values:
 [ m20  m21  m22 ]
 ```
 
-WGSL matrix multiplication uses columns. The upload representation is
-therefore:
+WGSL matrices are column-major, and each `vec3` column of a `mat3x3<f32>`
+occupies 16 bytes. The upload form is therefore three padded columns:
 
 ```text
 [ m00, m10, m20, 0.0,    // column 0
@@ -90,105 +46,40 @@ therefore:
   m02, m12, m22, 0.0 ]   // column 2
 ```
 
-That is exactly what `Matrix3::to_wgsl_columns` returns. The three explicit
-zero values in the array are padding, not color data.
+Sending nine tightly packed floats would start column 1 at byte 12 instead of
+byte 16, and WGSL would read the wrong values for every column after the
+first.
 
-`#[repr(C)]` makes Rust preserve the declared field order. `bytemuck::Pod`
-and `bytemuck::Zeroable` allow the structure to be safely viewed as its raw
-bytes for `write_buffer`. In this implementation the array contains its own
-per-column padding, and the preceding `hdr_multiplier`, `eotf_type`, and
-`source_transfer` fields occupy the first three 16-byte slots.
+## Updating without rebuilding
 
-## Upload sequence
-
-```text
-Matrix3 row-major f64 values
-          |
-          v
-Matrix3::to_wgsl_columns()
-          |
-          v
-[f32; 12] with 3 padded columns
-          |
-          v
-ColorUniform = [f32; 4] + [f32; 4] + [f32; 4] + [f32; 12]
-          |
-          v
-bytemuck::bytes_of(&uniform)
-          |
-          v
-queue.write_buffer(&uniform_buffer, 0, bytes)
-          |
-          v
-WGSL color.eotf_type + color.source_transfer + color.color_matrix * source_rgb
-```
-
-The buffer is created with `UNIFORM | COPY_DST`. `COPY_DST` is what permits
-`Queue::write_buffer` to replace the bytes without rebuilding the bind group or
-render pipeline. The matrix, transfer selector, and HDR multiplier can
-therefore change as the user changes the inspector controls.
-
-ICC profiles add a separate `Rgba16Float` 4096 x 1 texture at group 1,
-binding 2. Its red, green, and blue channels hold the corresponding ICC TRC
-linearization tables; the shared sampler interpolates between entries. Images
-without a usable ICC transfer curve receive an identity table so the bind-group
-layout remains stable, but the shader samples that table only when
-`source_transfer.x` is `5`.
+The uniform buffer is created once with `UNIFORM | COPY_DST`. `COPY_DST` lets
+`Queue::write_buffer` replace its bytes without rebuilding the bind group or
+the render pipeline, so brightness sliders and color overrides apply in the
+next frame. A new image creates a new texture and bind group; the pipeline
+stays.
 
 ## Practical pitfalls
 
-### Do not treat a matrix as nine tightly packed floats
+### Upload encoded samples, never linear ones
 
-A Rust `[[f32; 3]; 3]` is convenient for CPU math but is not by itself a valid
-byte representation of a WGSL uniform `mat3x3<f32>`. Convert it to the padded
-column form before uploading.
+Image textures hold the file's encoded samples at their native depth, and the
+shader decodes them. The textures use plain normalized or float formats, not
+sRGB formats: an sRGB texture format would make the hardware decode the curve
+a second time.
 
-### Keep struct fields in the same order
+### Look-up tables need texel centers
 
-The Rust `hdr_multiplier` field begins at byte 0 because WGSL expects the first
-member to be a 16-byte `vec4`. `eotf_type` begins at byte 16, `source_transfer`
-at byte 32, and the matrix begins at byte 48. Reordering fields would change
-those offsets and cause shader validation or incorrect rendering.
+A one-row lookup texture of N entries stores entry i at the texel center
+(i + 0.5) / N. Sampling it at the raw encoded value would shift every lookup
+by up to half a texel; the coordinate must be mapped to the centers first.
 
-### Keep encoded and linear image values distinct
+### A uniform value is not a display measurement
 
-`LoadedImage::pixels` is a normalized linear RGBA buffer when the source
-transfer is known, and preserves encoded values when it is unknown.
-`LoadedImage::encoded_pixels` is the normalized file representation uploaded to
-the FP16 sampled texture. The shader applies the EOTF selected by `eotf_type` and
-`source_transfer` before multiplying by the HDR multiplier and matrix. Do not
-upload the linear buffer to this shader path or it would be linearized twice.
+The shader writes linear scRGB, where values above 1.0 are HDR headroom. An
+SDR surface clips them, and the display's own processing decides what the
+brightest values finally look like.
 
-### Remember that a uniform value is not a display measurement
+### Large data belongs elsewhere
 
-The matrix produces linear scRGB values in the shader. A value above 1.0 is
-valid for the FP16 scRGB path and represents HDR headroom above the SDR
-reference white. An SDR surface or later display processing may clamp or map
-that value differently.
-
-### Texture layout and row stride
-
-`GfxTexture` uses `Rgba16Float` with four FP16 channels per pixel. The upload
-row stride is `width * 4 * 2` bytes, and the texture is bound with a filtering
-sampler. A replacement image creates a new texture and bind group while the
-render pipeline remains unchanged.
-
-### Prefer a storage buffer for large diagnostic data
-
-The current 96-byte uniform is ideal for a few constants. It is not a good
-place for a complete image or readback result. Larger arrays belong in a
-storage buffer or sampled texture, with their own layout and synchronization
-rules.
-
-## Related implementation
-
-- [src/gfx/pipeline.rs](../src/gfx/pipeline.rs) defines `ColorUniform`, the
-  group 0 bind group, and the uniform upload call.
-- [src/gfx/texture.rs](../src/gfx/texture.rs) defines the group 1 texture and
-  sampler resources and uploads decoded pixels plus the ICC transfer LUT.
-- [src/color/mod.rs](../src/color/mod.rs) performs the matrix math, produces
-  the padded column array, and owns the shared transfer functions.
-- [src/decoder/mod.rs](../src/decoder/mod.rs) expands files to RGBA and keeps
-  encoded and linear CPU representations.
-- [src/shader.wgsl](../src/shader.wgsl) declares the matching WGSL structure
-  and samples, linearizes, scales, and transforms the image.
+A uniform suits a few constants. Complete images, tables and readback results
+belong in textures or storage buffers, with their own layout rules.
