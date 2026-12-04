@@ -3293,6 +3293,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "theia-codecs",
+ "theia-core",
 ]
 
 [[package]]
@@ -3322,6 +3323,7 @@ dependencies = [
  "egui-wgpu",
  "egui-winit",
  "egui_extras",
+ "half",
  "pollster",
  "rfd",
  "theia-codecs",
@@ -3329,6 +3331,7 @@ dependencies = [
  "theia-render-wgpu",
  "tracing",
  "tracing-subscriber",
+ "windows",
  "windows-sys 0.61.2",
  "winit",
 ]

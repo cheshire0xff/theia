@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
-use theia_codecs::load_image_from_path;
+use theia_codecs::analysis::LUMINANCE;
+use theia_codecs::{analyze, load_image_from_path};
+use theia_core::color::{DEFAULT_SDR_WHITE_NITS, Luminance};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -47,6 +49,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(icc) = &source.icc_profile {
                 println!("icc profile: {} bytes", icc.len());
             }
+
+            // Relative content has nits only once SDR white is chosen.
+            let white = DEFAULT_SDR_WHITE_NITS;
+            let analysis = analyze(&image, &image.color);
+            let unit = image.color.luminance().unit_nits(white);
+            let nits = |units: f32| units * unit;
+            if image.color.luminance() == Luminance::Relative {
+                println!("nits below: with SDR white at {white} nits");
+            }
+            println!(
+                "luminance: min {:.2}, average {:.2}, max {:.1} nits",
+                nits(analysis.minimum[LUMINANCE]),
+                nits(analysis.mean[LUMINANCE]),
+                nits(analysis.maximum[LUMINANCE])
+            );
+            println!(
+                "above {white} nits: {:.2}%",
+                analysis.share_above(white / unit) * 100.0
+            );
+            let finite = analysis.finite_pixels.max(1) as f64;
+            println!(
+                "outside sRGB: {:.2}%",
+                analysis.outside_srgb as f64 / finite * 100.0
+            );
+            println!("NaN or infinite samples: {}", analysis.non_finite_samples);
         }
     }
     Ok(())

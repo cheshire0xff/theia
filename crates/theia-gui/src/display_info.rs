@@ -12,6 +12,10 @@ pub struct DisplayInfo {
     /// Whether the display runs in HDR. Advanced color on an SDR display
     /// (Auto Color Management) does not count.
     pub hdr_enabled: Option<bool>,
+    /// The brightest the display shows a small highlight, in nits: what
+    /// Windows' HDR calibration measured, or what the display itself
+    /// reports (FR-3.7).
+    pub peak_nits: Option<f32>,
 }
 
 /// Read the display a monitor handle names. `monitor_name` is the GDI
@@ -91,7 +95,42 @@ mod platform {
         DisplayInfo {
             sdr_white_nits,
             hdr_enabled,
+            peak_nits: peak_nits(monitor_name),
         }
+    }
+
+    /// The peak luminance DXGI reports for the output with this GDI device
+    /// name. A new factory each time, as an old one keeps reporting the
+    /// display as it was when created.
+    fn peak_nits(monitor_name: &str) -> Option<f32> {
+        use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput6};
+        use windows::core::Interface;
+
+        // SAFETY: plain COM calls; each result is checked.
+        unsafe {
+            let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+            for adapter_index in 0.. {
+                let Ok(adapter) = factory.EnumAdapters1(adapter_index) else {
+                    break;
+                };
+                for output_index in 0.. {
+                    let Ok(output) = adapter.EnumOutputs(output_index) else {
+                        break;
+                    };
+                    let Ok(description) = output
+                        .cast::<IDXGIOutput6>()
+                        .and_then(|output| output.GetDesc1())
+                    else {
+                        continue;
+                    };
+                    if wide_to_string(&description.DeviceName) == monitor_name {
+                        let peak = description.MaxLuminance;
+                        return (peak.is_finite() && peak > 0.0).then_some(peak);
+                    }
+                }
+            }
+        }
+        None
     }
 
     /// The active display path whose source has this GDI device name.

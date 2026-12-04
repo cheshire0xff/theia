@@ -1,7 +1,8 @@
 //! What the details sidebar shows about an image and a pixel, as text
-//! (FR-5.1, FR-5.2). The views only lay these out.
+//! and numbers (FR-5.1 to FR-5.5). The views only lay these out.
 
-use theia_codecs::{DecodedImage, Samples};
+use theia_codecs::analysis::LUMINANCE;
+use theia_codecs::{Analysis, DecodedImage, Samples};
 use theia_core::color::{
     ColorDescription, ColorOrigin, Luminance, Output, Primaries, SCRGB_WHITE_NITS, Transfer,
     Viewing,
@@ -62,6 +63,120 @@ fn scrgb_nits(scrgb: [f32; 3]) -> f32 {
             .sum::<f32>()
 }
 
+/// The histogram's axis: log10 of nits, from 0.01 to 10,000.
+pub const AXIS_LOG_NITS: std::ops::RangeInclusive<f32> = -2.0..=4.0;
+
+/// Where `nits` falls on the histogram's axis, 0 at its left end and 1 at
+/// its right.
+pub fn axis_position(nits: f32) -> f32 {
+    (nits.log10() - AXIS_LOG_NITS.start()) / (AXIS_LOG_NITS.end() - AXIS_LOG_NITS.start())
+}
+
+/// The histogram's bars: for R, G, B and luminance, the pixels in each of
+/// `bins` equal steps along the axis. `unit_nits` is the nits of the
+/// analysis's 1.0, so relative content moves with SDR white.
+pub fn histogram_bins(analysis: &Analysis, unit_nits: f32, bins: usize) -> [Vec<f32>; 4] {
+    let (low, high) = (*AXIS_LOG_NITS.start(), *AXIS_LOG_NITS.end());
+    let edge =
+        |index: usize| 10f32.powf(low + (high - low) * index as f32 / bins as f32) / unit_nits;
+    analysis.histograms.each_ref().map(|histogram| {
+        (0..bins)
+            .map(|index| histogram.between(edge(index), edge(index + 1)) as f32)
+            .collect()
+    })
+}
+
+/// Where a pixel falls on the histogram, in nits: R, G and B as the
+/// histogram counts them, then luminance.
+pub fn histogram_pixel(table: &PixelTable, unit_nits: f32) -> [f32; 4] {
+    let [r, g, b] = table.linear.map(|value| value * unit_nits);
+    [r, g, b, table.linear_nits]
+}
+
+/// The statistics table's rows: label, R, G and B in linear light, and
+/// nits. `None` until a pixel is finite.
+pub fn statistics_rows(
+    analysis: &Analysis,
+    unit_nits: f32,
+) -> Option<[(&'static str, [f32; 3], f32); 3]> {
+    (analysis.finite_pixels > 0).then(|| {
+        let row = |label, values: [f32; 4]| {
+            (
+                label,
+                [values[0], values[1], values[2]],
+                values[LUMINANCE] * unit_nits,
+            )
+        };
+        [
+            row("Minimum", analysis.minimum),
+            row("Average", analysis.mean),
+            row("Maximum", analysis.maximum),
+        ]
+    })
+}
+
+/// The shares under the statistics table. `peak_nits` is the display's
+/// peak, if known.
+pub fn statistics_shares(
+    analysis: &Analysis,
+    unit_nits: f32,
+    sdr_white_nits: f32,
+    peak_nits: Option<f32>,
+    floating_point: bool,
+) -> Vec<(&'static str, String)> {
+    let above = |nits: f32| share(analysis.share_above(nits / unit_nits));
+    let outside = if analysis.finite_pixels == 0 {
+        0.0
+    } else {
+        analysis.outside_srgb as f64 / analysis.finite_pixels as f64
+    };
+    let mut rows = vec![
+        ("Above SDR white", above(sdr_white_nits)),
+        (
+            "Above the display",
+            peak_nits.map_or_else(|| "unknown".to_owned(), above),
+        ),
+        ("Outside sRGB", share(outside)),
+    ];
+    if floating_point {
+        rows.push(("NaN or infinite", analysis.non_finite_samples.to_string()));
+    }
+    rows
+}
+
+/// A share as a percentage that never rounds a few pixels away: "0%",
+/// "< 0.1%", "12.5%", "> 99.9%", "100%".
+pub fn share(value: f64) -> String {
+    if value <= 0.0 {
+        "0%".to_owned()
+    } else if value < 0.001 {
+        "< 0.1%".to_owned()
+    } else if value >= 1.0 {
+        "100%".to_owned()
+    } else if value > 0.999 {
+        "> 99.9%".to_owned()
+    } else {
+        format!("{:.1}%", value * 100.0)
+    }
+}
+
+/// The note under the pinned pixels. `hidden` pins belong to images of
+/// `pins_size`, not this one.
+pub fn pins_note(shown: usize, hidden: usize, pins_size: Option<[u32; 2]>) -> String {
+    match (shown, hidden, pins_size) {
+        (0, 1.., Some([width, height])) if hidden == 1 => {
+            format!("1 pin is hidden: it belongs to {width} × {height} images.")
+        }
+        (0, 1.., Some([width, height])) => {
+            format!("{hidden} pins are hidden: they belong to {width} × {height} images.")
+        }
+        (0, _, _) => "No pins. P pins the pixel under the cursor.".to_owned(),
+        _ => "P pins the pixel under the cursor. Pins stay while stepping through images of \
+              the same size, such as 01a, 01b and 01c."
+            .to_owned(),
+    }
+}
+
 /// "Stored" for floating-point samples, which hold light directly;
 /// "Encoded" for integer codes.
 pub fn stored_label(image: &DecodedImage) -> &'static str {
@@ -69,6 +184,23 @@ pub fn stored_label(image: &DecodedImage) -> &'static str {
         Samples::F16(_) => "Stored",
         Samples::U8(_) | Samples::U16(_) => "Encoded",
     }
+}
+
+/// The stored row's numbers. Integer samples show their code at the
+/// file's depth, such as 0 to 255 or 0 to 1023; for YCbCr files (AVIF,
+/// JPEG) that is the RGB their decoder computed, on the same scale. Floats
+/// show the value as stored.
+pub fn stored_values(image: &DecodedImage, stored: [f32; 3]) -> [String; 3] {
+    let max = match image.samples {
+        Samples::F16(_) => return stored.map(number),
+        Samples::U8(_) => 255.0,
+        // Below 9 bits a file is kept as 8-bit samples.
+        Samples::U16(_) => match image.source.bit_depth {
+            bits @ 9..=16 => ((1u32 << bits) - 1) as f32,
+            _ => 65535.0,
+        },
+    };
+    stored.map(|value| ((value * max).round() as u32).to_string())
 }
 
 /// The note under the pixel table: what the linear row's numbers mean and
@@ -347,7 +479,47 @@ mod tests {
         assert!((table.screen_nits - 2000.0).abs() < 2.0);
         assert_eq!(table.swatch(203.0), [1.0; 3]);
         assert_eq!(stored_label(&image), "Encoded");
+        let ten_bit = (pq_code(1000.0) * 1023.0).round().to_string();
+        assert_eq!(
+            stored_values(&image, table.stored),
+            [(); 3].map(|()| ten_bit.clone())
+        );
+        let [r, g, b, luminance] = histogram_pixel(&table, SCRGB_WHITE_NITS);
+        assert!(
+            [r, g, b, luminance]
+                .iter()
+                .all(|nits| (nits - 1000.0).abs() < 2.0)
+        );
         assert!(PixelTable::read(&image, &color, &viewing, Output::ScRgb, [1, 0]).is_none());
+    }
+
+    #[test]
+    fn stored_values_are_codes_at_the_files_depth() {
+        let rgb = |image: &DecodedImage| {
+            let [r, g, b, _] = image.pixel(0, 0).unwrap();
+            [r, g, b]
+        };
+        let srgb = ColorDescription::srgb(ColorOrigin::Embedded);
+        // A 4-bit palette PNG is kept as 8-bit samples.
+        let mut palette = image(Samples::U8(vec![187, 0, 255, 255]), srgb.clone());
+        palette.source = SourceInfo::new(SourceFormat::Png, 4);
+        assert_eq!(stored_values(&palette, rgb(&palette)), ["187", "0", "255"]);
+        let mut deep = image(Samples::U16(vec![65535, 0, 32768, 65535]), srgb);
+        deep.source = SourceInfo::new(SourceFormat::Png, 16);
+        assert_eq!(stored_values(&deep, rgb(&deep)), ["65535", "0", "32768"]);
+        let scrgb = ColorDescription::new(
+            Primaries::SRGB,
+            Transfer::LinearScrgb,
+            ColorOrigin::Embedded,
+        );
+        let float = image(
+            Samples::F16([2.5, -0.25, 0.0, 1.0].map(half::f16::from_f32).to_vec()),
+            scrgb,
+        );
+        assert_eq!(
+            stored_values(&float, rgb(&float)),
+            ["2.5000", "−0.2500", "0.0000"]
+        );
     }
 
     #[test]
@@ -365,6 +537,71 @@ mod tests {
             "Linear in sRGB primaries, 1.0 = SDR white. The file has no color tags, so sRGB is \
              assumed. On screen is scRGB as the SDR output shows it, up to SDR white."
         );
+    }
+
+    #[test]
+    fn shares_never_round_pixels_away() {
+        assert_eq!(share(0.0), "0%");
+        assert_eq!(share(0.000_01), "< 0.1%");
+        assert_eq!(share(0.125), "12.5%");
+        assert_eq!(share(0.999_9), "> 99.9%");
+        assert_eq!(share(1.0), "100%");
+    }
+
+    /// 1000-nit and 100-nit scRGB pixels: the histogram puts each in its
+    /// bin, the statistics read nits, and relative content moves with SDR
+    /// white.
+    #[test]
+    fn histogram_and_statistics_read_nits() {
+        let scrgb = ColorDescription::new(
+            Primaries::SRGB,
+            Transfer::LinearScrgb,
+            ColorOrigin::Embedded,
+        );
+        let values = [12.5, 12.5, 12.5, 1.0, 1.25, 1.25, 1.25, 1.0].map(half::f16::from_f32);
+        let mut image = image(Samples::F16(values.to_vec()), scrgb.clone());
+        image.width = 2;
+        let analysis = theia_codecs::analyze(&image, &scrgb);
+        let bins = histogram_bins(&analysis, 80.0, 60);
+        // Ten bins per decade from 0.01 nits: 100 nits starts bin 40, 1000
+        // nits bin 50.
+        let luminance = &bins[LUMINANCE];
+        assert_eq!(luminance.iter().sum::<f32>(), 2.0);
+        assert!(luminance[39] + luminance[40] == 1.0 && luminance[49] + luminance[50] == 1.0);
+        let rows = statistics_rows(&analysis, 80.0).unwrap();
+        assert!((rows[0].2 - 100.0).abs() < 0.1 && (rows[2].2 - 1000.0).abs() < 0.5);
+        let shares = statistics_shares(&analysis, 80.0, 203.0, Some(600.0), true);
+        assert_eq!(
+            shares,
+            [
+                ("Above SDR white", "50.0%".to_owned()),
+                ("Above the display", "50.0%".to_owned()),
+                ("Outside sRGB", "0%".to_owned()),
+                ("NaN or infinite", "0".to_owned()),
+            ]
+        );
+        assert_eq!(
+            statistics_shares(&analysis, 80.0, 203.0, None, false)[1].1,
+            "unknown"
+        );
+        assert!((axis_position(100.0) - 4.0 / 6.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn pins_note_says_why_pins_are_missing() {
+        assert_eq!(
+            pins_note(0, 0, None),
+            "No pins. P pins the pixel under the cursor."
+        );
+        assert_eq!(
+            pins_note(0, 2, Some([3840, 2160])),
+            "2 pins are hidden: they belong to 3840 × 2160 images."
+        );
+        assert_eq!(
+            pins_note(0, 1, Some([3840, 2160])),
+            "1 pin is hidden: it belongs to 3840 × 2160 images."
+        );
+        assert!(pins_note(2, 0, Some([10, 10])).starts_with("P pins"));
     }
 
     #[test]

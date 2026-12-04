@@ -17,7 +17,9 @@ Delete this file when phase 1 is done.
   without waiting. The Ultra HDR chart waits for gain maps (step 9).
 * Step 4 was done on 2026-12-03: the NVIDIA capture matches the Windows
   decode, and decodes in about 0.15 s.
-* Next: step 5.
+* Step 5 was done on 2026-12-04, with the display-peak override in the
+  Viewing tab as the user chose.
+* Next: step 6.
 
 ## Decisions
 
@@ -119,7 +121,7 @@ FR-1.1, NFR-5.1
   from WIC's decode and the mean luminance (95.48 nits) match within
   half-float rounding (`jpeg_xr_capture_matches_windows_decode`).
 
-### 5. Histogram, Statistics and Pins
+### 5. Histogram, Statistics and Pins (Done)
 
 FR-3.7, FR-5.3 to FR-5.5
 
@@ -137,6 +139,16 @@ FR-3.7, FR-5.3 to FR-5.5
 * Tests: the chart's statistics (its brightest level as the maximum, and
   shares above known levels), NaN and infinity counted in a small float
   image, and a pin showing the pixel inspector's values at its pixel.
+* Result: the pass takes about 12 ms on the 4K capture, on its own thread
+  after the image is shown. Its mean luminance and brightest pixel match
+  WIC's decode. The histogram has 128 bins per doubling, read off the
+  float's bits, so the shares need no transcendental math and luminance
+  within 1% of a level counts as at it. DXGI reports 993.5 nits on the
+  user's calibrated HDR display. `theia-cli inspect` prints the
+  statistics too.
+* Follow-up after review: the histogram shows the pixel under the cursor
+  live, as a stem per channel up to its curve; pin rows list linear R, G
+  and B; and the Encoded row shows integer codes at the file's depth.
 
 ### 6. Compare View
 

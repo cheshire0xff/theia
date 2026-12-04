@@ -67,7 +67,6 @@ impl Placement {
     }
 
     /// The screen point of an image point.
-    #[cfg(test)]
     pub fn screen_point(&self, image: [f32; 2]) -> [f32; 2] {
         [
             self.origin[0] + image[0] * self.scale,

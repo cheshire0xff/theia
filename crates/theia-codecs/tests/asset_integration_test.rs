@@ -1,7 +1,10 @@
 use std::path::{Path, PathBuf};
 
-use theia_codecs::{CicpMetadata, DecodedImage, Samples, SourceFormat, load_image_from_path};
-use theia_core::color::{ColorOrigin, Primaries, Transfer};
+use theia_codecs::analysis::LUMINANCE;
+use theia_codecs::{
+    CicpMetadata, DecodedImage, Samples, SourceFormat, analyze, load_image_from_path,
+};
+use theia_core::color::{ColorOrigin, Primaries, SCRGB_WHITE_NITS, Transfer};
 
 fn test_asset(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -251,4 +254,88 @@ fn jpeg_xr_capture_matches_windows_decode() {
         }
     }
     assert_eq!(compared, 32 * 18 + 1);
+}
+
+/// The chart's statistics (FR-5.4): its brightest level is the maximum, its
+/// darkest step the minimum, and the shares above levels between its circles
+/// are the pixels the inspector reads above them.
+#[test]
+fn chart_statistics_match_its_levels() {
+    let image = load("hdr-chart-pq.png");
+    let analysis = analyze(&image, &image.color);
+    let nits = |units: f32| units * SCRGB_WHITE_NITS;
+    let maximum = nits(analysis.maximum[LUMINANCE]);
+    let minimum = nits(analysis.minimum[LUMINANCE]);
+    assert!((maximum - 10_000.0).abs() < 10.0, "maximum {maximum}");
+    assert!((minimum - 1.0).abs() < 0.01, "minimum {minimum}");
+    assert_eq!(analysis.pixels, 1920 * 1080);
+    assert_eq!(analysis.finite_pixels, analysis.pixels);
+    assert_eq!(analysis.non_finite_samples, 0);
+    // A gray chart in Rec.2020 is inside sRGB.
+    assert_eq!(analysis.outside_srgb, 0);
+
+    let mut read = Vec::with_capacity(1920 * 1080);
+    for y in 0..image.height {
+        for x in 0..image.width {
+            let [r, g, b, _] = image.pixel(x, y).unwrap();
+            read.push(image.color.read([r, g, b], 203.0).nits);
+        }
+    }
+    // Between the 1000 and 1500, 2000 and 4000, and 4000 and 10,000-nit
+    // circles: no pixel is near these levels.
+    let mut previous = f64::INFINITY;
+    for level in [1200.0, 3000.0, 5000.0] {
+        let expected = read.iter().filter(|nits| **nits > level).count() as f64 / read.len() as f64;
+        let share = analysis.share_above(level / SCRGB_WHITE_NITS);
+        assert!(expected > 0.0 && expected < previous);
+        assert!(
+            (share - expected).abs() < 1e-9,
+            "above {level} nits: {share} vs {expected}"
+        );
+        previous = expected;
+    }
+}
+
+/// The capture's statistics agree with Windows' decode: the mean luminance
+/// and the brightest pixel of docs/research/scripts/jxr_sample_wic.py.
+#[test]
+fn jpeg_xr_capture_statistics_match_windows_decode() {
+    let image = load(FORZA_JXR);
+    let start = std::time::Instant::now();
+    let analysis = analyze(&image, &image.color);
+    eprintln!("statistics of the 4K capture: {:?}", start.elapsed());
+
+    let reference = std::fs::read_to_string(test_asset("forza-jxr-wic-samples.txt")).unwrap();
+    let lines: Vec<&str> = reference
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .collect();
+    let mean: f32 = lines
+        .iter()
+        .find_map(|line| line.strip_prefix("mean_luminance "))
+        .unwrap()
+        .parse()
+        .unwrap();
+    // The brightest pixel is written last.
+    let brightest: Vec<f32> = lines
+        .last()
+        .unwrap()
+        .split_whitespace()
+        .skip(2)
+        .map(|v| v.parse().unwrap())
+        .collect();
+    let peak = 0.2126 * brightest[0] + 0.7152 * brightest[1] + 0.0722 * brightest[2];
+
+    let nits = |units: f32| units * SCRGB_WHITE_NITS;
+    let mean_read = nits(analysis.mean[LUMINANCE]);
+    let peak_read = nits(analysis.maximum[LUMINANCE]);
+    assert!(
+        (mean_read - mean).abs() < mean * 1e-3,
+        "mean {mean_read} vs {mean}"
+    );
+    assert!(
+        (peak_read - peak).abs() < peak * 2e-3,
+        "peak {peak_read} vs {peak}"
+    );
+    assert_eq!(analysis.non_finite_samples, 0);
 }

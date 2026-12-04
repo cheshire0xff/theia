@@ -23,5 +23,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 winit = "0.30.12"
 
+[dev-dependencies]
+half = "2.6"
+
 [target.'cfg(windows)'.dependencies]
+# DXGI, for the display's peak luminance; wgpu already builds this crate.
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
 windows-sys = { version = "0.61", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Registry"] }

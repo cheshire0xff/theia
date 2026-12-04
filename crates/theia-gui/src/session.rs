@@ -35,6 +35,16 @@ impl DetailsTab {
     }
 }
 
+/// A pinned pixel (FR-5.5). A pin keeps its number; a new one takes the
+/// lowest free number.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Pin {
+    pub number: u8,
+    pub at: [u32; 2],
+}
+
+pub const MAX_PINS: usize = 9;
+
 pub struct Session {
     pub page: Page,
     /// The folder being stepped through.
@@ -54,6 +64,15 @@ pub struct Session {
     pub inspect_at: Option<[u32; 2]>,
     /// The image area of the last frame, for controls laid out before it.
     pub last_area: Option<Area>,
+    /// Pinned pixels, by number, in the pixels of images of `pins_size`.
+    /// Images of other sizes hide them.
+    pub pins: Vec<Pin>,
+    pub pins_size: Option<[u32; 2]>,
+    /// Whether the histogram's vertical scale is logarithmic.
+    pub histogram_log: bool,
+    /// The display's peak in nits, set by hand over what the system
+    /// reports (FR-3.7).
+    pub peak_override: Option<f32>,
 }
 
 impl Session {
@@ -70,6 +89,10 @@ impl Session {
             tab: DetailsTab::Inspect,
             inspect_at: None,
             last_area: None,
+            pins: Vec::new(),
+            pins_size: None,
+            histogram_log: false,
+            peak_override: None,
         }
     }
 
@@ -163,6 +186,47 @@ impl Session {
     }
 }
 
+impl Session {
+    /// Pin a pixel of an image of `size`. Pins of another size make way.
+    /// Returns whether a pin was added: not when all are used or the pixel
+    /// is pinned already.
+    pub fn pin(&mut self, at: [u32; 2], size: [u32; 2]) -> bool {
+        // For a frame after another size arrives, the inspected pixel is
+        // still the previous image's.
+        if at[0] >= size[0] || at[1] >= size[1] {
+            return false;
+        }
+        if self.pins_size != Some(size) {
+            self.pins.clear();
+            self.pins_size = Some(size);
+        }
+        if self.pins.len() >= MAX_PINS || self.pins.iter().any(|pin| pin.at == at) {
+            return false;
+        }
+        let Some(number) =
+            (1..=MAX_PINS as u8).find(|n| self.pins.iter().all(|pin| pin.number != *n))
+        else {
+            return false;
+        };
+        self.pins.push(Pin { number, at });
+        self.pins.sort_by_key(|pin| pin.number);
+        true
+    }
+
+    pub fn unpin(&mut self, number: u8) {
+        self.pins.retain(|pin| pin.number != number);
+    }
+
+    /// The pins shown on an image of `size`.
+    pub fn pins_for(&self, size: [u32; 2]) -> &[Pin] {
+        if self.pins_size == Some(size) {
+            &self.pins
+        } else {
+            &[]
+        }
+    }
+}
+
 fn same_file(a: &Path, b: &Path) -> bool {
     a == b
         || match (a.canonicalize(), b.canonicalize()) {
@@ -202,6 +266,39 @@ mod tests {
         assert_eq!(session.index, 0);
         session.step(5);
         assert_eq!(session.index, 2);
+    }
+
+    #[test]
+    fn pins_keep_their_numbers_and_belong_to_one_size() {
+        let mut session = session_with(1);
+        let size = [100, 50];
+        assert!(session.pin([1, 1], size));
+        assert!(session.pin([2, 2], size));
+        assert!(!session.pin([2, 2], size), "a pixel is pinned once");
+        assert!(session.pin([3, 3], size));
+        session.unpin(2);
+        assert!(session.pin([4, 4], size));
+        let numbers: Vec<(u8, [u32; 2])> = session
+            .pins
+            .iter()
+            .map(|pin| (pin.number, pin.at))
+            .collect();
+        assert_eq!(numbers, [(1, [1, 1]), (2, [4, 4]), (3, [3, 3])]);
+        for index in 0..10 {
+            session.pin([10 + index, 0], size);
+        }
+        assert_eq!(session.pins.len(), MAX_PINS);
+
+        // Another size hides them; pinning there starts over, but only
+        // inside that image.
+        assert!(session.pins_for([50, 100]).is_empty());
+        assert_eq!(session.pins_for(size).len(), MAX_PINS);
+        assert!(!session.pin([60, 0], [50, 100]));
+        assert!(!session.pin([0, 100], [50, 100]));
+        assert_eq!(session.pins_for(size).len(), MAX_PINS);
+        assert!(session.pin([0, 0], [50, 100]));
+        assert_eq!(session.pins_for([50, 100]).len(), 1);
+        assert!(session.pins_for(size).is_empty());
     }
 
     #[test]

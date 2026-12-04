@@ -1,9 +1,11 @@
 //! The pages of docs/design/README.md, drawn each frame from the session.
 
 mod details;
+mod histogram;
 mod image;
 mod start;
 
+use theia_codecs::Analysis;
 use theia_core::color::{ColorDescription, Output};
 
 use crate::loader::LoadedImage;
@@ -20,15 +22,30 @@ pub enum Current<'a> {
     Ready(&'a LoadedImage),
 }
 
+/// The current image's statistics, for the color it is shown in.
+#[derive(Clone, Copy)]
+pub enum Stats<'a> {
+    Measuring,
+    Ready(&'a Analysis),
+    Failed(&'a str),
+}
+
 /// What a frame needs from the app and gives back to it.
 pub struct Frame<'a> {
     pub session: &'a mut Session,
     pub current: Current<'a>,
+    pub stats: Stats<'a>,
     pub accent: Accent,
     /// What the window's output is: HDR (scRGB) or SDR.
     pub output: Output,
     /// The nits the UI's white is shown at.
     pub ui_white_nits: f32,
+    /// The brightest the window can show, in nits: the display's peak in
+    /// HDR, as set or as the system reports it, and SDR white in SDR.
+    /// `None` when nothing says.
+    pub peak_nits: Option<f32>,
+    /// The display's peak as the system reports it.
+    pub system_peak_nits: Option<f32>,
     /// Whether Windows reported the SDR white level the viewer started at.
     pub system_sdr_white: bool,
     pub fullscreen: bool,

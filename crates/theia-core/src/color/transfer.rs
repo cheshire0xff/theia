@@ -69,15 +69,37 @@ impl Transfer {
     /// return 1.0 for SDR white. `luminance_weights` are the source
     /// primaries' contributions to luminance; only HLG uses them.
     pub fn decode(&self, encoded: [f32; 3], luminance_weights: [f32; 3]) -> [f32; 3] {
+        let separate = [0, 1, 2].map(|channel| self.decode_channel(channel, encoded[channel]));
+        self.combine(separate, luminance_weights)
+    }
+
+    /// The first part of [`Self::decode`]: what each channel's value
+    /// becomes on its own, so it can be tabulated. Channel 0 is red.
+    pub fn decode_channel(&self, channel: usize, encoded: f32) -> f32 {
         match self {
-            Self::Srgb | Self::Unknown => encoded.map(srgb_eotf),
-            Self::Gamma(gamma) => encoded.map(|value| value.clamp(0.0, 1.0).powf(*gamma)),
-            Self::Bt709 => encoded.map(bt709_inverse_oetf),
+            Self::Srgb | Self::Unknown => srgb_eotf(encoded),
+            Self::Gamma(gamma) => encoded.clamp(0.0, 1.0).powf(*gamma),
+            Self::Bt709 => bt709_inverse_oetf(encoded),
             Self::Linear | Self::LinearScrgb => encoded,
-            Self::Pq => encoded.map(|value| pq_eotf(value) * PQ_SCRGB_SCALE),
-            Self::Hlg => hlg_to_relative(encoded.map(hlg_inverse_oetf), luminance_weights),
-            Self::Icc(curves) => curves.linearize_rgb(encoded),
+            Self::Pq => pq_eotf(encoded) * PQ_SCRGB_SCALE,
+            Self::Hlg => hlg_inverse_oetf(encoded),
+            Self::Icc(curves) => curves.linearize_channel(channel, encoded),
         }
+    }
+
+    /// The second part of [`Self::decode`], on the result of
+    /// [`Self::decode_channel`]: HLG's system gamma, which depends on all
+    /// three channels. Other transfers are done after the first part.
+    pub fn combine(&self, separate: [f32; 3], luminance_weights: [f32; 3]) -> [f32; 3] {
+        match self {
+            Self::Hlg => hlg_to_relative(separate, luminance_weights),
+            _ => separate,
+        }
+    }
+
+    /// Whether [`Self::combine`] changes anything.
+    pub const fn is_separable(&self) -> bool {
+        !matches!(self, Self::Hlg)
     }
 }
 
@@ -192,11 +214,17 @@ impl IccTransferLut {
     }
 
     pub fn linearize_rgb(&self, encoded: [f32; 3]) -> [f32; 3] {
-        [
-            Self::sample_channel(&self.red, encoded[0]),
-            Self::sample_channel(&self.green, encoded[1]),
-            Self::sample_channel(&self.blue, encoded[2]),
-        ]
+        [0, 1, 2].map(|channel| self.linearize_channel(channel, encoded[channel]))
+    }
+
+    /// One channel's curve; 0 is red.
+    pub fn linearize_channel(&self, channel: usize, encoded: f32) -> f32 {
+        let samples = match channel {
+            0 => &self.red,
+            1 => &self.green,
+            _ => &self.blue,
+        };
+        Self::sample_channel(samples, encoded)
     }
 
     /// RGBA texels for a one-row GPU lookup texture.

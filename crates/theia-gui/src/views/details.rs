@@ -1,14 +1,18 @@
-//! The details sidebar: Inspect, Image and Viewing tabs. Step 3 has the
-//! pixel table; the histogram, statistics and pins arrive in step 5.
+//! The details sidebar: Inspect, Image and Viewing tabs.
 
-use egui::{Align2, Color32, CornerRadius, Margin, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use theia_core::color::{DEFAULT_SDR_WHITE_NITS, ProfilePreset};
+use egui::{
+    Align2, Color32, CornerRadius, Margin, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+};
+use theia_codecs::{Analysis, Samples};
+use theia_core::color::{ColorDescription, DEFAULT_SDR_WHITE_NITS, Output, ProfilePreset};
 
-use super::{Current, Frame};
+use super::histogram::{self, Marks};
+use super::{Current, Frame, Stats};
 use crate::icons::Icon;
 use crate::inspect::{self, PixelTable, Tagging};
-use crate::session::DetailsTab;
-use crate::theme::{self, tone};
+use crate::loader::LoadedImage;
+use crate::session::{DetailsTab, Pin};
+use crate::theme::{self, Accent, tone};
 use crate::widgets::{self, SliderFill};
 
 pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
@@ -69,28 +73,49 @@ fn muted_note(ui: &mut Ui, text: impl Into<String>) {
 }
 
 fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
-    section(ui, true, |ui| {
-        let Current::Ready(loaded) = &frame.current else {
+    let Current::Ready(loaded) = frame.current else {
+        section(ui, true, |ui| {
             heading(ui, "Pixel");
             muted_note(ui, "Open an image to read its pixels.");
-            return;
-        };
-        let color = frame.active_color(loaded);
-        let table = frame.session.inspect_at.and_then(|position| {
-            PixelTable::read(
-                &loaded.image,
-                &color,
-                &frame.session.viewing,
-                frame.output,
-                position,
-            )
         });
+        return;
+    };
+    let color = frame.active_color(loaded);
+    // The pixel under the cursor, for its table and the histogram.
+    let table = frame.session.inspect_at.and_then(|position| {
+        PixelTable::read(
+            &loaded.image,
+            &color,
+            &frame.session.viewing,
+            frame.output,
+            position,
+        )
+    });
+    pixel_section(ui, frame, loaded, &color, table);
+    histogram_section(ui, frame, table);
+    statistics_section(ui, frame, loaded);
+    pins_section(ui, frame, loaded, &color);
+}
 
+fn pixel_section(
+    ui: &mut Ui,
+    frame: &mut Frame<'_>,
+    loaded: &LoadedImage,
+    color: &ColorDescription,
+    table: Option<PixelTable>,
+) {
+    let accent = frame.accent;
+    let size = [loaded.image.width, loaded.image.height];
+    section(ui, false, |ui| {
+        let mut pin = false;
         ui.horizontal(|ui| {
             heading(ui, "Pixel");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 if let Some(table) = &table {
+                    pin = widgets::text_button(ui, accent, "Pin (P)", None)
+                        .on_hover_text("Pin this pixel (P)")
+                        .clicked();
                     widgets::label(
                         ui,
                         format!("{}, {}", table.position[0], table.position[1]),
@@ -105,12 +130,346 @@ fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
             muted_note(ui, "Point at the image to read a pixel.");
             return;
         };
-        pixel_table(ui, inspect::stored_label(&loaded.image), &table);
+        if pin {
+            frame.session.pin(table.position, size);
+        }
+        value_table(
+            ui,
+            &[
+                (
+                    inspect::stored_label(&loaded.image),
+                    inspect::stored_values(&loaded.image, table.stored),
+                    None,
+                ),
+                (
+                    "Linear",
+                    table.linear.map(inspect::number),
+                    Some(table.linear_nits),
+                ),
+                (
+                    "On screen",
+                    table.screen.map(inspect::number),
+                    Some(table.screen_nits),
+                ),
+            ],
+        );
         muted_note(
             ui,
-            inspect::pixel_note(&color, &frame.session.viewing, frame.output),
+            inspect::pixel_note(color, &frame.session.viewing, frame.output),
         );
     });
+}
+
+/// The nits of the analysis's 1.0: 80 for absolute content, SDR white for
+/// relative content.
+fn unit_nits(frame: &Frame<'_>, analysis: &Analysis) -> f32 {
+    analysis
+        .color
+        .luminance()
+        .unit_nits(frame.session.viewing.sdr_white_nits)
+}
+
+fn marks(frame: &Frame<'_>) -> Marks {
+    Marks {
+        sdr_white_nits: frame.session.viewing.sdr_white_nits,
+        peak_nits: frame.peak_nits,
+    }
+}
+
+fn histogram_section(ui: &mut Ui, frame: &mut Frame<'_>, table: Option<PixelTable>) {
+    let accent = frame.accent;
+    section(ui, false, |ui| {
+        ui.horizontal(|ui| {
+            heading(ui, "Histogram");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // Right to left: Log is added first so Linear shows first.
+                let log = &mut frame.session.histogram_log;
+                if let Some(clicked) = widgets::segmented(
+                    ui,
+                    accent,
+                    &[
+                        ("Log", "Logarithmic vertical scale: shows small counts"),
+                        ("Linear", "Linear vertical scale"),
+                    ],
+                    Some(if *log { 0 } else { 1 }),
+                    26.0,
+                ) {
+                    *log = clicked == 0;
+                }
+            });
+        });
+        match frame.stats {
+            Stats::Ready(analysis) => {
+                let unit = unit_nits(frame, analysis);
+                histogram::chart(
+                    ui,
+                    accent,
+                    analysis,
+                    unit,
+                    marks(frame),
+                    frame.session.histogram_log,
+                    table.map(|table| inspect::histogram_pixel(&table, unit)),
+                );
+                histogram::legend(ui, accent, marks(frame));
+            }
+            Stats::Measuring => muted_note(ui, "Measuring…"),
+            Stats::Failed(error) => muted_note(ui, capitalized(error)),
+        }
+    });
+}
+
+fn statistics_section(ui: &mut Ui, frame: &mut Frame<'_>, loaded: &LoadedImage) {
+    section(ui, false, |ui| {
+        ui.horizontal(|ui| {
+            heading(ui, "Statistics");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                widgets::label(
+                    ui,
+                    "Whole image, linear",
+                    theme::text(theme::SMALL),
+                    tone::MUTED,
+                );
+            });
+        });
+        let analysis = match frame.stats {
+            Stats::Ready(analysis) => analysis,
+            Stats::Measuring => {
+                muted_note(ui, "Measuring…");
+                return;
+            }
+            Stats::Failed(error) => {
+                muted_note(ui, capitalized(error));
+                return;
+            }
+        };
+        let unit = unit_nits(frame, analysis);
+        match inspect::statistics_rows(analysis, unit) {
+            Some(rows) => value_table(
+                ui,
+                &rows.map(|(label, values, nits)| (label, values.map(inspect::number), Some(nits))),
+            ),
+            None => muted_note(ui, "No pixel has a finite value."),
+        }
+        let floating_point = matches!(loaded.image.samples, Samples::F16(_));
+        let shares = inspect::statistics_shares(
+            analysis,
+            unit,
+            frame.session.viewing.sdr_white_nits,
+            frame.peak_nits,
+            floating_point,
+        );
+        share_grid(ui, &shares);
+    });
+}
+
+/// Label and value pairs in two columns, values in Cascadia Mono.
+fn share_grid(ui: &mut Ui, items: &[(&str, String)]) {
+    let width = ui.available_width();
+    let gap = 16.0;
+    let column = (width - gap) / 2.0;
+    let row_height = 20.0;
+    let rows = items.len().div_ceil(2);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, row_height * rows as f32), Sense::hover());
+    for (index, (label, value)) in items.iter().enumerate() {
+        let left = rect.left() + (index % 2) as f32 * (column + gap);
+        let y = rect.top() + row_height * ((index / 2) as f32 + 0.5);
+        widgets::paint_text(
+            ui,
+            pos2(left, y),
+            Align2::LEFT_CENTER,
+            label,
+            theme::text(theme::BODY),
+            tone::MUTED,
+        );
+        widgets::paint_text(
+            ui,
+            pos2(left + column, y),
+            Align2::RIGHT_CENTER,
+            value,
+            theme::numbers(),
+            tone::TEXT,
+        );
+    }
+}
+
+fn pins_section(
+    ui: &mut Ui,
+    frame: &mut Frame<'_>,
+    loaded: &LoadedImage,
+    color: &ColorDescription,
+) {
+    let accent = frame.accent;
+    let size = [loaded.image.width, loaded.image.height];
+    section(ui, true, |ui| {
+        let pins = frame.session.pins_for(size).to_vec();
+        ui.horizontal(|ui| {
+            heading(ui, "Pinned pixels");
+            if !pins.is_empty() {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if widgets::text_button(ui, accent, "Clear", None).clicked() {
+                        frame.session.pins.clear();
+                    }
+                });
+            }
+        });
+        let rows: Vec<(Pin, PixelTable)> = pins
+            .iter()
+            .filter_map(|pin| {
+                PixelTable::read(
+                    &loaded.image,
+                    color,
+                    &frame.session.viewing,
+                    frame.output,
+                    pin.at,
+                )
+                .map(|table| (*pin, table))
+            })
+            .collect();
+        if !rows.is_empty()
+            && let Some(number) = pin_table(ui, accent, &rows, frame.ui_white_nits)
+        {
+            frame.session.unpin(number);
+        }
+        let hidden = if pins.is_empty() {
+            frame.session.pins.len()
+        } else {
+            0
+        };
+        muted_note(
+            ui,
+            inspect::pins_note(pins.len(), hidden, frame.session.pins_size),
+        );
+    });
+}
+
+/// A pin row's marker and swatch, before its values.
+const PIN_LEAD: f32 = 50.0;
+/// The unpin button at a pin row's end, with its gap.
+const PIN_BUTTON: f32 = 32.0;
+
+/// The pinned pixels as a table: a header, then per pin its marker,
+/// swatch, linear R, G and B, nits and an unpin button. The position shows
+/// when the row is hovered: four values of up to 7 characters (125.000,
+/// 10000.0) leave no room for it. Returns the pin whose unpin button was
+/// clicked.
+fn pin_table(
+    ui: &mut Ui,
+    accent: Accent,
+    rows: &[(Pin, PixelTable)],
+    ui_white_nits: f32,
+) -> Option<u8> {
+    const HEADER: f32 = 22.0;
+    const ROW: f32 = 32.0;
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(width, HEADER + ROW * rows.len() as f32),
+        Sense::hover(),
+    );
+    let column = (width - PIN_LEAD - PIN_BUTTON) / 4.0;
+    let edges: [f32; 4] =
+        std::array::from_fn(|index| rect.right() - PIN_BUTTON - column * (3 - index) as f32);
+
+    let header_y = rect.top() + HEADER / 2.0;
+    widgets::paint_text(
+        ui,
+        pos2(rect.left(), header_y),
+        Align2::LEFT_CENTER,
+        "Linear",
+        theme::text(theme::SMALL),
+        tone::MUTED,
+    );
+    for (edge, (text, color)) in edges.iter().zip(VALUE_HEADINGS) {
+        widgets::paint_text(
+            ui,
+            pos2(*edge, header_y),
+            Align2::RIGHT_CENTER,
+            text,
+            theme::numbers(),
+            color,
+        );
+    }
+
+    let mut unpinned = None;
+    for (row, (pin, table)) in rows.iter().enumerate() {
+        let y = rect.top() + HEADER + ROW * (row as f32 + 0.5);
+        pin_marker(ui.painter(), pos2(rect.left() + 10.0, y), pin.number, 10.0);
+        let [r, g, b] = table.swatch(ui_white_nits).map(theme::srgb_from_linear);
+        ui.painter().rect(
+            Rect::from_center_size(pos2(rect.left() + 35.0, y), vec2(14.0, 14.0)),
+            CornerRadius::same(3),
+            Color32::from_rgb(r, g, b),
+            Stroke::new(1.0, Color32::from_white_alpha(41)),
+            StrokeKind::Inside,
+        );
+        let row_rect = Rect::from_min_max(
+            pos2(rect.left(), y - ROW / 2.0),
+            pos2(rect.right() - PIN_BUTTON, y + ROW / 2.0),
+        );
+        ui.interact(row_rect, ui.id().with(("pin", pin.number)), Sense::hover())
+            .on_hover_text(format!("{}, {}", pin.at[0], pin.at[1]));
+        let [r, g, b] = table.linear.map(inspect::number);
+        for (edge, value) in edges
+            .iter()
+            .zip([r, g, b, inspect::nits(table.linear_nits)])
+        {
+            widgets::paint_text(
+                ui,
+                pos2(*edge, y),
+                Align2::RIGHT_CENTER,
+                &value,
+                theme::numbers(),
+                tone::TEXT,
+            );
+        }
+        if unpin_button(ui, accent, pin.number, pos2(rect.right() - 14.0, y)) {
+            unpinned = Some(pin.number);
+        }
+    }
+    unpinned
+}
+
+/// A pin's unpin button, centered on `center`. Returns whether it was
+/// clicked.
+fn unpin_button(ui: &mut Ui, accent: Accent, number: u8, center: egui::Pos2) -> bool {
+    let button = Rect::from_center_size(center, vec2(28.0, 28.0));
+    let response = ui
+        .interact(button, ui.id().with(("unpin", number)), Sense::click())
+        .on_hover_text("Unpin");
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(button, CornerRadius::same(4), tone::HOVER);
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            button,
+            CornerRadius::same(4),
+            Stroke::new(2.0, accent.color),
+            StrokeKind::Outside,
+        );
+    }
+    Icon::Close.paint(
+        ui,
+        Rect::from_center_size(button.center(), vec2(14.0, 14.0)),
+        tone::MUTED,
+    );
+    response.clicked()
+}
+
+/// A pin's numbered marker: a white ring on a dark disc, as on the image.
+pub fn pin_marker(painter: &egui::Painter, center: egui::Pos2, number: u8, radius: f32) {
+    painter.circle(
+        center,
+        radius - 1.0,
+        Color32::from_black_alpha(158),
+        Stroke::new(2.0, Color32::WHITE),
+    );
+    painter.text(
+        center,
+        Align2::CENTER_CENTER,
+        number.to_string(),
+        egui::FontId::new(11.0, theme::semibold()),
+        Color32::WHITE,
+    );
 }
 
 /// The pixel's color as the UI can show it.
@@ -126,38 +485,38 @@ fn swatch(ui: &mut Ui, linear: [f32; 3]) {
     );
 }
 
-/// R, G, B and nits for the stored, linear and on-screen values, numbers
-/// right-aligned in Cascadia Mono.
-fn pixel_table(ui: &mut Ui, stored_label: &str, table: &PixelTable) {
+/// The value tables' headings, in their colors.
+const VALUE_HEADINGS: [(&str, Color32); 4] = [
+    ("R", tone::RED),
+    ("G", tone::GREEN),
+    ("B", tone::BLUE),
+    ("nits", tone::MUTED),
+];
+
+/// Rows of R, G, B and nits under colored headings, numbers right-aligned
+/// in Cascadia Mono. A row without nits shows a dash.
+fn value_table(ui: &mut Ui, rows: &[(&str, [String; 3], Option<f32>)]) {
     let width = ui.available_width();
     let row_height = 22.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(width, row_height * 4.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(width, row_height * (rows.len() + 1) as f32),
+        Sense::hover(),
+    );
     let label_width = 88.0;
     let column = (width - label_width) / 4.0;
     let right_edge = |index: usize| rect.left() + label_width + column * (index as f32 + 1.0);
     let row_y = |row: usize| rect.top() + row_height * (row as f32 + 0.5);
 
-    let headings = [
-        ("R", tone::RED),
-        ("G", tone::GREEN),
-        ("B", tone::BLUE),
-        ("nits", tone::MUTED),
-    ];
-    for (index, (text, color)) in headings.iter().enumerate() {
+    for (index, (text, color)) in VALUE_HEADINGS.into_iter().enumerate() {
         widgets::paint_text(
             ui,
             pos2(right_edge(index), row_y(0)),
             Align2::RIGHT_CENTER,
             text,
             theme::numbers(),
-            *color,
+            color,
         );
     }
-    let rows = [
-        (stored_label, table.stored, None),
-        ("Linear", table.linear, Some(table.linear_nits)),
-        ("On screen", table.screen, Some(table.screen_nits)),
-    ];
     for (row, (label, values, nits)) in rows.iter().enumerate() {
         let y = row_y(row + 1);
         widgets::paint_text(
@@ -173,7 +532,7 @@ fn pixel_table(ui: &mut Ui, stored_label: &str, table: &PixelTable) {
                 ui,
                 pos2(right_edge(index), y),
                 Align2::RIGHT_CENTER,
-                &inspect::number(*value),
+                value,
                 theme::numbers(),
                 tone::TEXT,
             );
@@ -190,6 +549,14 @@ fn pixel_table(ui: &mut Ui, stored_label: &str, table: &PixelTable) {
             theme::numbers(),
             color,
         );
+    }
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
     }
 }
 
@@ -244,6 +611,18 @@ fn image_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
     });
 }
 
+/// Where the display's peak comes from, and when it doesn't apply.
+fn peak_note(system_peak: Option<f32>, output: Output) -> String {
+    let source = match system_peak {
+        Some(nits) => format!("Windows reports {nits:.0} nits"),
+        None => "The system doesn't report it".to_owned(),
+    };
+    match output {
+        Output::ScRgb => source,
+        Output::Sdr => format!("{source}. In SDR output the peak is SDR white"),
+    }
+}
+
 /// Label and value rows: labels 96 px wide and muted, values wrapping.
 fn facts(ui: &mut Ui, rows: &[(&str, String)]) {
     ui.scope(|ui| {
@@ -269,6 +648,9 @@ fn facts(ui: &mut Ui, rows: &[(&str, String)]) {
 fn viewing_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
     let accent = frame.accent;
     let system_white = frame.system_sdr_white;
+    let system_peak = frame.system_peak_nits;
+    let output = frame.output;
+    let peak_override = &mut frame.session.peak_override;
     let viewing = &mut frame.session.viewing;
     section(ui, true, |ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
@@ -301,6 +683,42 @@ fn viewing_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
                 format!("Starts at {DEFAULT_SDR_WHITE_NITS:.0} nits, the BT.2408 reference")
             },
         );
+        ui.add_space(10.0);
+
+        // Display peak. Unknown until set when the system doesn't report
+        // it, as the histogram and statistics treat it; the slider starts
+        // at 1000 nits.
+        let known = peak_override.or(system_peak);
+        let mut peak = known.unwrap_or(1000.0);
+        ui.horizontal(|ui| {
+            widgets::label(ui, "Display peak", theme::text(theme::BODY), tone::TEXT);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                let value = match known {
+                    Some(nits) => format!("{nits:.0} nits"),
+                    None => "unknown".to_owned(),
+                };
+                widgets::label(ui, value, theme::numbers(), tone::TEXT);
+                if peak_override.is_some()
+                    && widgets::text_button(ui, accent, "Reset", None).clicked()
+                {
+                    *peak_override = None;
+                }
+            });
+        });
+        if widgets::slider(
+            ui,
+            accent,
+            &mut peak,
+            200.0..=4000.0,
+            10.0,
+            SliderFill::Start,
+        )
+        .changed()
+        {
+            *peak_override = Some(peak);
+        }
+        muted_note(ui, peak_note(system_peak, output));
         ui.add_space(10.0);
 
         // Exposure.
@@ -364,4 +782,109 @@ fn viewing_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
             });
         muted_note(ui, "Overrides the file's color description");
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use egui::RawInput;
+    use theia_codecs::{DecodedImage, SourceFormat, SourceInfo, analyze};
+    use theia_core::color::{ColorOrigin, Output, Primaries, Transfer, Viewing};
+
+    use super::*;
+    use crate::session::Session;
+
+    /// The Inspect and Viewing tabs draw in every state: measuring,
+    /// measured, with and without a known or overridden peak, in SDR, on a
+    /// log scale, and with pins hidden by another size.
+    #[test]
+    fn inspect_tab_draws_in_every_state() {
+        let color = ColorDescription::new(
+            Primaries::SRGB,
+            Transfer::LinearScrgb,
+            ColorOrigin::Embedded,
+        );
+        let samples = [0.0, 0.5, 12.5, f32::NAN, -0.1, 2.0, 1.0, 1.0]
+            .map(half::f16::from_f32)
+            .to_vec();
+        let image = DecodedImage {
+            path: PathBuf::from("capture.jxr"),
+            width: 2,
+            height: 1,
+            samples: Samples::F16(samples),
+            color: color.clone(),
+            source: SourceInfo::new(SourceFormat::JpegXr, 16),
+        };
+        let analysis = analyze(&image, &color);
+        let loaded = LoadedImage {
+            image: Arc::new(image),
+            file_bytes: 1,
+            decode_time: Duration::ZERO,
+        };
+        let ctx = egui::Context::default();
+        theme::install(&ctx, Accent::from_rgb([0x00, 0x78, 0xd4]));
+        let cases = [
+            (Stats::Measuring, Output::ScRgb, Some(1000.0), false),
+            (Stats::Ready(&analysis), Output::ScRgb, Some(1000.0), false),
+            (Stats::Ready(&analysis), Output::ScRgb, None, true),
+            (Stats::Ready(&analysis), Output::Sdr, Some(203.0), true),
+            (
+                Stats::Failed("measuring failed: test"),
+                Output::Sdr,
+                Some(203.0),
+                false,
+            ),
+        ];
+        for (index, (stats, output, peak_nits, log)) in cases.into_iter().enumerate() {
+            let mut session = Session::new(Viewing::default());
+            session.inspect_at = Some([1, 0]);
+            session.histogram_log = log;
+            session.pin([0, 0], [2, 1]);
+            session.pin([1, 0], [2, 1]);
+            if index == 4 {
+                session.pin([0, 0], [9, 9]);
+            }
+            if index == 2 {
+                session.peak_override = Some(1500.0);
+            }
+            // The narrowest sidebar's content is 272 points wide.
+            for (tab, width) in [
+                (DetailsTab::Inspect, 420.0),
+                (DetailsTab::Inspect, 272.0),
+                (DetailsTab::Viewing, 420.0),
+            ] {
+                session.tab = tab;
+                let input = RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(width, 2000.0))),
+                    ..RawInput::default()
+                };
+                ctx.run_ui(input, |ui| {
+                    let mut frame = Frame {
+                        session: &mut session,
+                        current: Current::Ready(&loaded),
+                        stats,
+                        accent: Accent::from_rgb([0x00, 0x78, 0xd4]),
+                        output,
+                        ui_white_nits: 203.0,
+                        peak_nits,
+                        system_peak_nits: None,
+                        system_sdr_white: false,
+                        fullscreen: false,
+                        control_focused: false,
+                        notice: None,
+                        actions: Vec::new(),
+                        image_area: None,
+                    };
+                    show(ui, &mut frame);
+                })
+                // The frame's texture updates are not drawn; epaint checks they are
+                // handled.
+                .textures_delta
+                .clear();
+            }
+        }
+    }
 }

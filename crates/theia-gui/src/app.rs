@@ -9,7 +9,10 @@ use std::time::{Duration, Instant};
 
 use egui_winit::State as EguiWinitState;
 use rfd::FileDialog;
-use theia_core::color::{DEFAULT_SDR_WHITE_NITS, Output, SCRGB_WHITE_NITS, Viewing};
+use theia_codecs::Analysis;
+use theia_core::color::{
+    ColorDescription, DEFAULT_SDR_WHITE_NITS, Output, SCRGB_WHITE_NITS, Viewing,
+};
 use theia_render_wgpu::gfx::pipeline::ImageUniform;
 use theia_render_wgpu::gfx::swapchain::SurfaceMode;
 use theia_render_wgpu::gfx::texture::GfxTexture;
@@ -23,10 +26,10 @@ use winit::window::{Fullscreen, Window, WindowAttributes, WindowId};
 use crate::display_info::{self, DisplayInfo};
 use crate::folder;
 use crate::gpu::{FrameDraw, Gpu, ImageDraw};
-use crate::loader::{LoadedImage, Loader};
+use crate::loader::{Analyzer, LoadedImage, Loader, Measured};
 use crate::session::{Page, Session};
 use crate::theme::{self, Accent, tone};
-use crate::views::{self, Action, Current};
+use crate::views::{self, Action, Current, Stats};
 
 const INITIAL_SIZE: PhysicalSize<u32> = PhysicalSize::new(1440, 900);
 
@@ -35,6 +38,8 @@ const INITIAL_SIZE: PhysicalSize<u32> = PhysicalSize::new(1440, 900);
 pub enum AppEvent {
     /// A decoder finished.
     Decoded,
+    /// Statistics were measured.
+    Measured,
 }
 
 /// A decoded image, uploaded and ready to show, or why it can't be.
@@ -46,6 +51,21 @@ enum Slot {
 struct Shown {
     loaded: LoadedImage,
     texture: GfxTexture,
+    /// The statistics and the color they were measured in.
+    stats: Option<(ColorDescription, Result<Arc<Analysis>, String>)>,
+    /// The color statistics are being measured in.
+    measuring: Option<ColorDescription>,
+}
+
+impl Shown {
+    /// The statistics for `color`, as far as they have arrived.
+    fn stats_for(&self, color: &ColorDescription) -> Stats<'_> {
+        match &self.stats {
+            Some((measured, Ok(analysis))) if measured == color => Stats::Ready(analysis),
+            Some((measured, Err(error))) if measured == color => Stats::Failed(error),
+            _ => Stats::Measuring,
+        }
+    }
 }
 
 pub struct App {
@@ -70,6 +90,7 @@ struct Running {
     egui_state: EguiWinitState,
     session: Session,
     loader: Loader,
+    analyzer: Analyzer,
     images: HashMap<PathBuf, Slot>,
     /// The size of the image shown last, to keep the view for same-size
     /// images.
@@ -129,6 +150,10 @@ impl ApplicationHandler<AppEvent> for App {
         let loader = Loader::new(2, move || {
             proxy.send_event(AppEvent::Decoded).ok();
         });
+        let proxy = self.proxy.clone();
+        let analyzer = Analyzer::new(move || {
+            proxy.send_event(AppEvent::Measured).ok();
+        });
         let mut running = Running {
             gpu,
             egui,
@@ -138,6 +163,7 @@ impl ApplicationHandler<AppEvent> for App {
                 ..Viewing::default()
             }),
             loader,
+            analyzer,
             images: HashMap::new(),
             shown_size: None,
             shown_path: None,
@@ -211,6 +237,10 @@ impl ApplicationHandler<AppEvent> for App {
                 running.receive_decoded();
                 running.gpu.window.request_redraw();
             }
+            AppEvent::Measured => {
+                running.receive_measured();
+                running.gpu.window.request_redraw();
+            }
         }
     }
 
@@ -265,6 +295,15 @@ impl Running {
         }
     }
 
+    /// The brightest the window can show: the display's peak in HDR, SDR
+    /// white in SDR (FR-3.7).
+    fn peak_nits(&self) -> Option<f32> {
+        match self.output() {
+            Output::ScRgb => self.session.peak_override.or(self.display.peak_nits),
+            Output::Sdr => Some(self.session.viewing.sdr_white_nits),
+        }
+    }
+
     fn open(&mut self, path: &Path) {
         match self.session.open(path) {
             Ok(()) => {
@@ -307,9 +346,19 @@ impl Running {
                             decode_ms = image.decode_time.as_millis(),
                             "image ready"
                         );
+                        // Statistics in the file's own color; Show as starts
+                        // over for each image.
+                        let color = image.image.color.clone();
+                        self.analyzer.request(
+                            loaded.path.clone(),
+                            Arc::clone(&image.image),
+                            color.clone(),
+                        );
                         Slot::Ready(Box::new(Shown {
                             loaded: image,
                             texture,
+                            stats: None,
+                            measuring: Some(color),
                         }))
                     }
                     Err(error) => Slot::Failed(error.to_string()),
@@ -317,6 +366,41 @@ impl Running {
                 Err(error) => Slot::Failed(error),
             };
             self.images.insert(loaded.path, slot);
+        }
+    }
+
+    fn receive_measured(&mut self) {
+        while let Some(Measured {
+            path,
+            color,
+            result,
+        }) = self.analyzer.try_next()
+        {
+            // Keep only the latest request's result.
+            if let Some(Slot::Ready(shown)) = self.images.get_mut(&path)
+                && shown.measuring.as_ref() == Some(&color)
+            {
+                shown.measuring = None;
+                shown.stats = Some((color, result));
+            }
+        }
+    }
+
+    /// Measure the current image in the color it is shown in, when Show as
+    /// changed it.
+    fn measure_current(&mut self) {
+        let Some(path) = self.session.current().map(Path::to_owned) else {
+            return;
+        };
+        let Some(Slot::Ready(shown)) = self.images.get_mut(&path) else {
+            return;
+        };
+        let color = active_color(&self.session, &shown.loaded);
+        let measured = matches!(&shown.stats, Some((measured, _)) if *measured == color);
+        if !measured && shown.measuring.as_ref() != Some(&color) {
+            self.analyzer
+                .request(path, Arc::clone(&shown.loaded.image), color.clone());
+            shown.measuring = Some(color);
         }
     }
 
@@ -337,18 +421,25 @@ impl Running {
         let output = self.output();
         let ui_white_nits = self.ui_white_nits();
         let current_path = self.session.current().map(Path::to_owned);
-        let current = match current_path.as_ref().and_then(|path| self.images.get(path)) {
-            Some(Slot::Ready(shown)) => Current::Ready(&shown.loaded),
-            Some(Slot::Failed(error)) => Current::Failed(error),
-            None if current_path.is_some() => Current::Loading,
-            None => Current::None,
+        let peak_nits = self.peak_nits();
+        let (current, stats) = match current_path.as_ref().and_then(|path| self.images.get(path)) {
+            Some(Slot::Ready(shown)) => (
+                Current::Ready(&shown.loaded),
+                shown.stats_for(&active_color(&self.session, &shown.loaded)),
+            ),
+            Some(Slot::Failed(error)) => (Current::Failed(error), Stats::Measuring),
+            None if current_path.is_some() => (Current::Loading, Stats::Measuring),
+            None => (Current::None, Stats::Measuring),
         };
         let mut view = views::Frame {
             session: &mut self.session,
             current,
+            stats,
             accent: self.accent,
             output,
             ui_white_nits,
+            peak_nits,
+            system_peak_nits: self.display.peak_nits,
             system_sdr_white: self.display.hdr_enabled == Some(true)
                 && self.display.sdr_white_nits.is_some(),
             fullscreen: self.fullscreen,
@@ -374,6 +465,7 @@ impl Running {
             self.request_wanted();
         }
         self.track_shown();
+        self.measure_current();
 
         let pixels_per_point = full_output.pixels_per_point;
         let paint_jobs = self.egui.tessellate(full_output.shapes, pixels_per_point);
@@ -495,10 +587,7 @@ fn image_draw<'a>(
     let placement = session
         .viewport
         .placement(area, [image.width, image.height]);
-    let color = match session.show_as {
-        Some(preset) => preset.apply_to(&image.color),
-        None => image.color.clone(),
-    };
+    let color = active_color(session, &shown.loaded);
     let uniform = ImageUniform::new(&color, &session.viewing, output).placed(
         placement.rectangle(),
         target,
@@ -516,4 +605,12 @@ fn image_draw<'a>(
             (area.top + area.height).round() as u32 - top,
         ],
     })
+}
+
+/// The image's color, or what Show as forces on it.
+fn active_color(session: &Session, loaded: &LoadedImage) -> ColorDescription {
+    match session.show_as {
+        Some(preset) => preset.apply_to(&loaded.image.color),
+        None => loaded.image.color.clone(),
+    }
 }

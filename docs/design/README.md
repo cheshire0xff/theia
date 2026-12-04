@@ -130,7 +130,9 @@ image and compare views cover the whole window.
   is kept.
   - **Inspect:**
     - **Pixel:** the position, a swatch and Pin. A table of R, G, B and
-      nits: the encoded (or stored) values; the linear values in the file's
+      nits: the encoded values as integer codes at the file's depth, such
+      as 0 to 255 or 0 to 1023 (floating-point files show the stored
+      value; codes added on 2026-12-04); the linear values in the file's
       primaries, with the luminance in nits (from the file for PQ and
       scRGB, at the SDR white level for relative content); and the scRGB
       values and nits on screen after exposure and SDR preview. A note
@@ -139,17 +141,28 @@ image and compare views cover the whole window.
       10,000 nits, with a Linear or Log vertical scale. Marked: SDR white,
       the display's peak, and the range above the peak shaded. SDR and
       HDR brackets name the ranges. Relative content moves with SDR white.
-      In SDR output the display's peak is SDR white.
+      In SDR output the display's peak is SDR white. The pixel under the
+      cursor shows live as a stem for each of R, G, B and luminance, in its
+      color, from the bottom up to its curve, with a small mark under the
+      plot that shows where a value is even when its stem is short (added
+      on 2026-12-04). Pins do not show on the histogram.
     - **Statistics** over the whole image: minimum, average and maximum of
       R, G, B and nits. Then the share of pixels above SDR white, above the
       display's peak and outside sRGB, and for floating-point images the
-      count of NaN and infinite samples.
-    - **Pinned pixels:** P pins the pixel under the cursor, up to 9.
-      Numbered markers show them on the image while the sidebar is open;
-      each row has the marker, a swatch, the position, the nits and an
-      unpin button, and Clear removes all. Pins stay while stepping
+      count of NaN and infinite samples. Luminance within 1% of a level
+      counts as at it, so content mastered at exactly SDR white is not
+      above it.
+    - **Pinned pixels:** P pins the pixel under the cursor, up to 9, while
+      the sidebar is open, so no pin is added unseen (since 2026-12-04).
+      Numbered markers show them on the image while the sidebar is open.
+      Under a Linear header, each row has the marker, a swatch, linear R,
+      G and B, the nits and an unpin button, and hovering it shows the
+      position (changed on 2026-12-04: values of up to 7 characters, such
+      as `125.000` and `10000.0`, leave no room for the position).
+      Clear removes all. Pins stay while stepping
       through images of the same size, so a comparison set (`01a`, `01b`,
-      `01c`) shows the same pixels; other sizes hide them.
+      `01c`) shows the same pixels; other sizes hide them, and pinning on
+      one starts a new set.
   - **Image:**
     - **Color:** a Tagged or Assumed badge, then primaries, transfer,
       where they came from, light level and mastering display.
@@ -157,9 +170,11 @@ image and compare views cover the whole window.
     - **Chromaticity** (later): a CIE 1931 xy diagram with the image's
       gamut, the display's gamut, sRGB, D65 and the pixel under the
       cursor.
-  - **Viewing:** SDR white (starts at Windows' SDR content brightness),
-    exposure with Reset, the SDR preview switch, and Show as (the color
-    override).
+  - **Viewing:** SDR white (starts at Windows' SDR content brightness);
+    the display's peak (starts at what Windows reports, from its HDR
+    calibration, with Reset back to it; "unknown" until set when Windows
+    reports none; added on 2026-12-04); exposure
+    with Reset; the SDR preview switch; and Show as (the color override).
 
 ### Compare View (step 6)
 
@@ -195,7 +210,7 @@ image and compare views cover the whole window.
 | Home / End | first, last image | | first, last |
 | F / 1 / + / − | Fit, 1:1, zoom in, out | same | |
 | I | details | details | |
-| P | pin the pixel | pin the pixel | |
+| P | pin the pixel, with details open | same | |
 | S | SDR preview | SDR preview | |
 | E | exposure back to 0 | same | |
 | C | compare | | |

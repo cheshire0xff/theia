@@ -1,6 +1,7 @@
 //! Decoding on worker threads (NFR-1.3). The view asks for the images it
 //! wants, most wanted first; workers take them in that order, and each
-//! result wakes the event loop.
+//! result wakes the event loop. Statistics are measured after decoding, on
+//! their own threads, so they never hold an image back (FR-5.4).
 
 use std::collections::{HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -10,12 +11,14 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use theia_codecs::{DecodedImage, load_image_from_path};
+use theia_codecs::{Analysis, DecodedImage, analyze, load_image_from_path};
+use theia_core::color::ColorDescription;
 use tracing::{debug, warn};
 
 /// A decoded file.
 pub struct LoadedImage {
-    pub image: DecodedImage,
+    /// Shared with the thread measuring its statistics.
+    pub image: Arc<DecodedImage>,
     /// The file's size on disk.
     pub file_bytes: u64,
     pub decode_time: Duration,
@@ -167,11 +170,7 @@ pub fn decode(path: &Path) -> Result<LoadedImage, String> {
             return Err(error.to_string());
         }
         Err(panic) => {
-            let message = panic
-                .downcast_ref::<&str>()
-                .map(|message| (*message).to_owned())
-                .or_else(|| panic.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "unknown cause".to_owned());
+            let message = panic_message(panic.as_ref());
             warn!(path = %path.display(), %message, "the decoder failed");
             return Err(format!("the decoder failed: {message}"));
         }
@@ -180,9 +179,81 @@ pub fn decode(path: &Path) -> Result<LoadedImage, String> {
     debug!(path = %path.display(), ?decode_time, "decoded");
     Ok(LoadedImage {
         file_bytes: std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0),
-        image,
+        image: Arc::new(image),
         decode_time,
     })
+}
+
+/// An image's statistics, or why they could not be measured.
+pub struct Measured {
+    pub path: PathBuf,
+    pub color: ColorDescription,
+    pub result: Result<Arc<Analysis>, String>,
+}
+
+/// Measures statistics on a thread per request. Requests are rare: one per
+/// decoded image, and one more when Show as changes its color.
+pub struct Analyzer {
+    sender: Sender<Measured>,
+    results: Receiver<Measured>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Analyzer {
+    /// `wake` is called after each result is sent.
+    pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Self {
+        let (sender, results) = channel();
+        Self {
+            sender,
+            results,
+            wake: Arc::new(wake),
+        }
+    }
+
+    /// Measure `image` read as `color`.
+    pub fn request(&self, path: PathBuf, image: Arc<DecodedImage>, color: ColorDescription) {
+        let sender = self.sender.clone();
+        let wake = Arc::clone(&self.wake);
+        let spawned = std::thread::Builder::new()
+            .name("theia-statistics".to_owned())
+            .spawn(move || {
+                let start = Instant::now();
+                let result = catch_unwind(AssertUnwindSafe(|| analyze(&image, &color)))
+                    .map(Arc::new)
+                    .map_err(|panic| {
+                        let message = panic_message(panic.as_ref());
+                        warn!(path = %path.display(), %message, "statistics failed");
+                        format!("measuring failed: {message}")
+                    });
+                debug!(path = %path.display(), elapsed = ?start.elapsed(), "measured");
+                if sender
+                    .send(Measured {
+                        path,
+                        color,
+                        result,
+                    })
+                    .is_ok()
+                {
+                    wake();
+                }
+            });
+        if let Err(error) = spawned {
+            warn!(%error, "the statistics thread did not start");
+        }
+    }
+
+    /// The next finished result, if any.
+    pub fn try_next(&self) -> Option<Measured> {
+        self.results.try_recv().ok()
+    }
+}
+
+fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
+    panic
+        .downcast_ref::<&str>()
+        .map(|message| (*message).to_owned())
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "unknown cause".to_owned())
 }
 
 #[cfg(test)]

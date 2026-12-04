@@ -152,7 +152,7 @@ body{margin:0}
                   </sc-for>
                 </div>
               </div>
-              <svg width="372" height="160" viewBox="0 0 372 160" role="img" aria-label="Histogram of luminance and the R, G and B channels, in nits on a log scale" style="display: block; background: #151515; border-radius: 4px; overflow: visible">
+              <svg width="372" height="164" viewBox="0 0 372 164" role="img" aria-label="Histogram of luminance and the R, G and B channels, in nits on a log scale, with the pixel under the cursor marked" style="display: block; background: #151515; border-radius: 4px; overflow: visible">
                 <rect x="{{hist.peakX}}" y="20" width="{{hist.overWidth}}" height="120" fill="rgba(255, 255, 255, 0.05)"></rect>
                 <path d="M62 20V140M124 20V140M186 20V140M248 20V140M310 20V140" stroke="#232323" stroke-width="1" fill="none"></path>
                 <path d="{{hist.lumArea}}" fill="rgba(255, 255, 255, 0.14)" stroke="none"></path>
@@ -162,6 +162,14 @@ body{margin:0}
                 <path d="{{hist.lum}}" fill="none" stroke="rgba(255, 255, 255, 0.85)" stroke-width="1.25"></path>
                 <line x1="{{hist.whiteX}}" y1="16" x2="{{hist.whiteX}}" y2="140" stroke="#ffffff" stroke-width="1" stroke-dasharray="3 3"></line>
                 <line x1="{{hist.peakX}}" y1="16" x2="{{hist.peakX}}" y2="140" stroke="#40acff" stroke-width="1.5"></line>
+                <path d="{{stems.lum.line}}" stroke="#ffffff" stroke-width="1.5" fill="none"></path>
+                <path d="{{stems.b.line}}" stroke="#6eb0ff" stroke-width="1.5" fill="none"></path>
+                <path d="{{stems.g.line}}" stroke="#6fdc7e" stroke-width="1.5" fill="none"></path>
+                <path d="{{stems.r.line}}" stroke="#ff7b7b" stroke-width="1.5" fill="none"></path>
+                <path d="{{stems.lum.mark}}" fill="#ffffff"></path>
+                <path d="{{stems.b.mark}}" fill="#6eb0ff"></path>
+                <path d="{{stems.g.mark}}" fill="#6fdc7e"></path>
+                <path d="{{stems.r.mark}}" fill="#ff7b7b"></path>
                 <path d="{{hist.sdrBracket}}" stroke="#6a6a6a" stroke-width="1" fill="none"></path>
                 <path d="{{hist.hdrBracket}}" stroke="#6a6a6a" stroke-width="1" fill="none"></path>
                 <rect x="{{hist.sdrLabelBox}}" y="2" width="36" height="14" fill="#0b0b0b"></rect>
@@ -169,17 +177,17 @@ body{margin:0}
                 <rect x="{{hist.hdrLabelBox}}" y="2" width="36" height="14" fill="#0b0b0b"></rect>
                 <text x="{{hist.hdrLabelX}}" y="13" text-anchor="middle" font-size="11" fill="#c4c4c4">HDR</text>
                 <text x="{{hist.overLabelX}}" y="13" text-anchor="middle" font-size="11" fill="#c4c4c4">over</text>
-                <text x="0" y="156" font-size="11" fill="#c4c4c4">0.01</text>
-                <text x="62" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">0.1</text>
-                <text x="124" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">1</text>
-                <text x="186" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">10</text>
-                <text x="248" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">100</text>
-                <text x="310" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">1000</text>
-                <text x="372" y="156" text-anchor="end" font-size="11" fill="#c4c4c4">nits</text>
+                <text x="0" y="160" font-size="11" fill="#c4c4c4">0.01</text>
+                <text x="62" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">0.1</text>
+                <text x="124" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">1</text>
+                <text x="186" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">10</text>
+                <text x="248" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">100</text>
+                <text x="310" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">1000</text>
+                <text x="372" y="160" text-anchor="end" font-size="11" fill="#c4c4c4">nits</text>
               </svg>
               <div style="display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: #c4c4c4">
                 <span style="display: flex; align-items: center; gap: 6px"><span style="width: 12px; height: 0; border-top: 1px dashed #ffffff"></span>SDR white {{white}}</span>
-                <span style="display: flex; align-items: center; gap: 6px"><span style="width: 12px; height: 2px; background: #40acff"></span>Display peak 1015</span>
+                <span style="display: flex; align-items: center; gap: 6px"><span style="width: 12px; height: 2px; background: #40acff"></span>Display peak {{displayPeak}}</span>
                 <span style="display: flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: rgba(255, 255, 255, 0.3)"></span>Luminance</span>
                 <span style="color: #ff7b7b">R</span><span style="color: #6fdc7e">G</span><span style="color: #6eb0ff">B</span>
               </div>
@@ -241,17 +249,31 @@ body{margin:0}
                   <button type="button" onClick="{{clearPins}}" style="border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Clear</button>
                 </sc-if>
               </div>
-              <sc-for list="{{pinRows}}" as="pin" hint-placeholder-count="2">
-                <div style="display: flex; align-items: center; gap: 10px; height: 32px">
-                  <span style="width: 20px; height: 20px; flex-shrink: 0; box-sizing: border-box; border-radius: 10px; border: 2px solid #ffffff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{pin.n}}</span>
-                  <span style="width: 14px; height: 14px; flex-shrink: 0; box-sizing: border-box; border-radius: 3px; border: 1px solid rgba(255, 255, 255, 0.16); background: {{pin.swatch}}; filter: {{file.filter}}"></span>
-                  <span style="flex-grow: 1; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; color: #c4c4c4; white-space: pre">{{pin.at}}</span>
-                  <span style="font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; white-space: pre">{{pin.nits}} nits</span>
-                  <button type="button" onClick="{{pin.unpin}}" aria-label="Unpin pixel {{pin.n}}" title="Unpin" style="width: 28px; height: 28px; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
-                  </button>
+              <sc-if value="{{hasPins}}" hint-placeholder-val="{{true}}">
+                <div role="table" aria-label="Pinned pixels, linear values" style="display: flex; flex-direction: column; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">
+                  <div role="row" style="display: flex; align-items: center; padding: 0 0 4px; color: #c4c4c4">
+                    <span role="columnheader" style="width: 50px; flex-shrink: 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif">Linear</span>
+                    <span role="columnheader" style="flex: 1; text-align: right; color: #ff7b7b">R</span>
+                    <span role="columnheader" style="flex: 1; text-align: right; color: #6fdc7e">G</span>
+                    <span role="columnheader" style="flex: 1; text-align: right; color: #6eb0ff">B</span>
+                    <span role="columnheader" style="flex: 1; text-align: right">nits</span>
+                    <span style="width: 32px; flex-shrink: 0"></span>
+                  </div>
+                  <sc-for list="{{pinRows}}" as="pin" hint-placeholder-count="2">
+                    <div role="row" title="{{pin.at}}" style="display: flex; align-items: center; height: 32px">
+                      <span role="rowheader" style="width: 20px; height: 20px; flex-shrink: 0; margin-right: 8px; box-sizing: border-box; border-radius: 10px; border: 2px solid #ffffff; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{pin.n}}</span>
+                      <span style="width: 14px; height: 14px; flex-shrink: 0; margin-right: 8px; box-sizing: border-box; border-radius: 3px; border: 1px solid rgba(255, 255, 255, 0.16); background: {{pin.swatch}}; filter: {{file.filter}}"></span>
+                      <span role="cell" style="flex: 1; text-align: right">{{pin.r}}</span>
+                      <span role="cell" style="flex: 1; text-align: right">{{pin.g}}</span>
+                      <span role="cell" style="flex: 1; text-align: right">{{pin.b}}</span>
+                      <span role="cell" style="flex: 1; text-align: right">{{pin.nits}}</span>
+                      <button type="button" onClick="{{pin.unpin}}" aria-label="Unpin pixel {{pin.n}}" title="Unpin" style="width: 28px; height: 28px; flex-shrink: 0; margin-left: 4px; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+                      </button>
+                    </div>
+                  </sc-for>
                 </div>
-              </sc-for>
+              </sc-if>
               <span style="font-size: 13px; color: #c4c4c4">{{pinNote}}</span>
             </section>
           </sc-if>
@@ -358,6 +380,23 @@ body{margin:0}
 
               <div style="display: flex; flex-direction: column; gap: 6px">
                 <div style="display: flex; align-items: center; gap: 12px">
+                  <label for="peak" style="flex-grow: 1">Display peak</label>
+                  <sc-if value="{{peakSet}}" hint-placeholder-val="{{true}}">
+                    <button type="button" onClick="{{resetPeak}}" style="border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Reset</button>
+                  </sc-if>
+                  <span style="font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">{{displayPeak}} nits</span>
+                </div>
+                <div style="position: relative; height: 20px">
+                  <div style="position: absolute; left: 0; right: 0; top: 9px; height: 2px; border-radius: 1px; background: #3c3c3c"></div>
+                  <div style="position: absolute; left: 0; width: {{peakPercent}}%; top: 9px; height: 2px; border-radius: 1px; background: #40acff"></div>
+                  <div style="position: absolute; left: calc({{peakPercent}}% - 9px); top: 1px; width: 18px; height: 18px; border-radius: 9px; background: #40acff"></div>
+                  <input id="peak" type="range" min="200" max="4000" step="10" value="{{displayPeak}}" onChange="{{setPeak}}" style="position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer">
+                </div>
+                <span style="font-size: 13px; color: #c4c4c4">Windows reports {{reportedPeak}} nits</span>
+              </div>
+
+              <div style="display: flex; flex-direction: column; gap: 6px">
+                <div style="display: flex; align-items: center; gap: 12px">
                   <label for="exposure" style="flex-grow: 1">Exposure</label>
                   <sc-if value="{{exposed}}" hint-placeholder-val="{{true}}">
                     <button type="button" onClick="{{resetExposure}}" style="border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Reset</button>
@@ -412,7 +451,9 @@ class Component extends DCLogic {
   renderVals() {
     const accent = '#40acff';
     const accentFill = 'rgba(64, 172, 255, 0.14)';
-    const displayPeak = 1015;
+    // What Windows reports, unless set by hand in the Viewing tab.
+    const reportedPeak = 1015;
+    const displayPeak = this.state.peak ?? reportedPeak;
 
     // Color spaces: luminance weights, the matrix to scRGB (linear sRGB primaries) and the primaries' xy.
     const REC2020 = {
@@ -448,7 +489,7 @@ class Component extends DCLogic {
       {
         name: 'Screenshot 2026.11.28 - 21.14.03.62.avif', summary: 'AVIF · 3840 × 2160', position: 9, width: 3840,
         filter: 'none', space: REC2020, absolute: true, cursor: '2214, 1260',
-        codeLabel: 'Encoded', linear: [5.6012, 4.2963, 2.0811], encode: (v) => pq(v * 80),
+        codeLabel: 'Encoded', bits: 10, linear: [5.6012, 4.2963, 2.0811], encode: (v) => pq(v * 80),
         note: 'Linear in Rec. 2020 primaries, 1.0 = 80 nits. PQ is absolute: the nits come from the file. On screen is scRGB after exposure.',
         format: 'AVIF, 10-bit, 4:2:0', size: '3840 × 2160 · 4.2 MB', tagged: true,
         color: [['Primaries', 'Rec. 2020'], ['Transfer', 'PQ, absolute'], ['From', 'AVIF nclx box'], ['Light level', 'MaxCLL 1481, MaxFALL 52 nits'], ['Mastering', 'P3 D65, 0.005 to 1000 nits']],
@@ -472,7 +513,7 @@ class Component extends DCLogic {
       {
         name: 'Screenshot 2026.11.29 - 12.15.44.03.jpg', summary: 'Ultra HDR JPEG · 3840 × 2160', position: 11, width: 3840,
         filter: 'hue-rotate(170deg)', space: P3, absolute: false, gainMap: true, cursor: '2214, 1260',
-        codeLabel: 'Base', code: [0.7021, 0.8130, 0.9058], linear: [1.2180, 1.6905, 2.1577],
+        codeLabel: 'Base', bits: 8, code: [0.7021, 0.8130, 0.9058], linear: [1.2180, 1.6905, 2.1577],
         note: 'Linear in Display P3 primaries, 1.0 = SDR white, with the gain map applied for this display. Base is the SDR image as stored.',
         format: 'JPEG with a gain map', size: '3840 × 2160 · 2.9 MB', tagged: true,
         color: [['Primaries', 'Display P3'], ['Transfer', 'sRGB, gain map up to 4 stops'], ['From', 'ICC profile and gain map']],
@@ -484,7 +525,7 @@ class Component extends DCLogic {
       {
         name: 'Screenshot 2026.11.29 - 12.18.20.56.png', summary: 'PNG · 2560 × 1440', position: 12, width: 2560,
         filter: 'hue-rotate(200deg) saturate(0.8)', space: SRGB, absolute: false, cursor: '1476,  840',
-        codeLabel: 'Encoded', linear: [0.2122, 0.4342, 0.6939], encode: srgbEncode,
+        codeLabel: 'Encoded', bits: 8, linear: [0.2122, 0.4342, 0.6939], encode: srgbEncode,
         note: 'Linear in sRGB primaries, 1.0 = SDR white. The file has no color tags, so sRGB is assumed.',
         format: 'PNG, 8-bit', size: '2560 × 1440 · 3.1 MB', tagged: false,
         color: [['Primaries', 'sRGB, assumed'], ['Transfer', 'sRGB, assumed'], ['From', 'No color tags']],
@@ -511,14 +552,15 @@ class Component extends DCLogic {
     const unit = raw.absolute ? 80 : white;
     const nitsOf = (linear) => unit * dot(linear, raw.space.weights);
 
-    // The pixel under the cursor.
+    // The pixel under the cursor. Integer formats show their codes, such as 0 to 1023 for 10-bit; floats show the stored value.
+    const codeText = (v) => (raw.bits ? String(Math.round(v * (Math.pow(2, raw.bits) - 1))) : num(v));
     const code = raw.code ?? raw.linear.map(raw.encode);
     const sourceNits = nitsOf(raw.linear);
     const gain = Math.pow(2, exposure);
     let screen = raw.space.toScrgb.map((row) => dot(raw.linear, row) * (unit / 80) * gain);
     if (sdr) screen = screen.map((v) => Math.min(Math.max(v, 0), white / 80));
     const px = {
-      code: { r: num(code[0]), g: num(code[1]), b: num(code[2]) },
+      code: { r: codeText(code[0]), g: codeText(code[1]), b: codeText(code[2]) },
       linear: { r: num(raw.linear[0]), g: num(raw.linear[1]), b: num(raw.linear[2]), nits: nitsText(sourceNits) },
       screen: { r: num(screen[0]), g: num(screen[1]), b: num(screen[2]), nits: nitsText(80 * dot(screen, SRGB.weights)) }
     };
@@ -573,6 +615,22 @@ class Component extends DCLogic {
       hdrLabelBox: ((whiteX + peakX) / 2 - 18).toFixed(1),
       overLabelX: ((peakX + W) / 2).toFixed(1)
     };
+    // The pixel under the cursor: a stem per series from the bottom up to its curve, and a mark under the plot.
+    const stem = (nits, values) => {
+      const x = nits > 0 ? Math.min(Math.max(nitsX(nits), 0), W) : 0;
+      const i = Math.round((x / W) * (bins - 1));
+      const y = top + height - level(values[i]) * (height - 6);
+      return {
+        line: 'M' + x.toFixed(1) + ' ' + (top + height) + ' V' + y.toFixed(1),
+        mark: 'M' + (x - 4).toFixed(1) + ' 147 L' + x.toFixed(1) + ' 141 L' + (x + 4).toFixed(1) + ' 147 Z'
+      };
+    };
+    const stems = {
+      lum: stem(sourceNits, series.lum),
+      r: stem(raw.linear[0] * unit, series.r),
+      g: stem(raw.linear[1] * unit, series.g),
+      b: stem(raw.linear[2] * unit, series.b)
+    };
     const total = series.lum.reduce((sum, v) => sum + v, 0);
     const shareAbove = (limit) => series.lum.reduce((sum, v, i) => sum + (Math.pow(10, logAt(i)) > limit ? v : 0), 0) / total;
     const percent = (s) => (s === 0 ? '0%' : s < 0.001 ? '< 0.1%' : (s * 100).toFixed(1) + '%');
@@ -585,20 +643,26 @@ class Component extends DCLogic {
 
     // Pinned pixels, in this image's pixels: kept while stepping through images of the same size.
     const spots = {
-      1: { at: '2214, 1260', x: 57.66, y: 58.33, ratio: 1, swatch: '#f2c38a' },
-      2: { at: ' 806, 1728', x: 20.99, y: 80.0, ratio: 0.0086, swatch: '#2a2140' },
-      3: { at: '3100,  400', x: 80.73, y: 18.52, ratio: 0.21, swatch: '#3b3f7c' }
+      1: { at: '2214, 1260', x: 57.66, y: 58.33, scale: [1, 1, 1], swatch: '#f2c38a' },
+      2: { at: ' 806, 1728', x: 20.99, y: 80.0, scale: [0.0079, 0.0083, 0.0142], swatch: '#2a2140' },
+      3: { at: '3100,  400', x: 80.73, y: 18.52, scale: [0.12, 0.17, 0.52], swatch: '#3b3f7c' }
     };
     const sameSize = raw.width === 3840;
     const zoomed = zoom !== 'fit';
     const place = (v, origin) => (zoomed ? origin + (v - origin) * 2.4 : v).toFixed(2);
-    const pinRows = sameSize ? pins.map((id) => ({
-      n: String(id),
-      at: spots[id].at,
-      swatch: spots[id].swatch,
-      nits: nitsText(sourceNits * spots[id].ratio).padStart(6),
-      unpin: () => this.setState({ pins: pins.filter((p) => p !== id) })
-    })) : [];
+    const pinRows = sameSize ? pins.map((id) => {
+      const linear = raw.linear.map((v, c) => v * spots[id].scale[c]);
+      return {
+        n: String(id),
+        at: spots[id].at,
+        swatch: spots[id].swatch,
+        r: num(linear[0]),
+        g: num(linear[1]),
+        b: num(linear[2]),
+        nits: nitsText(nitsOf(linear)),
+        unpin: () => this.setState({ pins: pins.filter((p) => p !== id) })
+      };
+    }) : [];
     const markers = open && sameSize ? pins.map((id) => ({ n: String(id), x: place(spots[id].x, 62), y: place(spots[id].y, 64) })) : [];
     let pinNote = 'P pins the pixel under the cursor. Pins stay while stepping through images of the same size, such as 01a, 01b and 01c.';
     if (!sameSize && pins.length) pinNote = pins.length + ' pins are hidden: they belong to 3840 × 2160 images.';
@@ -709,12 +773,19 @@ class Component extends DCLogic {
       setExposure: (event) => this.setState({ exposure: Number(event.target.value) }),
       resetExposure: () => this.setState({ exposure: 0 }),
       white,
+      displayPeak,
+      reportedPeak,
+      peakSet: this.state.peak !== undefined,
+      peakPercent: ((displayPeak - 200) / 3800) * 100,
+      setPeak: (event) => this.setState({ peak: Number(event.target.value) }),
+      resetPeak: () => this.setState({ peak: undefined }),
       whitePercent: ((white - 80) / 920) * 100,
       setWhite: (event) => this.setState({ white: Number(event.target.value) }),
       px,
       st,
       scales,
       hist,
+      stems,
       counts,
       pinRows,
       hasPins: pinRows.length > 0,

@@ -478,7 +478,7 @@ mod tests {
     fn frame(ctx: &egui::Context, events: Vec<Event>) -> (Option<usize>, egui::Pos2) {
         let accent = Accent::from_rgb([0x00, 0x78, 0xd4]);
         let mut result = (None, pos2(0.0, 0.0));
-        let _ = ctx.run_ui(input(events), |ui| {
+        ctx.run_ui(input(events), |ui| {
             let inspect = ui
                 .painter()
                 .layout_no_wrap(LABELS[0].to_owned(), theme::strong(theme::BODY), tone::TEXT)
@@ -488,7 +488,11 @@ mod tests {
             let left = ui.max_rect().left();
             let image_center = pos2(left + 24.0 + inspect + 24.0 + 10.0, top + 24.0);
             result = (tabs(ui, accent, &LABELS, 0), image_center);
-        });
+        })
+        // The frame's texture updates are not drawn; epaint checks they are
+        // handled.
+        .textures_delta
+        .clear();
         result
     }
 

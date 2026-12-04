@@ -11,6 +11,7 @@ use crate::folder;
 use crate::icons::Icon;
 use crate::inspect;
 use crate::session::Page;
+use crate::session::Session;
 use crate::theme::{self, tone};
 use crate::viewport::{Area, KEY_STEP, WHEEL_STEP};
 use crate::widgets;
@@ -60,6 +61,13 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
     }
     if pressed(Key::E) {
         session.viewing.exposure_stops = 0.0;
+    }
+    // Pins only while the details show them, so none are added unseen.
+    if session.details_open
+        && pressed(Key::P)
+        && let (Current::Ready(loaded), Some(at)) = (&frame.current, session.inspect_at)
+    {
+        session.pin(at, [loaded.image.width, loaded.image.height]);
     }
     let back = (!focused && pressed(Key::Escape))
         || ctx.input(|input| input.pointer.button_pressed(PointerButton::Extra1));
@@ -442,6 +450,30 @@ fn image_area(ui: &mut Ui, frame: &mut Frame<'_>) {
         CursorIcon::Crosshair
     };
     response.on_hover_cursor(cursor);
+    if session.details_open {
+        pin_markers(ui, session, rect, area, size, pixels_per_point);
+    }
+}
+
+/// The pins' numbered markers on the image, over each pinned pixel's
+/// center, while the details sidebar is open.
+fn pin_markers(
+    ui: &Ui,
+    session: &Session,
+    rect: Rect,
+    area: Area,
+    size: [u32; 2],
+    pixels_per_point: f32,
+) {
+    let placement = session.viewport.placement(area, size);
+    let painter = ui.painter_at(rect);
+    for pin in session.pins_for(size) {
+        let [x, y] = placement.screen_point([pin.at[0] as f32 + 0.5, pin.at[1] as f32 + 0.5]);
+        let center = pos2(x / pixels_per_point, y / pixels_per_point);
+        if rect.expand(11.0).contains(center) {
+            details::pin_marker(&painter, center, pin.number, 11.0);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -464,7 +496,7 @@ mod tests {
             screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(3000.0, 100.0))),
             ..RawInput::default()
         };
-        let _ = ctx.run_ui(input, |ui| {
+        ctx.run_ui(input, |ui| {
             let mut bar = ui.new_child(
                 UiBuilder::new()
                     .max_rect(Rect::from_min_size(pos2(0.0, 0.0), vec2(room, 40.0)))
@@ -472,8 +504,128 @@ mod tests {
             );
             heading.show(&mut bar);
             width = bar.min_rect().width();
-        });
+        })
+        // The frame's texture updates are not drawn; epaint checks they are
+        // handled.
+        .textures_delta
+        .clear();
         width
+    }
+
+    /// Hovering a pixel and pressing P pins the pixel the inspector reads,
+    /// and the pin reads the same values (FR-5.5).
+    #[test]
+    fn p_pins_the_pixel_the_inspector_reads() {
+        use std::path::PathBuf;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        use theia_codecs::{DecodedImage, Samples, SourceFormat, SourceInfo};
+        use theia_core::color::{ColorOrigin, Viewing};
+
+        use crate::inspect::PixelTable;
+        use crate::loader::LoadedImage;
+        use crate::session::{Pin, Session};
+        use crate::views::Stats;
+
+        // Four pixels in a row, each a different gray.
+        let image = DecodedImage {
+            path: PathBuf::from("pins.png"),
+            width: 4,
+            height: 1,
+            samples: Samples::U8(
+                [10u8, 80, 160, 240]
+                    .iter()
+                    .flat_map(|gray| [*gray, *gray, *gray, 255])
+                    .collect(),
+            ),
+            color: theia_core::color::ColorDescription::srgb(ColorOrigin::FormatDefault),
+            source: SourceInfo::new(SourceFormat::Png, 8),
+        };
+        let loaded = LoadedImage {
+            image: Arc::new(image),
+            file_bytes: 0,
+            decode_time: Duration::ZERO,
+        };
+        let mut session = Session::new(Viewing::default());
+        session.files = vec![PathBuf::from("pins.png")];
+        session.page = Page::Image;
+
+        let ctx = egui::Context::default();
+        theme::install(&ctx, crate::theme::Accent::from_rgb([0x00, 0x78, 0xd4]));
+        let run = |session: &mut Session, events: Vec<Event>| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 300.0))),
+                events,
+                ..RawInput::default()
+            };
+            ctx.run_ui(input, |ui| {
+                let mut frame = Frame {
+                    session: &mut *session,
+                    current: Current::Ready(&loaded),
+                    stats: Stats::Measuring,
+                    accent: crate::theme::Accent::from_rgb([0x00, 0x78, 0xd4]),
+                    output: Output::ScRgb,
+                    ui_white_nits: 203.0,
+                    peak_nits: Some(1000.0),
+                    system_peak_nits: None,
+                    system_sdr_white: false,
+                    // No top bar: the image area is the whole window.
+                    fullscreen: true,
+                    control_focused: false,
+                    notice: None,
+                    actions: Vec::new(),
+                    image_area: None,
+                };
+                show(ui, &mut frame);
+            })
+            // The frame's texture updates are not drawn; epaint checks they are
+            // handled.
+            .textures_delta
+            .clear();
+        };
+        // The 4 × 1 image sits at 1:1 in the middle: x 498 to 502, y 149.5.
+        let over_third_pixel = pos2(500.5, 150.0);
+        // egui hit-tests against the previous frame's layout.
+        run(&mut session, Vec::new());
+        run(&mut session, vec![Event::PointerMoved(over_third_pixel)]);
+        assert_eq!(session.inspect_at, Some([2, 0]));
+        let press_p = Event::Key {
+            key: Key::P,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        run(&mut session, vec![press_p.clone()]);
+        assert!(
+            session.pins.is_empty(),
+            "no pins while the details are closed"
+        );
+        // The details take the right side; the inspected pixel stays.
+        session.details_open = true;
+        run(&mut session, vec![press_p]);
+        assert_eq!(
+            session.pins,
+            [Pin {
+                number: 1,
+                at: [2, 0]
+            }]
+        );
+
+        let read = |at| {
+            PixelTable::read(
+                &loaded.image,
+                &loaded.image.color,
+                &session.viewing,
+                Output::ScRgb,
+                at,
+            )
+        };
+        let inspected = read(session.inspect_at.unwrap()).unwrap();
+        let pinned = read(session.pins[0].at).unwrap();
+        assert_eq!(pinned, inspected);
+        assert!((pinned.stored[0] - 160.0 / 255.0).abs() < 1e-6);
     }
 
     #[test]

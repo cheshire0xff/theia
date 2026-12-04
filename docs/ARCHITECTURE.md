@@ -51,7 +51,7 @@ an external tool (see Conversion below).
 | Crate | Responsibility |
 | --- | --- |
 | `theia-core` | Primaries, white points and gamut matrices. Transfer functions, including sRGB, Rec.2020, PQ and HLG. ICC tone curves. The CPU reference for all color math. |
-| `theia-codecs` | Decoding every supported format into the shared decoded-image model. Reading color metadata such as CICP and ICC. Downscaling and thumbnail generation. No encoders. |
+| `theia-codecs` | Decoding every supported format into the shared decoded-image model. Reading color metadata such as CICP and ICC. Statistics and histograms of a decoded image. Downscaling and thumbnail generation. No encoders. |
 | `theia-render-wgpu` | Surface selection, the HDR image pipeline and shader, and image textures. |
 | `theia-gui` | The window, event loop, views, worker threads, caches, external tools and UI. |
 | `theia-cli` | Printing a file's metadata and color description. |
@@ -113,8 +113,9 @@ the pixels on screen cannot disagree about what an image means.
 
 * **Library view (Planned):** a thumbnail grid of one folder, sortable by name
   or capture time. Opening an image switches to the image view.
-* **Image view:** one image with fit-to-window, 1:1, zoom and pan, plus the
-  metadata panel and the pixel inspector. Zoom, pan and stepping are planned.
+* **Image view:** one image with fit-to-window, 1:1, zoom and pan, and a
+  details sidebar with the pixel inspector, a histogram, statistics, pinned
+  pixels, and the image's color and file facts.
 * **Compare view (Planned):** two images with a split divider and one shared
   zoom and pan state. It also compares a converted file against its original.
 
@@ -128,8 +129,13 @@ Built in step 3, except thumbnails.
   the visible image first, then its neighbors, then thumbnails. A new
   request replaces the queue, and a decoder panic becomes that file's error. Results return
   to the UI thread through a channel, and the UI thread uploads textures.
-* **Redraws** happen on input, on decode completion and during animations
-  only. The viewer does not redraw every frame.
+* **Statistics threads.** Once an image is decoded, a thread measures its
+  histograms and statistics in one parallel pass, so they never hold the
+  image back; a 4K capture takes about 12 ms. Show as measures again in the
+  chosen color. Values are kept in the transfer's units, so moving SDR white
+  needs no new pass.
+* **Redraws** happen on input, on decode or measurement completion and
+  during animations only. The viewer does not redraw every frame.
 
 ### Caches
 
@@ -163,7 +169,9 @@ Surface selection is the only behavior allowed to differ between platforms.
   mode in the UI.
 
 Selection is renegotiated when the window is resized or moves to another
-monitor. A known Windows issue with dragging between monitors that use
+monitor. Then the viewer also reads the display's SDR white level, whether it
+runs in HDR and, through DXGI, its peak luminance, which Windows' HDR
+calibration sets. A known Windows issue with dragging between monitors that use
 different scaling is documented in the [README](../README.md).
 
 ### External Tools
