@@ -194,7 +194,7 @@ reference.
 
 | Format | Use | Status |
 | --- | --- | --- |
-| JPEG XR, scRGB float | NVIDIA and Windows HDR captures | Planned. Use the `jxr` crate: pure Rust, MIT or Apache-2.0, and the decoder inside hdrshot, which decoded an NVIDIA capture correctly. A test checks it against the Windows imaging codec's output. |
+| JPEG XR, scRGB float | NVIDIA and Windows HDR captures | Implemented with the `jxr` crate (pure Rust, MIT or Apache-2.0), the decoder inside hdrshot. Float files are linear scRGB, stored as 16-bit float (32-bit values beyond its range are clamped); 8-bit RGB files are sRGB or their ICC profile. The file's orientation is applied. Fixed-point, 16-bit integer, gray and RGBE files are reported as unsupported, not damaged. A test checks an NVIDIA capture against the Windows imaging codec's decode. A 4K capture decodes in about 0.15 s. |
 | AVIF, 8 to 12-bit, CICP | hdrshot output, other HDR AVIF | Implemented with `rav1d` (BSD-2) and a container reader adapted from hdrshot (Apache-2.0). Reads CICP, ICC, content light level, mastering display, grids, rotation, mirroring and alpha. |
 | PNG, 8 and 16-bit | SDR images, HDR with `cICP` | Implemented, including `cICP`, ICC, sRGB and gAMA chunks. |
 | JPEG, WebP | SDR images | Implemented. |
@@ -205,7 +205,6 @@ reference.
 
 | Area | Current code | Target | Requirement |
 | --- | --- | --- | --- |
-| JPEG XR | Not supported | Cross-platform decoder | FR-1.1 |
 | Browsing | Arrow keys step through one folder; open from arguments, drag-and-drop or a dialog | Library view with thumbnail cache | FR-4.1 to FR-4.3 |
 | Image cache | Current image and its two neighbors | RAM and VRAM budget, LRU | NFR-1.3 |
 | Comparison | None | Compare view | FR-6.1 to FR-6.3 |

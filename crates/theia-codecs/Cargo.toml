@@ -7,6 +7,8 @@ publish = false
 [dependencies]
 half = "2.6"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+# JPEG XR: pure Rust, the decoder hdrshot uses.
+jxr = "0.5"
 moxcms = "0.2"
 png = "0.18"
 # AV1 decoding for AVIF. Without its assembly, so no assembler is needed.

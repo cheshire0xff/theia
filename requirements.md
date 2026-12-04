@@ -243,4 +243,5 @@ to run hdrshot from the viewer as an external tool (section 7).
 
 ## Known Gaps in the Current Code
 
-* There is no JPEG XR decoder, so FR-1.1 is unmet. This blocks phase 1.
+None that block phase 1. What is left is in
+[docs/PHASE1_PLAN.md](docs/PHASE1_PLAN.md).

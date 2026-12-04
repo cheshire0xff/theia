@@ -190,3 +190,65 @@ fn reads_avif_hdr_metadata() {
     let video = load("hdr_cosmos01650_cicp9-16-9_yuv420_limited_qp10.avif");
     assert_eq!(video.source.chroma, Some("4:2:0"));
 }
+
+const FORZA_JXR: &str = "Forza Horizon 6 Screenshot 2026.06.13 - 15.16.16.24.jxr";
+
+/// The NVIDIA app's capture decodes as Windows' own codec decodes it
+/// (FR-1.1): pixels sampled from WIC's decode, with
+/// docs/research/scripts/jxr_dump_wic.ps1 and jxr_sample_wic.py, match within
+/// half-float rounding, and so does the mean luminance.
+#[test]
+fn jpeg_xr_capture_matches_windows_decode() {
+    let image = load(FORZA_JXR);
+    assert_eq!(image.source.format, SourceFormat::JpegXr);
+    assert!(matches!(image.samples, Samples::F16(_)));
+    assert_eq!(image.color.primaries, Some(Primaries::SRGB));
+    assert_eq!(image.color.transfer, Transfer::LinearScrgb);
+    assert_eq!(image.color.origin, ColorOrigin::Embedded);
+    assert!(!image.source.has_alpha);
+
+    let reference = std::fs::read_to_string(test_asset("forza-jxr-wic-samples.txt")).unwrap();
+    let nits_at = |x: u32, y: u32| image.pixel(x, y).unwrap().map(|value| value * 80.0);
+    let mut compared = 0;
+    for line in reference.lines().filter(|line| !line.starts_with('#')) {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        match fields[0] {
+            "size" => assert_eq!(
+                [image.width, image.height],
+                [
+                    fields[1].parse().unwrap(),
+                    fields[2].parse::<u32>().unwrap()
+                ]
+            ),
+            "mean_luminance" => {
+                let expected: f64 = fields[1].parse().unwrap();
+                let total: f64 = (0..image.height)
+                    .flat_map(|y| (0..image.width).map(move |x| (x, y)))
+                    .map(|(x, y)| {
+                        let [r, g, b, _] = nits_at(x, y);
+                        f64::from(0.2126 * r + 0.7152 * g + 0.0722 * b)
+                    })
+                    .sum();
+                let mean = total / f64::from(image.width * image.height);
+                assert!(
+                    (mean - expected).abs() < expected * 1e-3,
+                    "mean {mean} vs {expected}"
+                );
+            }
+            _ => {
+                let [x, y]: [u32; 2] = [fields[0].parse().unwrap(), fields[1].parse().unwrap()];
+                let expected: Vec<f32> = fields[2..5].iter().map(|v| v.parse().unwrap()).collect();
+                let actual = nits_at(x, y);
+                for channel in 0..3 {
+                    let (a, e) = (actual[channel], expected[channel]);
+                    assert!(
+                        (a - e).abs() <= e.abs() * 2e-3 + 0.01,
+                        "pixel {x},{y}: {actual:?} vs WIC {expected:?}"
+                    );
+                }
+                compared += 1;
+            }
+        }
+    }
+    assert_eq!(compared, 32 * 18 + 1);
+}

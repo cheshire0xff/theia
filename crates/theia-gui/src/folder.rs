@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// The extensions the decoders read.
-pub const EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "avif"];
+pub use theia_codecs::EXTENSIONS;
 
 pub fn is_supported(path: &Path) -> bool {
     path.extension()
@@ -86,6 +86,7 @@ mod tests {
         assert!(is_supported(Path::new("shot.PNG")));
         assert!(is_supported(Path::new("shot.jpeg")));
         assert!(is_supported(Path::new("shot.avif")));
+        assert!(is_supported(Path::new("capture.JXR")));
         assert!(!is_supported(Path::new("shot.txt")));
         assert!(!is_supported(Path::new("avif")));
     }

@@ -196,6 +196,7 @@ only approximately. This is a natural candidate for a Theia custom command
 | File | Purpose |
 | --- | --- |
 | `scripts/jxr_dump_wic.ps1` | WIC JPEG XR decode to raw nits reference |
+| `scripts/jxr_sample_wic.py` | Sample a WIC dump into the small reference file a test reads (`test_assets/forza-jxr-wic-samples.txt`) |
 | `scripts/hdrprobe` | Compare PQ AVIF or PNG against the reference |
 | `scripts/fit_sdr_curve.py` | Fit an SDR tone curve, score hdrshot settings, build a matched SDR. Modes `curve`, `grid`, `match`; set `WORK` and `TEST` folders |
 | `scripts/dlss_hdr_transfer.py` | Move a DLSS SDR change onto the HDR original |

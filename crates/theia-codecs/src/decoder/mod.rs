@@ -7,6 +7,7 @@ use theia_core::color::{ColorDescription, Primaries, Transfer};
 
 pub mod avif;
 pub mod icc;
+mod jpeg_xr;
 mod raster;
 
 use self::icc::parse_icc_colorimetry;
@@ -54,7 +55,8 @@ pub enum Samples {
     /// 10 to 16-bit integer sources, scaled to the full 16-bit range so that
     /// 65535 is the maximum code value.
     U16(Vec<u16>),
-    /// Floating-point sources such as JPEG XR scRGB.
+    /// Floating-point sources such as JPEG XR scRGB, and its fixed-point
+    /// samples.
     F16(Vec<f16>),
 }
 
@@ -94,6 +96,7 @@ pub enum SourceFormat {
     Jpeg,
     WebP,
     Avif,
+    JpegXr,
 }
 
 impl SourceFormat {
@@ -103,6 +106,7 @@ impl SourceFormat {
             Self::Jpeg => "JPEG",
             Self::WebP => "WebP",
             Self::Avif => "AVIF",
+            Self::JpegXr => "JPEG XR",
         }
     }
 }
@@ -236,15 +240,20 @@ impl DecodedImage {
     }
 }
 
+/// The file extensions [`load_image_from_path`] reads, in lower case.
+pub const EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "avif", "jxr", "wdp", "hdp"];
+
 pub fn load_image_from_path(path: &Path) -> Result<DecodedImage, EngineError> {
-    if path
+    let extension = path
         .extension()
         .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("avif"))
-    {
-        return avif::load_avif_from_path(path);
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "avif" => avif::load_avif_from_path(path),
+        "jxr" | "wdp" | "hdp" => jpeg_xr::load_jxr_from_path(path),
+        _ => raster::load(path),
     }
-    raster::load(path)
 }
 
 /// The color description an ICC profile gives, and how it was found.

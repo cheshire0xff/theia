@@ -15,7 +15,9 @@ Delete this file when phase 1 is done.
   2026-12-03, and step 3 was done the same day: on an HDR display the PNG
   and AVIF charts show the word and circles, and comparison folders flip
   without waiting. The Ultra HDR chart waits for gain maps (step 9).
-* Next: step 4.
+* Step 4 was done on 2026-12-03: the NVIDIA capture matches the Windows
+  decode, and decodes in about 0.15 s.
+* Next: step 5.
 
 ## Decisions
 
@@ -103,7 +105,7 @@ NFR-1.3, NFR-1.4
   a placeholder that isn't labeled tagged; the stored bit depth of 1 to
   4-bit PNGs.
 
-### 4. JPEG XR
+### 4. JPEG XR (Done)
 
 FR-1.1, NFR-5.1
 
@@ -112,6 +114,10 @@ FR-1.1, NFR-5.1
   decode (`research/scripts/jxr_dump_wic.ps1`) and compare within a
   tolerance. Full-image comparison stays a research script.
 * Measure decode time of the 34 MB capture. It bounds stepping speed.
+* Result: 0.14 to 0.15 s for the 34 MB 4K capture in a release build, so
+  stepping through captures is not held back by decoding. 577 pixels sampled
+  from WIC's decode and the mean luminance (95.48 nits) match within
+  half-float rounding (`jpeg_xr_capture_matches_windows_decode`).
 
 ### 5. Histogram, Statistics and Pins
 
