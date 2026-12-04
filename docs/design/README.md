@@ -1,16 +1,23 @@
 # Design
 
 How the viewer looks and how it is laid out. Approved on 2026-12-03, before
-phase 1 step 3; the compare view was redesigned and approved on 2026-12-04.
-The mockups are the "Theia UI mockups" design canvas: Library, Start, the
-image view (with details, and with images marked for comparing) and the
-compare view (grid, with details, split, side by side, the Images tab and an
-image's options). Its sources are in [mockups/](mockups/) and need the
-canvas's runtime to render.
+phase 1 step 3; the compare view was redesigned and approved on 2026-12-04,
+and the library and the top bar later the same day, before step 7. The
+mockups are the "Theia UI mockups" design canvas:
+- Start;
+- the image view, with details, and with images marked for comparing;
+- the compare view: grid, with details, split, side by side, the Images tab
+  and an image's options;
+- the library: a game's folder, All folders, the NVIDIA folder, filtering,
+  Names on, the right-click menu, thumbnails being made, no matches, and the
+  narrowest window.
 
-The look is wallpaper_py's: the NVIDIA app's header bands and flat filled
-controls on a near-black page, with images on a slightly lighter panel, as
-in Google Photos. Dark only.
+Its sources are in [mockups/](mockups/) and need the canvas's runtime to
+render.
+
+The look is wallpaper_py's: flat filled controls and underlined tabs on a
+near-black page, with images on a slightly lighter panel, as in Google
+Photos. Dark only.
 
 ## Decisions
 
@@ -30,6 +37,14 @@ in Google Photos. Dark only.
 5. **Look:** wallpaper_py's, described below.
 6. **Inspector:** the pixel under the cursor, a histogram, statistics and
    pinned pixels in phase 1. A chromaticity diagram comes later.
+7. **Navigation:** tabs at the top of every view, Library, Image and
+   Compare, show where you are and replace Back. There is no navigation
+   sidebar. The folders you have opened are tiles in the library, with a
+   path to climb back up (changed on 2026-12-04 from a sidebar).
+8. **Marks are the comparison:** marking an image adds it to the
+   comparison, and unmarking removes it. They are one list, kept when the
+   folder changes (changed on 2026-12-04 from marks that each comparison
+   was built from).
 
 ## The Look
 
@@ -37,14 +52,14 @@ in Google Photos. Dark only.
 
   | Tone | Value | Used for |
   | --- | --- | --- |
-  | page | `#0b0b0b` | pages, sidebars, top bars |
-  | header | `#1c1c1c` | a page's header band |
+  | page | `#0b0b0b` | pages, sidebars, top bars, the library grid |
   | panel | `#151515` | behind images and thumbnails |
-  | field | `#1c1c1c` | filled controls, without borders |
-  | line | `#212121` | sidebar edges, section dividers |
+  | field | `#1c1c1c` | filled controls, without borders; floating bars |
+  | line | `#212121` | sidebar edges, section dividers, the library's top bar edge |
   | outline | `#2b2b2b` | segmented choices, bar separators |
   | text | `#ffffff` | |
   | muted | `#c4c4c4` | labels, descriptions, numbers' units |
+  | faint | `#6a6a6a` | disabled tabs, path separators, the thumbnail spinner |
   | accent | system accent made readable; `#40acff` from Windows' default blue | "what you point at" and what is on |
   | accent fill | accent at 14% | a pressed toggle or selected item |
   | ok | `#6ccb5f` | the output status dot |
@@ -52,20 +67,23 @@ in Google Photos. Dark only.
 - **Accent:** the system's accent where it can be read (Windows), lightened
   until readable on the page. A toggle that is on shows an accent icon on the
   accent fill. Solid accent with black text only for a page's main action
-  (Open folder).
+  (Open folder, Compare in the marking bar), the Compare tab's count and
+  the letters of marked images.
 - **Text:** Segoe UI on Windows, loaded from the system's font folder at
   start (its license forbids bundling it). Elsewhere, Inter, bundled under
   the SIL Open Font License. 14 px body, 13 px muted details, 15 px
-  semibold section headings, 24 px semibold page titles.
+  semibold section headings and the current folder, 15 px tabs, 20 px
+  semibold for the start page's heading.
 - **Numbers** in the details sidebar, in tables and readouts, use Cascadia
   Mono at 13 px, bundled under the SIL Open Font License. They are
   right-aligned in columns so they don't jump. Labels stay in the body font.
 - **Sizes:** spacing in 8 px steps; corner radius 6 px for panels and 4 px
-  for controls; 64 px header bands, 56 px top bars, 34 to 40 px controls,
-  20 px icons; navigation sidebar 264 px; details sidebar 420 px, resizable
-  by dragging its edge, with a 48 px tab bar.
+  for controls, 8 px for floating bars; 56 px top bars, 34 to 40 px
+  controls, 20 px icons; details sidebar 420 px, resizable by dragging its
+  edge, with a 48 px tab bar.
 - **Tabs:** text labels; the selected one is white and semibold, with a
-  3 px accent underline, as in wallpaper_py.
+  3 px accent underline along the bar's bottom edge, the others muted, as
+  in wallpaper_py. A tab that can't be used yet is faint.
 - **Charts** sit on the panel tone with a 4 px radius: grid lines `#232323`,
   axis labels 11 px muted. Luminance is a white line over a light fill; R,
   G and B are light tints of red, green and blue (`#ff7b7b`, `#6fdc7e`,
@@ -82,55 +100,163 @@ in Google Photos. Dark only.
     0 and fills from it;
   - drop-down: filled, no border, with a small triangle;
   - icon button: 40 px, flat;
-  - text button: accent text, for secondary actions (Reset, Copy path).
-- **Badges** on images: white text on a dark disc (black at 62%), such as
+  - text button: accent text, for secondary actions (Reset, Copy path);
+  - scroll bar, wallpaper_py's: a 6 px rounded track in the field tone,
+    centred in a 16 px column, with a muted handle at least 36 px long. Pointed
+    at or dragged, it is 8 px wide with a white handle. It shows whenever
+    there is something to scroll, and pressing the track jumps there.
+- **Badges** on images: white text on a dark pill (black at 62%), such as
   HDR and the format.
-- **Letters** name the images in a comparison: a 20 px white disc with black
-  text, accent for the image the details show.
-- **Keyboard focus:** a 2 px accent ring, only when focus moved by key.
+- **Letters** name the images in a comparison: in the compare view, a
+  20 px white disc with black text, accent for the image the details show.
+  Where an image is marked (a library tile, the image view's Mark button),
+  its letter sits on an accent disc.
+- **Keyboard focus:** a 2 px accent ring, only when focus moved by key. The
+  library's focus ring is different: it marks the current image and always
+  shows.
 - **HDR output:** the UI is drawn at the SDR white level, so it looks the
   same as in SDR output and never outshines the image.
 
 ## Layout
 
-Two pages, Library and Settings, sit next to a navigation sidebar. The
-image and compare views cover the whole window.
+Three views, Library, Image and Compare, each fill the window under the same
+top bar. Settings opens from the gear at its right end.
 
-### Navigation Sidebar
+### Top Bar
 
-- "theia", then Library and Settings. Settings arrives with external tools
-  in step 8.
-- Folders: recently opened folders, the current one in bold, and Open
-  folder.
-- At the bottom, the output (FR-3.2): a green dot and "HDR output", or a
-  grey dot and "SDR output", with the SDR white level under it.
+Changed on 2026-12-04: it replaces the navigation sidebar and the Back
+buttons.
+
+- **56 px on the page tone.** The tabs come first, from its left edge:
+  - **Library:** the folder last open.
+  - **Image:** the image last viewed.
+  - **Compare:** the comparison, with its image count on an accent badge.
+    With nothing marked, it compares the current image with its other
+    format or the next image, as C does.
+  - Image and Compare are faint until an image has been opened.
+- **After the tabs comes what the view shows:**
+  - in the image view, the file name;
+  - in compare, the image count.
+  - In the library it is the folder's path, on the row below.
+- **At the right end:**
+  - the output (FR-3.2): a green dot and "HDR", or a grey dot and "SDR",
+    with the SDR white level in its tooltip;
+  - then Settings, a gear. Settings arrives with external tools in step 8.
+- **In the narrowest window,** the tabs show only their icons (the library
+  stack, an image, a split square), and the output only its dot.
+- **Esc and mouse back still step back:** from compare to the image, and
+  from the image to the library.
 
 ### Library (step 7)
 
-- Header band: the folder's name, its path muted. On the right, the count
-  ("312 images · 41 HDR") and the sort order (name or capture time).
-- Toolbar: filter by name; All, HDR or SDR; thumbnail size.
-- Grid on the panel tone: 16:9 tiles with an HDR badge at the top right and
-  the format at the bottom left. The file name sits under each tile, since
-  comparison sets (`01a`, `01b`, `01c`) differ only by name. The image last
-  viewed has the focus ring.
-- With nothing open, the start page: Open folder, Open image, and a note
-  that files and folders can be dropped anywhere.
-- Until step 7 the start page is the whole library. Opening a file goes to
-  the image view, and Esc returns to the start page.
+Redesigned and approved on 2026-12-04.
+
+- **Places:**
+  - **All folders:** every folder opened, most recent first, as tiles, then
+    an "Open folder…" tile (Ctrl+Shift+O, or drop a folder). It replaces
+    the sidebar's folder list.
+  - **A folder of folders,** such as NVIDIA's, with one subfolder per game:
+    a tile for each.
+  - **A folder of images.**
+  - A folder with both shows its folders first.
+  - There is no view that merges subfolders.
+- **Start:**
+  - Theia opens the folder last open.
+  - With nothing opened yet, All folders is the start page instead: "Nothing
+    open yet", Open folder, Open image, and a note that images and folders
+    can be dropped anywhere in the window.
+- **Top bar, on the right:**
+  - "Making thumbnails · 9 of 312" with a progress bar, while thumbnails
+    are being made;
+  - the count ("312 images · 268 HDR", "5 folders");
+  - the sort, a flat drop-down: Name A–Z, Name Z–A, Newest first, Oldest
+    first. In a folder of folders, the newest first is the game captured
+    last.
+- **The row under it,** wrapping in a narrow window:
+  - **The path first,** a house then "NVIDIA › Cyberpunk 2077". The house
+    goes to All folders, each name opens its folder, and the full disk path
+    shows on hover. In the narrowest window, the names between the house
+    and the current folder become "…".
+  - **Filter by name,** with ✕ to clear it (Esc).
+  - **All, HDR or SDR:** HDR keeps images brighter than SDR white
+    somewhere.
+  - **The Names switch,** off by default.
+  - **Thumbnail size.**
+  - A folder of folders has only the filter and the size.
+- **Grid** on the page tone: columns at least 240 px wide, set by the size,
+  and 12 px gaps, with the scroll bar.
+- **Folder tiles:**
+  - Two card edges peek above each tile, so it reads as a folder before its
+    name is read.
+  - The cover is the folder's newest capture.
+  - A band at the bottom shows a folder icon, the name in semibold and the
+    count. In All folders, the path is on a second line.
+- **Image tiles:**
+  - 16:9 on the panel tone, the whole image fitted, never cropped: a 21:9
+    capture leaves bars.
+  - Top left: the format.
+  - Top right, on HDR files: "HDR 1,560 nits", the brightest pixel, stored
+    with the thumbnail. A dim HDR capture keeps its badge but falls under
+    SDR in the filter.
+- **Names** sit in a band over the bottom of the image, black at 85% so
+  HDR highlights don't outshine them, 13 px, without the extension.
+  - **Shown on:**
+    - the tile under the pointer: the full name, the band growing up to
+      three lines;
+    - the tile in the focus ring;
+    - every tile while filtering, with the match in bold;
+    - every tile with Names on.
+  - **Cut:** a long name is cut in the middle, keeping its start and end.
+    While filtering, it is cut around the match instead.
+  - They never sit under the tiles, so the grid doesn't move when they
+    appear.
+- **Focus ring:** the current image, the one last viewed. It is a 2 px
+  accent ring outside a 2 px page-tone gap. The arrows move it, Enter opens
+  it.
+- **Marking,** as in Microsoft Photos:
+  - A circle at the top left, before the format, shows on the tile under the
+    pointer, and on every tile once any is marked.
+  - The circle or Ctrl+click marks a tile, and M marks the one in the focus
+    ring. Clicking anywhere else on a tile always opens it.
+  - A marked image shrinks to 88% inside a cell tinted with the accent (at
+    24%). Its circle fills with the accent and shows its letter, its place
+    in the comparison.
+  - Up to 8; a ninth is refused.
+- **Marking bar,** floating at the bottom centre of a folder of images
+  while anything is marked, in the field tone with a shadow:
+  - Compare (solid accent, C);
+  - Copy paths;
+  - Show in Explorer;
+  - "2 marked" with ✕ to unmark all.
+  - The grid leaves room under its last row, so the bar never hides a
+    tile.
+  - No Delete: Theia doesn't change files.
+- **Right-click menu:** Open (Enter), Mark or Unmark (M), Show in Explorer,
+  Copy path.
+- **Thumbnails being made** show a spinner and fade in when ready. A file
+  that can't be read gets a tile saying why, such as "Can't read this file:
+  it ends early".
+- **No matches:** "No names contain “forza”", a note that the filter looks
+  at this folder only, and Clear the filter.
+- **Watching:** the open folder is watched, so new captures appear without
+  reopening it.
+- **Until step 7 is built,** the start page is the whole library. Opening a
+  file goes to the image view, and Esc returns to the start page.
 
 ### Image View (step 3)
 
 - **Top bar** on the page tone:
-  - on the left, Back, the file name, and muted "format · size · 9 of 312";
-  - on the right, the output (● HDR or SDR) and an accent chip with the
-    exposure when it isn't 0 EV, which resets it on click (FR-3.4);
+  - the tabs, then the file name and muted "format · size · 9 of 312";
+  - an accent chip with the exposure when it isn't 0 EV, which resets it on
+    click (FR-3.4);
   - an "SDR preview" chip while the preview is on;
-  - a "Compare 3" accent chip while images are marked for comparing: it
-    compares them, and its ✕ clears the marks;
   - Previous and Next; Fit and 1:1 with the zoom in percent;
-  - the SDR preview toggle; Mark for comparing (M), a bookmark that is
-    filled while the image is marked; Compare (C); and the Details toggle;
+  - the SDR preview toggle, then Mark for comparing (M): an empty circle,
+    which shows the image's letter on the accent while it is marked
+    (changed on 2026-12-04 from a bookmark). Then the Details toggle;
+  - the output and Settings at the right end. The Compare tab and C
+    compare, so the "Compare 3" chip and the Compare button are gone
+    (since 2026-12-04);
   - in a narrow window, the file name is cut short with "…", then the
     summary goes, and below 900 points wide the chips go. The window is at
     least 720 by 480 points.
@@ -190,20 +316,27 @@ image and compare views cover the whole window.
 Redesigned and approved on 2026-12-04. Theia stays a library viewer: a
 comparison is a few chosen shots, not a folder.
 
-- **Starting:** in the image view, M marks the image for comparing, up to
-  8; a ninth mark is refused. Marks stay while stepping through the folder.
-  C, or the "Compare 3" chip, compares the marked images in the order
-  marked. With nothing marked, C compares the image with the same name in
-  another format, or else the next image, as a split.
+- **Starting:** the marked images are the comparison, in the order marked
+  (one list since 2026-12-04).
+  - **Marking:** M in the image view marks the image, and the library marks
+    from its tiles. Up to 8; a ninth mark is refused.
+  - **Marks stay** while stepping and when the folder changes, so one
+    comparison can mix folders.
+  - **Opening it:** C, the Compare tab or the library's Compare button.
+  - **With nothing marked,** C marks the current image and the one with the
+    same name in another format, or else the next image, and compares them
+    as a split.
+  - **With one marked,** C marks the current image too, or that image's
+    partner when the marked one is current.
 - **The images:** up to 8, lettered A to H in their order. Candidates are
   the ones being compared: up to 4, at least 1. The others stay in the
   comparison, left out for now.
 - **Top bar:**
-  - Back and "Compare", then the count ("3 of 4 images"), which opens the
-    Images tab;
+  - the tabs, then the count ("3 of 4 images"), which opens the Images tab;
   - the layouts: Split, Side by side and Grid; a layout needing more
     candidates than there are is disabled;
-  - Flip; Fit and 1:1 with the zoom in percent; Details.
+  - Flip; Fit and 1:1 with the zoom in percent; Details;
+  - the output and Settings at the right end.
 - **Layouts:**
   - **Split:** two candidates with a divider. Drag the divider to move it;
     dragging elsewhere pans. ← and → step the right side through the
@@ -246,9 +379,10 @@ comparison is a few chosen shots, not a folder.
     handle to reorder, an eye that makes it a candidate or leaves it out,
     its letter and name (the file name under it when the image has a
     label), its format, size and file size, and its color and where that
-    came from, and ✕ to remove it. Clicking a row picks the image for the
-    details. Under the list: Add from the folder, a list of the folder's
-    other images; Choose a file; and dropped files add too.
+    came from, and ✕ to remove it, which unmarks it. Clicking a row picks
+    the image for the details. Under the list: Add from the folder, a list
+    of the folder's other images; Choose a file; and dropped files add too.
+    An image added here is marked.
   - **Viewing:** the image view's controls, applied to every image.
 - **Saving a comparison** comes later: a JSON file listing the images'
   paths in order, which are candidates, their labels and alignment, and
@@ -263,19 +397,22 @@ comparison is a few chosen shots, not a folder.
 | Ctrl+wheel | | | thumbnail size |
 | Drag | pan | pan; the divider moves it | |
 | Double-click | Fit, or 1:1 | Fit, or 1:1 | open |
-| ← / → | previous, next image | in the split, the right side's previous, next candidate | move the selection |
+| ← / → | previous, next image | in the split, the right side's previous, next candidate | move the focus ring |
+| ↑ / ↓ | | | move the focus ring a row |
 | Home / End | first, last image | | first, last |
 | F / 1 / + / − | Fit, 1:1, zoom in, out | same | |
 | I | details | details | |
 | P | pin the pixel, with details open | | |
-| M | mark for comparing | | |
+| M | mark for comparing | | mark the image in the focus ring |
+| Ctrl+click | | | mark |
+| Right-click | | | the tile's menu |
 | S | SDR preview | SDR preview | |
 | E | exposure back to 0 | same | |
-| C | compare the marked images, or the other format or next image | | |
+| C | compare the marked images, or the other format or next image | | same, for the image in the focus ring |
 | Space | | flip: the next image | |
 | Shift+Space | | flip: the previous image | |
 | Enter | | | open |
-| Esc, mouse back | back to the library | back to the image | |
+| Esc, mouse back | back to the library | back to the image | Esc clears the filter |
 | F11 | full screen | full screen | |
 | Ctrl+O / Ctrl+Shift+O | open an image, a folder | same | same |
 | Drop files | open | add to the comparison | open |
@@ -288,4 +425,6 @@ The look (tones, fonts, icons, painted controls), the image view with every
 image view input above, and the start page with the navigation sidebar. The
 details sidebar gets its three tabs, with the Pixel table, Color, File and
 Viewing. The histogram, statistics and pins come in step 5, compare in step
-6 and the library grid in step 7, all following this design.
+6 and the library grid in step 7, all following this design. Step 7 also
+replaces the navigation sidebar and the Back buttons with the top bar's
+tabs, and merges the marks with the comparison.

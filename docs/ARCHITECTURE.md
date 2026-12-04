@@ -111,14 +111,18 @@ the pixels on screen cannot disagree about what an image means.
 
 ### Views
 
-* **Library view (Planned):** a thumbnail grid of one folder, sortable by name
-  or capture time. Opening an image switches to the image view.
+* **Library view (Planned):** every folder opened, then the folder you open,
+  as a grid of tiles: subfolders first, then images, sortable by name or
+  capture time. Opening an image switches to the image view, and marking
+  images adds them to the comparison. Tabs at the top, Library, Image and
+  Compare, switch between the three views.
 * **Image view:** one image with fit-to-window, 1:1, zoom and pan, and a
   details sidebar with the pixel inspector, a histogram, statistics, pinned
   pixels, and the image's color and file facts.
 * **Compare view:** up to 8 marked images, up to 4 at once in a split, side
   by side or a grid, with one shared zoom and pan state, and Space flipping
-  through them. Each image can be scaled and offset to line up with the
+  through them. The marks are the comparison, one list kept when the folder
+  changes. Each image can be scaled and offset to line up with the
   others. With nothing marked, it compares an image with its other format,
   such as a converted file against its original.
 
@@ -151,8 +155,17 @@ images.
   within that budget.
 * **Thumbnail cache.** Thumbnails are stored on disk in the platform's cache
   directory. An entry is keyed by the source file's path, size and modification
-  time. Thumbnails keep HDR range so highlights show in the grid. The storage
-  format is not decided yet.
+  time. Thumbnails keep HDR range so highlights show in the grid.
+  * **Format:** 10-bit PQ Rec.2020 packed as RGB10A2, losslessly compressed,
+    in Theia's own small file that starts with a version header. A new
+    version makes old entries be made again. The texture uploads as it is,
+    and the shader draws it as any PQ image. Chosen over Ultra HDR JPEG: it
+    needs no image encoder and no gain map to read back.
+  * **Also stored:** the brightest pixel in nits, for the tile's HDR badge
+    and the HDR filter, and a flag on sources relative to SDR white, so
+    their tiles follow the SDR white setting as their images do.
+  * **Size cap:** the cache is capped on disk, and the least recently used
+    entries go first.
 
 ### Rendering
 
@@ -218,7 +231,7 @@ reference.
 
 | Area | Current code | Target | Requirement |
 | --- | --- | --- | --- |
-| Browsing | Arrow keys step through one folder; open from arguments, drag-and-drop or a dialog | Library view with thumbnail cache | FR-4.1 to FR-4.3 |
+| Browsing | Arrow keys step through one folder; open from arguments, drag-and-drop or a dialog; a start page and Back | Library view with tabs, folder tiles, marking and a thumbnail cache | FR-4.1 to FR-4.3 |
 | Image cache | Current image and its two neighbors | RAM and VRAM budget, LRU | NFR-1.3 |
 | External tools | None | Custom commands with an hdrshot preset | FR-7.1 to FR-7.4 |
 

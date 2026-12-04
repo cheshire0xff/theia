@@ -83,7 +83,10 @@ with a histogram, statistics and pinned pixels (step 5); wheel zoom; compare
 as a split with Space flipping A and B; and folders as a thumbnail grid.
 Compare was redesigned and approved on 2026-12-04, before step 6: up to 8
 marked images, up to 4 at once in a split, side by side or a grid, and no
-pins.
+pins. The library and a top bar were redesigned and approved later the same
+day, before step 7: tabs (Library, Image, Compare) replace the navigation
+sidebar and Back, folders open as tiles with a path to climb back up,
+images are marked as in Microsoft Photos, and the marks are the comparison.
 
 ### 3. A Usable Viewer (Done)
 
@@ -186,11 +189,34 @@ The compare view of [design/README.md](design/README.md).
 
 ### 7. Library View
 
-FR-4.1, FR-4.2, NFR-2.1
+FR-4.1, FR-4.2, FR-6.1, NFR-2.1
 
-* Thumbnail grid sorted by name or capture time, a disk cache keyed by path,
-  size and modification time, thumbnails that keep HDR range, and a RAM and
-  VRAM budget with least-recently-used eviction.
+The library and top bar of [design/README.md](design/README.md).
+
+* **Top bar:** the Library, Image and Compare tabs replace the start page's
+  navigation sidebar and the Back buttons. The output and Settings
+  sit at its right end.
+* **Places:** All folders (every folder opened, most recent first), a
+  folder of folders as folder tiles, and a folder of images, with the path
+  under the tabs to climb back up.
+* **Grid:** image tiles fitted, never cropped, with the format and the HDR
+  peak badge, sorted by name or capture time, filtered by name and by HDR
+  or SDR. Names show on hover, in the focus ring, while filtering, or with
+  Names on.
+* **Marking:** the circle, Ctrl+click or M marks a tile, up to 8, and the
+  floating bar compares them. Marks and the comparison become one list in
+  the session, kept when the folder changes.
+* **Thumbnail cache** in [ARCHITECTURE.md](ARCHITECTURE.md): keyed by path,
+  size and modification time, packed 10-bit PQ with the peak stored, and
+  capped on disk. Thumbnails decode on the workers after the visible image
+  and its neighbors.
+* **Memory:** a RAM and VRAM budget for images and thumbnails, with
+  least-recently-used eviction.
+* **Watching:** the open folder is watched, so new captures appear without
+  reopening it.
+* Tests: a cache entry made again when its file's size or modification time
+  changes, a version mismatch rejected, the stored peak matching the
+  statistics pass, and marks kept across a folder change.
 
 ### 8. External Tools
 

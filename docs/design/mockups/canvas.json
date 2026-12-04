@@ -1,113 +1,202 @@
 {
   "v": 3,
-  "createdOnFiles": {
-    "v": 1,
-    "at": "2026-12-03T12:00:00Z"
+  "attachments": {},
+  "boards": {
+    "Compare.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Compare: 3 of 4 images are candidates, in a grid (details hidden, the default); the Compare tab counts the images",
+      "w": 1440,
+      "x": 0,
+      "y": 1020
+    },
+    "CompareImages.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Compare, Images tab: every image in the comparison; the eye makes it a candidate",
+      "w": 1440,
+      "x": 4560,
+      "y": 2040
+    },
+    "CompareInfo.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Compare, details open (I): the pixel in every image on screen; the outlined image's histogram and statistics",
+      "w": 1440,
+      "x": 1520,
+      "y": 1020
+    },
+    "CompareOptions.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Compare, an image's options (the gear): its label, and scale and position to line it up",
+      "w": 1440,
+      "x": 6080,
+      "y": 2040
+    },
+    "CompareSide.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Compare, 4 candidates side by side at 1:1: the same spot in each",
+      "w": 1440,
+      "x": 3040,
+      "y": 2040
+    },
+    "CompareSplit.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Compare, split: two of 3 candidates, picked in the bar above; the other side's image swaps them; Space flips",
+      "w": 1440,
+      "x": 1520,
+      "y": 2040
+    },
+    "Image.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Image view (details hidden, the default): the tabs replace Back; the output and Settings sit at the right end",
+      "w": 1440,
+      "x": 1520,
+      "y": 0
+    },
+    "ImageInfo.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Image view, details open (I): Inspect, Image and Viewing tabs",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "ImageMarked.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Image view, 3 images marked (M): this one is A, and the Compare tab shows 3",
+      "w": 1440,
+      "x": 0,
+      "y": 2040
+    },
+    "Main.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Library, a game folder: tabs at the top, no sidebar. A and B are marked (shrunk, lettered) and the bar at the bottom compares them; the ring is the last image viewed; the pointer shows the full name",
+      "w": 1440,
+      "x": 0,
+      "y": 12
+    },
+    "Start.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Start, nothing open: the library is empty, and Image and Compare wait for an image",
+      "w": 1440,
+      "x": 3040,
+      "y": 1020
+    },
+    "LibraryFolders.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Library, the NVIDIA folder: a stacked tile per game, its newest capture on top",
+      "w": 1440,
+      "x": 0,
+      "y": 3360
+    },
+    "LibraryFilter.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Library, filtering by name: every tile shows its name, the match in bold",
+      "w": 1440,
+      "x": 1520,
+      "y": 3360
+    },
+    "LibraryNames.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Library, Names on: names cut in the middle; the pointer shows the full name",
+      "w": 1440,
+      "x": 3040,
+      "y": 3360
+    },
+    "LibraryMenu.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Library, a tile's right-click menu",
+      "w": 1440,
+      "x": 4560,
+      "y": 3360
+    },
+    "LibraryLoading.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Library, first visit: thumbnails still being made, and a file that can't be read",
+      "w": 1440,
+      "x": 6080,
+      "y": 3360
+    },
+    "LibraryEmpty.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Library, no names match the filter",
+      "w": 1440,
+      "x": 0,
+      "y": 4380
+    },
+    "LibraryNarrow.dc.html": {
+      "expand": "fill",
+      "h": 480,
+      "is_interactive": true,
+      "title": "Library at the narrowest window (720 × 480): the tabs become icons, the toolbar wraps",
+      "w": 720,
+      "x": 1520,
+      "y": 4380
+    },
+    "LibraryHome.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Library, All folders: every folder opened, and Open folder (in place of the sidebar list)",
+      "w": 1440,
+      "x": 2320,
+      "y": 4380
+    }
   },
-  "title": "Theia UI mockups",
+  "createdOnFiles": {
+    "at": "2026-12-03T12:00:00Z",
+    "v": 1
+  },
+  "designSystems": [],
   "launch": {
     "view": "canvas"
   },
-  "pages": [],
-  "boards": {
-    "Main.dc.html": {
+  "notes": {
+    "title": {
+      "kind": "title1",
+      "maxW": 4480,
+      "text": "Theia: the phase 1 views",
+      "w": 240,
       "x": 0,
-      "y": 0,
-      "w": 1440,
-      "h": 900,
-      "title": "Library",
-      "expand": "fill",
-      "is_interactive": true
+      "y": -300
     },
-    "Image.dc.html": {
-      "x": 1520,
-      "y": 0,
-      "w": 1440,
-      "h": 900,
-      "title": "Image view (details hidden, the default)",
-      "expand": "fill",
-      "is_interactive": true
-    },
-    "ImageInfo.dc.html": {
-      "x": 3040,
-      "y": 0,
-      "w": 1440,
-      "h": 900,
-      "title": "Image view, details open (I): Inspect, Image and Viewing tabs",
-      "expand": "fill",
-      "is_interactive": true
-    },
-    "Compare.dc.html": {
+    "library": {
+      "kind": "title1",
+      "maxW": 7520,
+      "text": "Library, redesigned for step 7: tabs at the top, no sidebar",
       "x": 0,
-      "y": 1020,
-      "w": 1440,
-      "h": 900,
-      "title": "Compare: 3 of 4 images are candidates, in a grid (details hidden, the default)",
-      "expand": "fill",
-      "is_interactive": true
-    },
-    "Start.dc.html": {
-      "x": 3040,
-      "y": 1020,
-      "w": 1440,
-      "h": 900,
-      "title": "Start, nothing open",
-      "expand": "fill",
-      "is_interactive": true
-    },
-    "CompareInfo.dc.html": {
-      "x": 1520,
-      "y": 1020,
-      "w": 1440,
-      "h": 900,
-      "title": "Compare, details open (I): the pixel in every image on screen; the outlined image's histogram and statistics",
-      "expand": "fill",
-      "is_interactive": true
-    },
-    "ImageMarked.dc.html": {
-      "x": 0,
-      "y": 2040,
-      "w": 1440,
-      "h": 900,
-      "title": "Image view, 3 images marked (M): C or the chip compares them",
-      "expand": "fill",
-      "is_interactive": true
-    },
-    "CompareSplit.dc.html": {
-      "x": 1520,
-      "y": 2040,
-      "w": 1440,
-      "h": 900,
-      "title": "Compare, split: two of 3 candidates, picked in the bar above; the other side's image swaps them; Space flips",
-      "expand": "fill",
-      "is_interactive": true
-    },
-    "CompareSide.dc.html": {
-      "x": 3040,
-      "y": 2040,
-      "w": 1440,
-      "h": 900,
-      "title": "Compare, 4 candidates side by side at 1:1: the same spot in each",
-      "expand": "fill",
-      "is_interactive": true
-    },
-    "CompareImages.dc.html": {
-      "x": 4560,
-      "y": 2040,
-      "w": 1440,
-      "h": 900,
-      "title": "Compare, Images tab: every image in the comparison; the eye makes it a candidate",
-      "expand": "fill",
-      "is_interactive": true
-    },
-    "CompareOptions.dc.html": {
-      "x": 6080,
-      "y": 2040,
-      "w": 1440,
-      "h": 900,
-      "title": "Compare, an image's options (the gear): its label, and scale and position to line it up",
-      "expand": "fill",
-      "is_interactive": true
+      "y": 3060
     }
   },
   "order": [
@@ -121,16 +210,16 @@
     "CompareSplit.dc.html",
     "CompareSide.dc.html",
     "CompareImages.dc.html",
-    "CompareOptions.dc.html"
+    "CompareOptions.dc.html",
+    "LibraryHome.dc.html",
+    "LibraryFolders.dc.html",
+    "LibraryFilter.dc.html",
+    "LibraryNames.dc.html",
+    "LibraryMenu.dc.html",
+    "LibraryLoading.dc.html",
+    "LibraryEmpty.dc.html",
+    "LibraryNarrow.dc.html"
   ],
-  "notes": {
-    "title": {
-      "x": 0,
-      "y": -300,
-      "text": "Theia: the phase 1 views",
-      "kind": "title1",
-      "maxW": 4480
-    }
-  },
-  "designSystems": []
+  "pages": [],
+  "title": "Theia UI mockups"
 }
