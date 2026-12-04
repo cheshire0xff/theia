@@ -39,14 +39,14 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
                     match frame.session.tab {
                         DetailsTab::Inspect => inspect_tab(ui, frame),
                         DetailsTab::Image => image_tab(ui, frame),
-                        DetailsTab::Viewing => viewing_tab(ui, frame),
+                        DetailsTab::Viewing => viewing_tab(ui, frame, true),
                     }
                 });
         });
 }
 
 /// A section: 16 px above and below, a line under it unless it is last.
-fn section(ui: &mut Ui, last: bool, add_contents: impl FnOnce(&mut Ui)) {
+pub(super) fn section(ui: &mut Ui, last: bool, add_contents: impl FnOnce(&mut Ui)) {
     ui.add_space(16.0 - 10.0);
     ui.vertical(add_contents);
     ui.add_space(16.0 - 10.0);
@@ -60,11 +60,11 @@ fn section(ui: &mut Ui, last: bool, add_contents: impl FnOnce(&mut Ui)) {
     }
 }
 
-fn heading(ui: &mut Ui, text: &str) {
+pub(super) fn heading(ui: &mut Ui, text: &str) {
     widgets::label(ui, text, theme::strong(theme::HEADING), tone::TEXT);
 }
 
-fn muted_note(ui: &mut Ui, text: impl Into<String>) {
+pub(super) fn muted_note(ui: &mut Ui, text: impl Into<String>) {
     ui.label(
         egui::RichText::new(text.into())
             .font(theme::text(theme::SMALL))
@@ -92,8 +92,9 @@ fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
         )
     });
     pixel_section(ui, frame, loaded, &color, table);
-    histogram_section(ui, frame, table);
-    statistics_section(ui, frame, loaded);
+    let stats = frame.stats;
+    histogram_section(ui, frame, stats, table, None);
+    statistics_section(ui, frame, stats, loaded, None);
     pins_section(ui, frame, loaded, &color);
 }
 
@@ -176,11 +177,22 @@ fn marks(frame: &Frame<'_>) -> Marks {
     }
 }
 
-fn histogram_section(ui: &mut Ui, frame: &mut Frame<'_>, table: Option<PixelTable>) {
+/// The histogram of an image, with `table`'s pixel as stems. In the
+/// compare view `letter` names the image and its disc follows the heading.
+pub(super) fn histogram_section(
+    ui: &mut Ui,
+    frame: &mut Frame<'_>,
+    stats: Stats<'_>,
+    table: Option<PixelTable>,
+    letter: Option<char>,
+) {
     let accent = frame.accent;
     section(ui, false, |ui| {
         ui.horizontal(|ui| {
             heading(ui, "Histogram");
+            if let Some(letter) = letter {
+                letter_disc(ui, letter, accent.color);
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // Right to left: Log is added first so Linear shows first.
                 let log = &mut frame.session.histogram_log;
@@ -198,7 +210,7 @@ fn histogram_section(ui: &mut Ui, frame: &mut Frame<'_>, table: Option<PixelTabl
                 }
             });
         });
-        match frame.stats {
+        match stats {
             Stats::Ready(analysis) => {
                 let unit = unit_nits(frame, analysis);
                 histogram::chart(
@@ -218,10 +230,22 @@ fn histogram_section(ui: &mut Ui, frame: &mut Frame<'_>, table: Option<PixelTabl
     });
 }
 
-fn statistics_section(ui: &mut Ui, frame: &mut Frame<'_>, loaded: &LoadedImage) {
-    section(ui, false, |ui| {
+/// The statistics of an image; `letter` as for [`histogram_section`].
+pub(super) fn statistics_section(
+    ui: &mut Ui,
+    frame: &mut Frame<'_>,
+    stats: Stats<'_>,
+    loaded: &LoadedImage,
+    letter: Option<char>,
+) {
+    let accent = frame.accent;
+    // The last section in the compare view, which has no pins.
+    section(ui, letter.is_some(), |ui| {
         ui.horizontal(|ui| {
             heading(ui, "Statistics");
+            if let Some(letter) = letter {
+                letter_disc(ui, letter, accent.color);
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 widgets::label(
                     ui,
@@ -231,7 +255,7 @@ fn statistics_section(ui: &mut Ui, frame: &mut Frame<'_>, loaded: &LoadedImage) 
                 );
             });
         });
-        let analysis = match frame.stats {
+        let analysis = match stats {
             Stats::Ready(analysis) => analysis,
             Stats::Measuring => {
                 muted_note(ui, "Measuring…");
@@ -472,6 +496,31 @@ pub fn pin_marker(painter: &egui::Painter, center: egui::Pos2, number: u8, radiu
     );
 }
 
+/// A letter naming an image of a comparison: a 20 px disc, white, or
+/// `fill` for the image the details show, with black text.
+pub(super) fn letter_disc(ui: &mut Ui, letter: char, fill: Color32) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+    paint_letter(ui.painter(), rect.center(), letter, fill);
+    response
+}
+
+/// Paint a letter's disc centered on `center`.
+pub(super) fn paint_letter(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    letter: char,
+    fill: Color32,
+) {
+    painter.circle_filled(center, 10.0, fill);
+    painter.text(
+        center,
+        Align2::CENTER_CENTER,
+        letter.to_string(),
+        egui::FontId::new(12.0, theme::semibold()),
+        tone::PAGE,
+    );
+}
+
 /// The pixel's color as the UI can show it.
 fn swatch(ui: &mut Ui, linear: [f32; 3]) {
     let [r, g, b] = linear.map(theme::srgb_from_linear);
@@ -486,7 +535,7 @@ fn swatch(ui: &mut Ui, linear: [f32; 3]) {
 }
 
 /// The value tables' headings, in their colors.
-const VALUE_HEADINGS: [(&str, Color32); 4] = [
+pub(super) const VALUE_HEADINGS: [(&str, Color32); 4] = [
     ("R", tone::RED),
     ("G", tone::GREEN),
     ("B", tone::BLUE),
@@ -552,7 +601,7 @@ fn value_table(ui: &mut Ui, rows: &[(&str, [String; 3], Option<f32>)]) {
     }
 }
 
-fn capitalized(text: &str) -> String {
+pub(super) fn capitalized(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
@@ -645,7 +694,9 @@ fn facts(ui: &mut Ui, rows: &[(&str, String)]) {
     });
 }
 
-fn viewing_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
+/// The viewing controls. The compare view leaves out Show as, which
+/// belongs to one image.
+pub(super) fn viewing_tab(ui: &mut Ui, frame: &mut Frame<'_>, with_show_as: bool) {
     let accent = frame.accent;
     let system_white = frame.system_sdr_white;
     let system_peak = frame.system_peak_nits;
@@ -654,6 +705,10 @@ fn viewing_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
     let viewing = &mut frame.session.viewing;
     section(ui, true, |ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
+        if !with_show_as {
+            muted_note(ui, "The image view's controls. They apply to every image.");
+            ui.add_space(10.0);
+        }
 
         // SDR white.
         ui.horizontal(|ui| {
@@ -764,6 +819,9 @@ fn viewing_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
                 widgets::switch(ui, accent, &mut viewing.sdr_preview);
             });
         });
+        if !with_show_as {
+            return;
+        }
         ui.add_space(10.0);
 
         // Show as.
@@ -877,6 +935,8 @@ mod tests {
                         notice: None,
                         actions: Vec::new(),
                         image_area: None,
+                        compared: Default::default(),
+                        panes: Vec::new(),
                     };
                     show(ui, &mut frame);
                 })

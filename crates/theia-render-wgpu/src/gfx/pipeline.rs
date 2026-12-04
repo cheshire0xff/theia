@@ -85,12 +85,20 @@ impl ImageUniform {
     }
 }
 
-pub struct HdrPipeline {
-    render_pipeline: wgpu::RenderPipeline,
-    uniform_buffer: wgpu::Buffer,
-    uniform_bind_group: wgpu::BindGroup,
+/// One image's uniform on the GPU.
+struct UniformSlot {
+    buffer: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
     /// The last uniform written, so an unchanged one is not sent again.
     uniform: Option<ImageUniform>,
+}
+
+/// Draws images, each with its own uniform, so one frame can show
+/// several, as the compare view does.
+pub struct HdrPipeline {
+    render_pipeline: wgpu::RenderPipeline,
+    uniform_layout: wgpu::BindGroupLayout,
+    slots: Vec<UniformSlot>,
 }
 
 impl HdrPipeline {
@@ -123,23 +131,6 @@ impl HdrPipeline {
                     count: None,
                 }],
             });
-
-        // Created once; `COPY_DST` lets the queue update it in place.
-        let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Image Uniform Buffer"),
-            size: std::mem::size_of::<ImageUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
-        let uniform_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Image Uniform Bind Group"),
-            layout: &uniform_bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform_buffer.as_entire_binding(),
-            }],
-        });
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Image Pipeline Layout"),
@@ -193,25 +184,63 @@ impl HdrPipeline {
 
         Self {
             render_pipeline,
-            uniform_buffer,
-            uniform_bind_group,
-            uniform: None,
+            uniform_layout: uniform_bind_group_layout,
+            slots: Vec::new(),
         }
     }
 
-    /// Send the uniform to the GPU if it differs from the last one sent.
-    pub fn update_uniform(&mut self, queue: &wgpu::Queue, uniform: &ImageUniform) {
-        if self.uniform.as_ref() != Some(uniform) {
-            queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(uniform));
-            self.uniform = Some(*uniform);
+    /// Send the uniforms of the images to draw, one slot each, to the GPU.
+    /// A slot whose uniform is unchanged is not sent again.
+    pub fn update_uniforms(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        uniforms: &[ImageUniform],
+    ) {
+        while self.slots.len() < uniforms.len() {
+            // `COPY_DST` lets the queue update it in place.
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Image Uniform Buffer"),
+                size: std::mem::size_of::<ImageUniform>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Image Uniform Bind Group"),
+                layout: &self.uniform_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            });
+            self.slots.push(UniformSlot {
+                buffer,
+                bind_group,
+                uniform: None,
+            });
+        }
+        for (slot, uniform) in self.slots.iter_mut().zip(uniforms) {
+            if slot.uniform.as_ref() != Some(uniform) {
+                queue.write_buffer(&slot.buffer, 0, bytemuck::bytes_of(uniform));
+                slot.uniform = Some(*uniform);
+            }
         }
     }
 
-    /// Draw the image's rectangle. Four vertices make it, so no vertex buffer
-    /// is needed; the shader places them from the built-in vertex index.
-    pub fn render(&self, render_pass: &mut wgpu::RenderPass<'_>, texture: &GfxTexture) {
+    /// Draw an image's rectangle with the uniform in `slot`. Four vertices
+    /// make it, so no vertex buffer is needed; the shader places them from
+    /// the built-in vertex index.
+    pub fn render(
+        &self,
+        render_pass: &mut wgpu::RenderPass<'_>,
+        slot: usize,
+        texture: &GfxTexture,
+    ) {
+        let Some(slot) = self.slots.get(slot) else {
+            return;
+        };
         render_pass.set_pipeline(&self.render_pipeline);
-        render_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+        render_pass.set_bind_group(0, &slot.bind_group, &[]);
         render_pass.set_bind_group(1, texture.bind_group(), &[]);
         render_pass.draw(0..4, 0..1);
     }

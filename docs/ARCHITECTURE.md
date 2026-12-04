@@ -116,9 +116,11 @@ the pixels on screen cannot disagree about what an image means.
 * **Image view:** one image with fit-to-window, 1:1, zoom and pan, and a
   details sidebar with the pixel inspector, a histogram, statistics, pinned
   pixels, and the image's color and file facts.
-* **Compare view (Planned):** up to 8 chosen images, up to 4 at once in a
-  split, side by side or a grid, with one shared zoom and pan state. It also
-  compares a converted file against its original.
+* **Compare view:** up to 8 marked images, up to 4 at once in a split, side
+  by side or a grid, with one shared zoom and pan state, and Space flipping
+  through them. Each image can be scaled and offset to line up with the
+  others. With nothing marked, it compares an image with its other format,
+  such as a converted file against its original.
 
 ### Threading
 
@@ -141,7 +143,8 @@ Built in step 3, except thumbnails.
 ### Caches
 
 **Planned.** For now the viewer keeps only the current image and its two
-neighbors, decoded and on the GPU.
+neighbors, decoded and on the GPU, or while comparing, the comparison's
+images.
 
 * **Image cache.** Decoded images and their GPU textures stay within a RAM and
   VRAM budget, with least-recently-used eviction. Neighbor preloading works
@@ -217,7 +220,6 @@ reference.
 | --- | --- | --- | --- |
 | Browsing | Arrow keys step through one folder; open from arguments, drag-and-drop or a dialog | Library view with thumbnail cache | FR-4.1 to FR-4.3 |
 | Image cache | Current image and its two neighbors | RAM and VRAM budget, LRU | NFR-1.3 |
-| Comparison | None | Compare view | FR-6.1 to FR-6.3 |
 | External tools | None | Custom commands with an hdrshot preset | FR-7.1 to FR-7.4 |
 
 ## Related Documents

@@ -62,6 +62,12 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
     if pressed(Key::E) {
         session.viewing.exposure_stops = 0.0;
     }
+    if pressed(Key::M) {
+        session.toggle_mark();
+    }
+    if pressed(Key::C) {
+        session.start_comparing();
+    }
     // Pins only while the details show them, so none are added unseen.
     if session.details_open
         && pressed(Key::P)
@@ -69,7 +75,8 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
     {
         session.pin(at, [loaded.image.width, loaded.image.height]);
     }
-    let back = (!focused && pressed(Key::Escape))
+    // An open drop-down, such as Show as, takes Esc itself, to close.
+    let back = (!focused && !egui::Popup::is_any_open(ctx) && pressed(Key::Escape))
         || ctx.input(|input| input.pointer.button_pressed(PointerButton::Extra1));
     if back {
         if frame.fullscreen {
@@ -126,6 +133,27 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>) {
                     {
                         session.details_open = !session.details_open;
                     }
+                    let compare_hint = if session.marks.is_empty() {
+                        "Compare with its other format or the next image (C)"
+                    } else {
+                        "Compare the marked images (C)"
+                    };
+                    if widgets::icon_button(ui, accent, Icon::Compare, compare_hint, false)
+                        .clicked()
+                    {
+                        session.start_comparing();
+                    }
+                    let marked = session
+                        .current()
+                        .is_some_and(|current| session.is_marked(current));
+                    let (icon, hint) = if marked {
+                        (Icon::Marked, "Marked for comparing: click to unmark (M)")
+                    } else {
+                        (Icon::Mark, "Mark for comparing (M)")
+                    };
+                    if widgets::icon_button(ui, accent, icon, hint, marked).clicked() {
+                        session.toggle_mark();
+                    }
                     if widgets::icon_button(
                         ui,
                         accent,
@@ -158,6 +186,16 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>) {
                         session.step(-1);
                     }
                     widgets::bar_separator(ui);
+                    if roomy && !session.marks.is_empty() {
+                        let label = format!("Compare {}", session.marks.len());
+                        match widgets::closable_chip(ui, accent, &label, "Clear the marks") {
+                            Some(widgets::ChipPart::Label) => {
+                                session.start_comparing();
+                            }
+                            Some(widgets::ChipPart::Close) => session.marks.clear(),
+                            None => {}
+                        }
+                    }
                     if roomy && session.viewing.sdr_preview {
                         widgets::chip(ui, accent, "SDR preview", false);
                     }
@@ -576,6 +614,8 @@ mod tests {
                     notice: None,
                     actions: Vec::new(),
                     image_area: None,
+                    compared: Default::default(),
+                    panes: Vec::new(),
                 };
                 show(ui, &mut frame);
             })

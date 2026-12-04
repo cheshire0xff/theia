@@ -44,7 +44,7 @@ fn render(gpu: &Gpu, image: &DecodedImage, uniform: &ImageUniform, width: u32) -
     let layout = GfxTexture::create_bind_group_layout(device);
     let texture = GfxTexture::from_image(device, queue, &layout, image).expect("test image fits");
     let mut pipeline = HdrPipeline::new(device, wgpu::TextureFormat::Rgba32Float, &layout);
-    pipeline.update_uniform(queue, uniform);
+    pipeline.update_uniforms(device, queue, std::slice::from_ref(uniform));
 
     let size = wgpu::Extent3d {
         width,
@@ -89,7 +89,7 @@ fn render(gpu: &Gpu, image: &DecodedImage, uniform: &ImageUniform, width: u32) -
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pipeline.render(&mut pass, &texture);
+        pipeline.render(&mut pass, 0, &texture);
     }
     encoder.copy_texture_to_buffer(
         target.as_image_copy(),

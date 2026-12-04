@@ -1,0 +1,772 @@
+//! A comparison (FR-6.1): up to 8 chosen images, lettered A to H in their
+//! order, of which up to 4, the candidates, are compared at once in a
+//! split, side by side or a 2×2 grid. docs/design/README.md describes it.
+//!
+//! The images, their order, candidates, labels and alignment, and the
+//! chosen layout are plain data, so saving a comparison later is a
+//! serialization. The rest is how it is being looked at.
+
+use std::path::{Path, PathBuf};
+
+use crate::folder;
+use crate::viewport::{Area, Placement, Viewport};
+
+pub const MAX_IMAGES: usize = 8;
+pub const MAX_CANDIDATES: usize = 4;
+
+/// The images' letters, by their place in the order.
+pub fn letter(index: usize) -> char {
+    char::from(b'A' + (index.min(25)) as u8)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Layout {
+    /// Two candidates with a divider.
+    Split,
+    /// Every candidate in its own column.
+    Side,
+    /// 2×2, for three or four candidates.
+    Grid,
+}
+
+impl Layout {
+    pub const ALL: [Self; 3] = [Self::Split, Self::Side, Self::Grid];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Split => "Split",
+            Self::Side => "Side by side",
+            Self::Grid => "Grid",
+        }
+    }
+
+    /// Whether the layout can show this many candidates.
+    pub fn fits(self, candidates: usize) -> bool {
+        match self {
+            Self::Split => candidates >= 2,
+            Self::Side => candidates >= 1,
+            Self::Grid => (3..=MAX_CANDIDATES).contains(&candidates),
+        }
+    }
+
+    /// The layout that follows the candidates: one shows alone, two
+    /// split, three or four in the grid.
+    pub fn for_count(candidates: usize) -> Self {
+        match candidates {
+            0 | 1 => Self::Side,
+            2 => Self::Split,
+            _ => Self::Grid,
+        }
+    }
+}
+
+/// Scale and offset that line an image up with the others, such as 150%
+/// for a 2560-wide shot beside 3840-wide ones.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Alignment {
+    /// 1.0 is 100%.
+    pub scale: f32,
+    /// Right and down, in the image's own pixels.
+    pub offset: [f32; 2],
+}
+
+impl Default for Alignment {
+    fn default() -> Self {
+        Self {
+            scale: 1.0,
+            offset: [0.0, 0.0],
+        }
+    }
+}
+
+impl Alignment {
+    pub const MIN_SCALE: f32 = 0.1;
+    pub const MAX_SCALE: f32 = 8.0;
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Where an image of `size` lands when the canvas's point `canvas_point`
+    /// is shown: images are centered on the canvas, scaled, then moved.
+    fn canvas_point(&self, image_point: [f32; 2], size: [u32; 2], canvas: [u32; 2]) -> [f32; 2] {
+        std::array::from_fn(|axis| {
+            canvas[axis] as f32 / 2.0
+                + (image_point[axis] - size[axis] as f32 / 2.0 + self.offset[axis]) * self.scale
+        })
+    }
+
+    fn image_point(&self, canvas_point: [f32; 2], size: [u32; 2], canvas: [u32; 2]) -> [f32; 2] {
+        std::array::from_fn(|axis| {
+            (canvas_point[axis] - canvas[axis] as f32 / 2.0) / self.scale + size[axis] as f32 / 2.0
+                - self.offset[axis]
+        })
+    }
+}
+
+/// One image of a comparison.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub path: PathBuf,
+    /// Whether it is being compared, or left out for now.
+    pub candidate: bool,
+    /// Shown in place of the file name; empty for none.
+    pub label: String,
+    pub alignment: Alignment,
+}
+
+impl Entry {
+    fn new(path: PathBuf, candidate: bool) -> Self {
+        Self {
+            path,
+            candidate,
+            label: String::new(),
+            alignment: Alignment::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Comparison {
+    /// The images in order, at least one.
+    pub images: Vec<Entry>,
+    /// The layout chosen, or `None` to follow the candidates.
+    pub layout: Option<Layout>,
+    /// The split's left and right images, as asked; [`Self::sides`] makes
+    /// them two different candidates.
+    split: [usize; 2],
+
+    /// Where the split's divider is, as a share of the width.
+    pub divider: f32,
+    /// Whether one image is shown at a time, in place of the layout.
+    pub flipping: bool,
+    /// While flipping, the image shown, as a place in [`Self::on_screen`].
+    flip_at: usize,
+    /// The image the details show.
+    pub picked: usize,
+    /// The image whose options box is open.
+    pub options: Option<usize>,
+    /// The shared zoom and pan, over the canvas (FR-6.2).
+    pub viewport: Viewport,
+    /// The canvas point under the cursor, which the pixel rows read.
+    pub inspect_at: Option<[f32; 2]>,
+    /// The canvas the viewport was last placed on.
+    canvas: Option<[u32; 2]>,
+    /// A pane's image area in the last frame, for controls laid out before
+    /// the panes, such as the zoom readout.
+    pub last_pane: Option<Area>,
+}
+
+impl Comparison {
+    /// A comparison of `paths` in order, leaving out repeats and those past
+    /// the eighth. The first four are candidates. `None` without paths.
+    pub fn new(paths: impl IntoIterator<Item = PathBuf>) -> Option<Self> {
+        let mut images: Vec<Entry> = Vec::new();
+        for path in paths {
+            if images.len() < MAX_IMAGES && !images.iter().any(|entry| entry.path == path) {
+                let candidate = images.len() < MAX_CANDIDATES;
+                images.push(Entry::new(path, candidate));
+            }
+        }
+        if images.is_empty() {
+            return None;
+        }
+        Some(Self {
+            images,
+            layout: None,
+            split: [0, 1],
+            divider: 0.5,
+            flipping: false,
+            flip_at: 0,
+            picked: 0,
+            options: None,
+            viewport: Viewport::Fit,
+            inspect_at: None,
+            canvas: None,
+            last_pane: None,
+        })
+    }
+
+    pub fn contains(&self, path: &Path) -> bool {
+        self.images.iter().any(|entry| entry.path == path)
+    }
+
+    /// Whether it holds exactly these images, in any order.
+    pub fn holds_exactly(&self, paths: &[PathBuf]) -> bool {
+        paths.len() == self.images.len() && paths.iter().all(|path| self.contains(path))
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.images.len() >= MAX_IMAGES
+    }
+
+    /// The candidates' indices, in order.
+    pub fn candidates(&self) -> Vec<usize> {
+        (0..self.images.len())
+            .filter(|index| self.images[*index].candidate)
+            .collect()
+    }
+
+    /// The layout shown: the one chosen if it fits the candidates,
+    /// otherwise the one that follows them.
+    pub fn layout_shown(&self) -> Layout {
+        let count = self.candidates().len();
+        match self.layout {
+            Some(layout) if layout.fits(count) => layout,
+            _ => Layout::for_count(count),
+        }
+    }
+
+    /// The split's left and right images: two different candidates, as
+    /// asked where possible. With one candidate, it is both.
+    pub fn sides(&self) -> [usize; 2] {
+        let candidates = self.candidates();
+        let pick = |wanted: usize, other: Option<usize>| {
+            if candidates.contains(&wanted) && Some(wanted) != other {
+                wanted
+            } else {
+                candidates
+                    .iter()
+                    .copied()
+                    .find(|index| Some(*index) != other)
+                    .unwrap_or(0)
+            }
+        };
+        let left = pick(self.split[0], None);
+        let right = if candidates.len() > 1 {
+            pick(self.split[1], Some(left))
+        } else {
+            left
+        };
+        [left, right]
+    }
+
+    /// The images the layout shows, in their places: the split's two
+    /// sides, or every candidate.
+    pub fn on_screen(&self) -> Vec<usize> {
+        match self.layout_shown() {
+            Layout::Split => self.sides().to_vec(),
+            Layout::Side | Layout::Grid => self.candidates(),
+        }
+    }
+
+    /// While flipping, the image shown.
+    pub fn flipped(&self) -> Option<usize> {
+        let on_screen = self.on_screen();
+        self.flipping
+            .then(|| on_screen[self.flip_at.min(on_screen.len() - 1)])
+    }
+
+    /// Show one image at a time, starting with the one picked, or step
+    /// through them while flipping. The details follow the image shown.
+    pub fn flip(&mut self, by: isize) {
+        let on_screen = self.on_screen();
+        let count = on_screen.len() as isize;
+        if self.flipping {
+            let at = self.flip_at.min(on_screen.len() - 1) as isize;
+            self.flip_at = (at + by).rem_euclid(count) as usize;
+        } else {
+            self.flipping = true;
+            self.flip_at = on_screen
+                .iter()
+                .position(|index| *index == self.picked)
+                .unwrap_or(0);
+        }
+        self.picked = on_screen[self.flip_at];
+    }
+
+    /// While flipping, show this image.
+    pub fn flip_to(&mut self, index: usize) {
+        if let Some(at) = self.on_screen().iter().position(|shown| *shown == index) {
+            self.flipping = true;
+            self.flip_at = at;
+            self.picked = index;
+        }
+    }
+
+    /// The letter of the image flipping shows after the current one.
+    pub fn next_flipped(&self) -> Option<usize> {
+        let on_screen = self.on_screen();
+        self.flipping
+            .then(|| on_screen[(self.flip_at.min(on_screen.len() - 1) + 1) % on_screen.len()])
+    }
+
+    /// The label, or else the file name.
+    pub fn name(&self, index: usize) -> String {
+        let entry = &self.images[index];
+        if entry.label.is_empty() {
+            folder::file_name(&entry.path)
+        } else {
+            entry.label.clone()
+        }
+    }
+
+    /// The label, or else the end of the file name, where captures differ:
+    /// NVIDIA's names differ only after the last " - ".
+    pub fn short_name(&self, index: usize) -> String {
+        let entry = &self.images[index];
+        if !entry.label.is_empty() {
+            return entry.label.clone();
+        }
+        let name = folder::file_name(&entry.path);
+        match name.rfind(" - ") {
+            Some(at) if at + 3 < name.len() => format!("…{}", &name[at + 3..]),
+            _ => name,
+        }
+    }
+
+    /// Whether the eye can change: the last candidate stays, and no more
+    /// than four are candidates.
+    pub fn can_toggle(&self, index: usize) -> bool {
+        let count = self.candidates().len();
+        if self.images[index].candidate {
+            count > 1
+        } else {
+            count < MAX_CANDIDATES
+        }
+    }
+
+    /// Make an image a candidate or leave it out. Returns whether it
+    /// changed.
+    pub fn toggle_candidate(&mut self, index: usize) -> bool {
+        if index >= self.images.len() || !self.can_toggle(index) {
+            return false;
+        }
+        let entry = &mut self.images[index];
+        entry.candidate = !entry.candidate;
+        if entry.candidate && !self.sides().contains(&index) {
+            // A new candidate joins the split on the right.
+            self.split[1] = index;
+        }
+        self.list_changed();
+        true
+    }
+
+    /// Add an image at the end, a candidate if there is room. Returns
+    /// whether it was added: not when full or already there.
+    pub fn add(&mut self, path: PathBuf) -> bool {
+        if self.is_full() || self.contains(&path) {
+            return false;
+        }
+        let candidate = self.candidates().len() < MAX_CANDIDATES;
+        self.images.push(Entry::new(path, candidate));
+        self.list_changed();
+        true
+    }
+
+    /// Remove an image; the last one stays. If no candidate is left, the
+    /// first image becomes one.
+    pub fn remove(&mut self, index: usize) -> bool {
+        if index >= self.images.len() || self.images.len() == 1 {
+            return false;
+        }
+        self.images.remove(index);
+        self.remap(|old| match old.cmp(&index) {
+            std::cmp::Ordering::Less => Some(old),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(old - 1),
+        });
+        if !self.images.iter().any(|entry| entry.candidate) {
+            self.images[0].candidate = true;
+        }
+        self.list_changed();
+        true
+    }
+
+    /// Move an image to another place in the order.
+    pub fn move_image(&mut self, from: usize, to: usize) {
+        let count = self.images.len();
+        if from >= count || to >= count || from == to {
+            return;
+        }
+        let entry = self.images.remove(from);
+        self.images.insert(to, entry);
+        self.remap(|old| {
+            Some(if old == from {
+                to
+            } else if from < to && (from + 1..=to).contains(&old) {
+                old - 1
+            } else if to < from && (to..from).contains(&old) {
+                old + 1
+            } else {
+                old
+            })
+        });
+        self.list_changed();
+    }
+
+    /// Swap two images' places, as choosing another pane's image does.
+    /// What was picked, its options and the split's sides follow the
+    /// images.
+    pub fn swap(&mut self, a: usize, b: usize) {
+        let count = self.images.len();
+        if a >= count || b >= count || a == b {
+            return;
+        }
+        self.images.swap(a, b);
+        self.remap(|old| {
+            Some(if old == a {
+                b
+            } else if old == b {
+                a
+            } else {
+                old
+            })
+        });
+        self.flipping = false;
+    }
+
+    /// Choose the image a pane of the tiled layouts shows: the pane's
+    /// image and the chosen one swap places.
+    pub fn choose_in_pane(&mut self, pane_image: usize, chosen: usize) {
+        self.swap(pane_image, chosen);
+    }
+
+    /// Choose a side's image in the split. Choosing the other side's image
+    /// swaps the sides.
+    pub fn choose_side(&mut self, side: usize, chosen: usize) {
+        let mut sides = self.sides();
+        if sides[1 - side] == chosen {
+            sides.swap(0, 1);
+        } else {
+            sides[side] = chosen;
+        }
+        self.split = sides;
+        self.flipping = false;
+    }
+
+    pub fn swap_sides(&mut self) {
+        let [left, right] = self.sides();
+        self.split = [right, left];
+    }
+
+    /// In the split, step the right side through the candidates, past the
+    /// left side's.
+    pub fn step_right(&mut self, by: isize) {
+        let candidates = self.candidates();
+        let [left, right] = self.sides();
+        let others: Vec<usize> = candidates
+            .into_iter()
+            .filter(|index| *index != left)
+            .collect();
+        if others.is_empty() {
+            return;
+        }
+        let at = others.iter().position(|index| *index == right).unwrap_or(0) as isize;
+        let next = (at + by).clamp(0, others.len() as isize - 1) as usize;
+        self.split = [left, others[next]];
+    }
+
+    /// After the order or the candidates changed: stop flipping and close
+    /// the options box, as the panes move.
+    fn list_changed(&mut self) {
+        self.flipping = false;
+        self.options = None;
+        self.picked = self.picked.min(self.images.len() - 1);
+    }
+
+    /// Follow images to their new places after the order changed.
+    fn remap(&mut self, map: impl Fn(usize) -> Option<usize>) {
+        self.picked = map(self.picked).unwrap_or(0);
+        self.options = self.options.and_then(&map);
+        self.split = self.split.map(|side| map(side).unwrap_or(usize::MAX));
+    }
+
+    /// The canvas the images are placed on: wide and tall enough for each
+    /// image the layout shows, at its alignment's scale. `size` gives an
+    /// image's size once decoded.
+    pub fn canvas(&self, size: impl Fn(usize) -> Option<[u32; 2]>) -> Option<[u32; 2]> {
+        self.on_screen()
+            .into_iter()
+            .filter_map(|index| {
+                let scale = self.images[index].alignment.scale;
+                size(index).map(|size| size.map(|side| (side as f32 * scale).round() as u32))
+            })
+            .reduce(|a, b| [a[0].max(b[0]), a[1].max(b[1])])
+            .map(|canvas| canvas.map(|side| side.max(1)))
+    }
+
+    /// The canvas the viewport was last placed on.
+    pub fn placed_canvas(&self) -> Option<[u32; 2]> {
+        self.canvas
+    }
+
+    /// Keep the view's center on the same spot when the canvas grows or
+    /// shrinks, as images centered on it stay put.
+    pub fn place_on(&mut self, canvas: [u32; 2]) {
+        if let (Some(old), Viewport::Zoomed { center, .. }) = (self.canvas, &mut self.viewport) {
+            for axis in 0..2 {
+                center[axis] += (canvas[axis] as f32 - old[axis] as f32) / 2.0;
+            }
+        }
+        self.canvas = Some(canvas);
+    }
+
+    /// Where an image lands in a pane's area.
+    pub fn placement(
+        &self,
+        index: usize,
+        size: [u32; 2],
+        area: Area,
+        canvas: [u32; 2],
+    ) -> Placement {
+        let alignment = self.images[index].alignment;
+        let base = self.viewport.placement(area, canvas);
+        let corner = alignment.canvas_point([0.0, 0.0], size, canvas);
+        Placement {
+            // Whole-pixel corners keep 1:1 and enlarged views sharp.
+            origin: std::array::from_fn(|axis| {
+                (base.origin[axis] + corner[axis] * base.scale).round()
+            }),
+            scale: base.scale * alignment.scale,
+            image: size.map(|side| side as f32),
+        }
+    }
+
+    /// The pixel of an image at a canvas point, if the image covers it.
+    pub fn pixel_at(
+        &self,
+        index: usize,
+        size: [u32; 2],
+        canvas: [u32; 2],
+        point: [f32; 2],
+    ) -> Option<[u32; 2]> {
+        let alignment = self.images[index].alignment;
+        let [x, y] = alignment.image_point(point, size, canvas);
+        (x >= 0.0 && y >= 0.0 && x < size[0] as f32 && y < size[1] as f32)
+            .then(|| [x.floor() as u32, y.floor() as u32])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paths(count: usize) -> Vec<PathBuf> {
+        (0..count)
+            .map(|index| PathBuf::from(format!("Game - 12.18.{index:02}.jxr")))
+            .collect()
+    }
+
+    fn comparison(count: usize) -> Comparison {
+        Comparison::new(paths(count)).unwrap()
+    }
+
+    #[test]
+    fn holds_up_to_eight_and_four_candidates() {
+        let mut more = paths(10);
+        more.insert(2, more[0].clone());
+        let comparison = Comparison::new(more).unwrap();
+        assert_eq!(comparison.images.len(), MAX_IMAGES);
+        assert_eq!(comparison.candidates(), [0, 1, 2, 3]);
+        assert_eq!(letter(7), 'H');
+        assert!(Comparison::new(Vec::new()).is_none());
+    }
+
+    #[test]
+    fn the_layout_follows_the_candidates_until_one_is_chosen() {
+        let mut comparison = comparison(4);
+        assert_eq!(comparison.layout_shown(), Layout::Grid);
+        comparison.layout = Some(Layout::Split);
+        assert_eq!(comparison.layout_shown(), Layout::Split);
+        assert_eq!(comparison.on_screen(), [0, 1]);
+        comparison.toggle_candidate(3);
+        comparison.toggle_candidate(2);
+        comparison.toggle_candidate(1);
+        // One candidate: the split doesn't fit, so it shows alone.
+        assert_eq!(comparison.candidates(), [0]);
+        assert_eq!(comparison.layout_shown(), Layout::Side);
+        assert_eq!(comparison.on_screen(), [0]);
+        assert!(!comparison.toggle_candidate(0), "the last candidate stays");
+        comparison.layout = Some(Layout::Grid);
+        comparison.toggle_candidate(1);
+        assert_eq!(comparison.layout_shown(), Layout::Split);
+    }
+
+    #[test]
+    fn a_fifth_candidate_is_refused() {
+        let mut comparison = comparison(6);
+        assert!(!comparison.can_toggle(4));
+        assert!(!comparison.toggle_candidate(4));
+        comparison.toggle_candidate(1);
+        assert!(comparison.toggle_candidate(4));
+        assert_eq!(comparison.candidates(), [0, 2, 3, 4]);
+    }
+
+    #[test]
+    fn choosing_the_other_sides_image_swaps_the_sides() {
+        let mut comparison = comparison(3);
+        comparison.layout = Some(Layout::Split);
+        assert_eq!(comparison.sides(), [0, 1]);
+        comparison.choose_side(1, 2);
+        assert_eq!(comparison.sides(), [0, 2]);
+        comparison.choose_side(1, 0);
+        assert_eq!(comparison.sides(), [2, 0]);
+        comparison.swap_sides();
+        assert_eq!(comparison.sides(), [0, 2]);
+        // ← and → step the right side past the left one.
+        comparison.step_right(-1);
+        assert_eq!(comparison.sides(), [0, 1]);
+        comparison.step_right(-1);
+        assert_eq!(comparison.sides(), [0, 1]);
+        comparison.step_right(5);
+        assert_eq!(comparison.sides(), [0, 2]);
+    }
+
+    #[test]
+    fn choosing_another_panes_image_swaps_the_panes() {
+        let mut comparison = comparison(4);
+        comparison.picked = 1;
+        comparison.options = Some(3);
+        comparison.choose_in_pane(1, 3);
+        assert_eq!(comparison.images[1].path, paths(4)[3]);
+        assert_eq!(comparison.images[3].path, paths(4)[1]);
+        // The picked image and its options follow it.
+        assert_eq!(comparison.picked, 3);
+        assert_eq!(comparison.options, Some(1));
+    }
+
+    #[test]
+    fn removing_and_moving_keep_what_follows_the_images() {
+        let mut comparison = comparison(5);
+        comparison.picked = 3;
+        comparison.move_image(3, 0);
+        assert_eq!(comparison.images[0].path, paths(5)[3]);
+        assert_eq!(comparison.picked, 0);
+        comparison.move_image(0, 4);
+        assert_eq!(comparison.picked, 4);
+        assert_eq!(comparison.images[4].path, paths(5)[3]);
+        assert!(comparison.remove(4));
+        assert_eq!(comparison.picked, 0);
+        // Removing the only candidate makes the first image one.
+        let mut comparison = Comparison::new(paths(3)).unwrap();
+        comparison.toggle_candidate(0);
+        comparison.toggle_candidate(1);
+        assert_eq!(comparison.candidates(), [2]);
+        comparison.remove(2);
+        assert_eq!(comparison.candidates(), [0]);
+        comparison.remove(0);
+        assert!(!comparison.remove(0), "the last image stays");
+        assert_eq!(comparison.images.len(), 1);
+    }
+
+    #[test]
+    fn added_images_are_candidates_while_there_is_room() {
+        let mut comparison = comparison(3);
+        assert!(comparison.add(PathBuf::from("d.png")));
+        assert!(!comparison.add(PathBuf::from("d.png")));
+        assert!(comparison.add(PathBuf::from("e.png")));
+        assert_eq!(comparison.candidates(), [0, 1, 2, 3]);
+        for name in ["f", "g", "h", "i"] {
+            comparison.add(PathBuf::from(name));
+        }
+        assert_eq!(comparison.images.len(), MAX_IMAGES);
+    }
+
+    #[test]
+    fn flipping_steps_through_the_images_the_layout_shows() {
+        let mut comparison = comparison(4);
+        comparison.layout = Some(Layout::Split);
+        comparison.choose_side(1, 2);
+        comparison.picked = 2;
+        comparison.flip(1);
+        assert_eq!(comparison.flipped(), Some(2), "starts at the picked image");
+        assert_eq!(comparison.next_flipped(), Some(0));
+        comparison.flip(1);
+        assert_eq!(comparison.flipped(), Some(0));
+        assert_eq!(comparison.picked, 0, "the details follow");
+        comparison.flip(-1);
+        assert_eq!(comparison.flipped(), Some(2));
+        comparison.flipping = false;
+        assert_eq!(comparison.flipped(), None);
+    }
+
+    #[test]
+    fn short_names_keep_the_end_of_a_capture_name() {
+        let mut comparison = Comparison::new([
+            PathBuf::from("Cyberpunk 2077 Screenshot 2026.11.29 - 12.18.20.56.jxr"),
+            PathBuf::from("plain.png"),
+        ])
+        .unwrap();
+        assert_eq!(comparison.short_name(0), "…12.18.20.56.jxr");
+        assert_eq!(comparison.short_name(1), "plain.png");
+        comparison.images[1].label = "AVIF q90".to_owned();
+        assert_eq!(comparison.name(1), "AVIF q90");
+        assert_eq!(comparison.short_name(1), "AVIF q90");
+    }
+
+    const AREA: Area = Area {
+        left: 0.0,
+        top: 0.0,
+        width: 1920.0,
+        height: 1080.0,
+    };
+
+    #[test]
+    fn aligned_images_meet_on_the_canvas() {
+        let mut comparison = comparison(2);
+        // A 2560-wide shot at 150% beside a 3840-wide one.
+        comparison.images[1].alignment.scale = 1.5;
+        let sizes = [[3840, 2160], [2560, 1440]];
+        let canvas = comparison.canvas(|index| Some(sizes[index])).unwrap();
+        assert_eq!(canvas, [3840, 2160]);
+        let big = comparison.placement(0, sizes[0], AREA, canvas);
+        let small = comparison.placement(1, sizes[1], AREA, canvas);
+        assert_eq!(big.rectangle(), small.rectangle());
+        // The same canvas point reads matching pixels.
+        let point = [1920.0, 1080.0];
+        assert_eq!(
+            comparison.pixel_at(0, sizes[0], canvas, point),
+            Some([1920, 1080])
+        );
+        assert_eq!(
+            comparison.pixel_at(1, sizes[1], canvas, point),
+            Some([1280, 720])
+        );
+
+        // Moving it 10 of its pixels right moves it 15 canvas pixels.
+        comparison.images[1].alignment.offset = [10.0, 0.0];
+        assert_eq!(
+            comparison.pixel_at(1, sizes[1], canvas, point),
+            Some([1270, 720])
+        );
+        comparison
+            .viewport
+            .zoom_to(1.0, AREA.center(), AREA, canvas);
+        let moved = comparison.placement(1, sizes[1], AREA, canvas);
+        let still = comparison.placement(0, sizes[0], AREA, canvas);
+        assert_eq!(moved.origin[0] - still.origin[0], 15.0);
+        assert_eq!(moved.scale, 1.5);
+    }
+
+    #[test]
+    fn a_smaller_image_sits_in_the_middle() {
+        let comparison = comparison(2);
+        let sizes = [[3840, 2160], [1920, 1080]];
+        let canvas = comparison.canvas(|index| Some(sizes[index])).unwrap();
+        let point = [1920.5, 1080.5];
+        assert_eq!(
+            comparison.pixel_at(1, sizes[1], canvas, point),
+            Some([960, 540])
+        );
+        assert_eq!(comparison.pixel_at(1, sizes[1], canvas, [10.0, 10.0]), None);
+    }
+
+    #[test]
+    fn the_view_stays_on_its_spot_when_the_canvas_grows() {
+        let mut comparison = comparison(2);
+        comparison.place_on([1920, 1080]);
+        comparison.viewport = Viewport::Zoomed {
+            scale: 1.0,
+            center: [100.0, 100.0],
+        };
+        comparison.place_on([3840, 2160]);
+        assert_eq!(
+            comparison.viewport,
+            Viewport::Zoomed {
+                scale: 1.0,
+                center: [1060.0, 640.0]
+            }
+        );
+    }
+}

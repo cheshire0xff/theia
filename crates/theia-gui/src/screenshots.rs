@@ -1,0 +1,498 @@
+//! Headless screenshots of the views, to check their layout by eye without
+//! opening a window. They draw with the app's own renderer into an SDR
+//! texture and are written to `target/screenshots`. Run them with
+//! `cargo test -p theia-gui screenshots -- --ignored`.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use egui::{Event, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
+use egui_wgpu::wgpu;
+use theia_codecs::{Analysis, DecodedImage, Samples, SourceFormat, SourceInfo, analyze};
+use theia_core::color::{ColorDescription, ColorOrigin, Output, Viewing};
+use theia_render_wgpu::gfx::pipeline::ImageUniform;
+use theia_render_wgpu::gfx::texture::{GfxTexture, optional_features};
+
+use crate::compare::Layout;
+use crate::gpu::{FrameDraw, ImageDraw, Renderer};
+use crate::loader::LoadedImage;
+use crate::session::{CompareTab, Page, Session};
+use crate::theme::{self, Accent, tone};
+use crate::views::{self, Compared, Current, Frame, Stats};
+
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+/// A test picture: a sky, a sun and hills, tinted per image.
+fn picture(name: &str, size: [u32; 2], tint: [f32; 3]) -> LoadedImage {
+    let [width, height] = size;
+    let mut samples = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let (u, v) = (x as f32 / width as f32, y as f32 / height as f32);
+            let hill = 0.62 + 0.06 * (u * 11.0).sin() + 0.03 * (u * 23.0).cos();
+            let sun = ((u - 0.62).powi(2) + (v - 0.45).powi(2)).sqrt();
+            let rgb = if v > hill {
+                [0.08, 0.06, 0.12]
+            } else if sun < 0.05 {
+                [1.0, 0.97, 0.9]
+            } else {
+                let glow = (0.3 - sun).max(0.0) * 2.0;
+                [
+                    0.15 + 0.8 * v + glow,
+                    0.2 + 0.5 * v + glow * 0.7,
+                    0.45 + 0.2 * v,
+                ]
+            };
+            for (channel, value) in rgb.iter().enumerate() {
+                samples.push(((value * tint[channel]).clamp(0.0, 1.0) * 255.0) as u8);
+            }
+            samples.push(255);
+        }
+    }
+    LoadedImage {
+        image: Arc::new(DecodedImage {
+            path: PathBuf::from(name),
+            width,
+            height,
+            samples: Samples::U8(samples),
+            color: ColorDescription::srgb(ColorOrigin::FormatDefault),
+            source: SourceInfo::new(SourceFormat::Png, 8),
+        }),
+        file_bytes: 3_250_000,
+        decode_time: Duration::ZERO,
+    }
+}
+
+const NAMES: [&str; 5] = [
+    "Cyberpunk 2077 Screenshot 2026.11.29 - 12.18.20.56.jxr",
+    "Cyberpunk 2077 Screenshot 2026.11.29 - 12.18.20.56.avif",
+    "Cyberpunk 2077 Screenshot 2026.11.29 - 12.18.20.56 enhanced.png",
+    "Cyberpunk 2077 Screenshot 2026.11.29 - 12.18.20.56.jpg",
+    "Cyberpunk 2077 Screenshot 2026.11.29 - 12.19.02.11.jxr",
+];
+
+const TINTS: [[f32; 3]; 5] = [
+    [1.0, 1.0, 1.0],
+    [0.9, 1.0, 1.1],
+    [1.15, 0.95, 0.85],
+    [0.8, 0.9, 1.2],
+    [1.0, 0.8, 1.0],
+];
+
+struct Shooter {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    images: Vec<LoadedImage>,
+    analyses: Vec<Analysis>,
+    textures: Vec<GfxTexture>,
+    renderer: Renderer,
+    folder: PathBuf,
+}
+
+impl Shooter {
+    fn new() -> Option<Self> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        }))
+        .ok()?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_features: adapter.features() & optional_features(),
+            ..Default::default()
+        }))
+        .expect("the GPU adapter starts a device");
+        let images: Vec<LoadedImage> = NAMES
+            .iter()
+            .zip(TINTS)
+            .enumerate()
+            .map(|(index, (name, tint))| {
+                // One smaller shot, as a 2560-wide capture beside 3840-wide ones.
+                let size = if index == 2 { [640, 360] } else { [960, 540] };
+                picture(name, size, tint)
+            })
+            .collect();
+        let analyses = images
+            .iter()
+            .map(|loaded| analyze(&loaded.image, &loaded.image.color))
+            .collect();
+        let renderer = Renderer::new(&device, FORMAT, [1, 1]);
+        let textures = images
+            .iter()
+            .map(|loaded| {
+                renderer
+                    .upload(&device, &queue, &loaded.image)
+                    .expect("fits")
+            })
+            .collect();
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/screenshots");
+        std::fs::create_dir_all(&folder).ok()?;
+        Some(Self {
+            device,
+            queue,
+            images,
+            analyses,
+            textures,
+            renderer,
+            folder,
+        })
+    }
+
+    fn session(&self, page: Page, count: usize) -> Session {
+        let mut session = Session::new(Viewing::default());
+        session.files = self
+            .images
+            .iter()
+            .map(|loaded| loaded.image.path.clone())
+            .collect();
+        session.page = Page::Image;
+        session.marks = session.files[..count].to_vec();
+        if page == Page::Compare {
+            assert!(session.start_comparing());
+        }
+        session
+    }
+
+    /// Run frames with the events of each, then draw the last into
+    /// `name.png`, `size` points large at `scale` pixels per point.
+    fn shoot(
+        &mut self,
+        name: &str,
+        session: &mut Session,
+        size: [f32; 2],
+        scale: f32,
+        frames: Vec<Vec<Event>>,
+    ) {
+        let ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&ctx);
+        let accent = Accent::from_rgb([0x00, 0x78, 0xd4]);
+        theme::install(&ctx, accent);
+        let pixels = [(size[0] * scale) as u32, (size[1] * scale) as u32];
+        self.renderer.resize(&self.device, pixels);
+        let target = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Screenshot"),
+            size: wgpu::Extent3d {
+                width: pixels[0],
+                height: pixels[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        // Icons load in the first frames; then the given ones.
+        let mut all = vec![Vec::new(), Vec::new()];
+        all.extend(frames);
+        all.push(Vec::new());
+        for (number, events) in all.into_iter().enumerate() {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(size[0], size[1]))),
+                // Half a second a frame, so popups have faded in.
+                time: Some(number as f64 * 0.5),
+                events,
+                viewports: std::iter::once((
+                    egui::ViewportId::ROOT,
+                    egui::ViewportInfo {
+                        native_pixels_per_point: Some(scale),
+                        ..Default::default()
+                    },
+                ))
+                .collect(),
+                ..RawInput::default()
+            };
+            let images = &self.images;
+            let analyses = &self.analyses;
+            let mut panes = Vec::new();
+            let mut image_area = None;
+            let output = ctx.run_ui(input, |ui| {
+                let compared: HashMap<PathBuf, Compared<'_>> = images
+                    .iter()
+                    .zip(analyses)
+                    .map(|(loaded, analysis)| {
+                        (
+                            loaded.image.path.clone(),
+                            Compared {
+                                current: Current::Ready(loaded),
+                                stats: Stats::Ready(analysis),
+                            },
+                        )
+                    })
+                    .collect();
+                let index = session.index;
+                let mut frame = Frame {
+                    session: &mut *session,
+                    current: Current::Ready(&images[index]),
+                    stats: Stats::Ready(&analyses[index]),
+                    accent,
+                    output: Output::Sdr,
+                    ui_white_nits: 203.0,
+                    peak_nits: Some(203.0),
+                    system_peak_nits: Some(993.5),
+                    system_sdr_white: true,
+                    fullscreen: false,
+                    control_focused: false,
+                    notice: None,
+                    actions: Vec::new(),
+                    image_area: None,
+                    compared,
+                    panes: Vec::new(),
+                };
+                views::show(ui, &mut frame);
+                panes = std::mem::take(&mut frame.panes);
+                image_area = frame.image_area;
+            });
+            let jobs = ctx.tessellate(output.shapes, output.pixels_per_point);
+            let mut textures_delta = output.textures_delta;
+            let mut draws = Vec::new();
+            let mut add = |path: &Path,
+                           rectangle: [f32; 4],
+                           placed_scale: f32,
+                           clip: crate::viewport::Area| {
+                let index = self
+                    .images
+                    .iter()
+                    .position(|loaded| loaded.image.path == path)
+                    .expect("a test image");
+                let loaded = &self.images[index];
+                let uniform = ImageUniform::new(&loaded.image.color, &session.viewing, Output::Sdr)
+                    .placed(rectangle, pixels, placed_scale);
+                let left = clip.left.max(0.0).round() as u32;
+                let top = clip.top.max(0.0).round() as u32;
+                draws.push(ImageDraw {
+                    texture: &self.textures[index],
+                    uniform,
+                    area: [
+                        left,
+                        top,
+                        ((clip.left + clip.width).round() as u32).saturating_sub(left),
+                        ((clip.top + clip.height).round() as u32).saturating_sub(top),
+                    ],
+                });
+            };
+            for pane in &panes {
+                add(
+                    &pane.path,
+                    pane.placement.rectangle(),
+                    pane.placement.scale,
+                    pane.clip,
+                );
+            }
+            if session.page == Page::Image
+                && let Some(area) = image_area
+            {
+                let loaded = &self.images[session.index];
+                let placement = session
+                    .viewport
+                    .placement(area, [loaded.image.width, loaded.image.height]);
+                add(
+                    &loaded.image.path,
+                    placement.rectangle(),
+                    placement.scale,
+                    area,
+                );
+            }
+            let panel = [tone::PANEL.r(), tone::PANEL.g(), tone::PANEL.b()]
+                .map(|channel| f64::from(theme::linear_from_srgb(channel)));
+            self.renderer.render(
+                &self.device,
+                &self.queue,
+                &view,
+                pixels,
+                &FrameDraw {
+                    paint_jobs: &jobs,
+                    textures_delta: &textures_delta,
+                    pixels_per_point: output.pixels_per_point,
+                    images: draws,
+                    ui_brightness: 1.0,
+                    background: panel,
+                },
+            );
+            textures_delta.clear();
+        }
+        self.save(&target, pixels, &self.folder.join(format!("{name}.png")));
+    }
+
+    fn save(&self, target: &wgpu::Texture, [width, height]: [u32; 2], path: &Path) {
+        let row_bytes = (width * 4).next_multiple_of(256);
+        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Screenshot Readback"),
+            size: u64::from(row_bytes * height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        encoder.copy_texture_to_buffer(
+            target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row_bytes),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        self.queue.submit([encoder.finish()]);
+        let slice = readback.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |result| {
+            result.expect("readback buffer maps");
+        });
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("GPU finishes");
+        let bytes = slice.get_mapped_range().expect("readback buffer is mapped");
+        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+        for row in bytes.chunks(row_bytes as usize) {
+            pixels.extend_from_slice(&row[..(width * 4) as usize]);
+        }
+        let file = std::fs::File::create(path).expect("the screenshot is written");
+        let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .and_then(|mut writer| writer.write_image_data(&pixels))
+            .expect("the PNG is written");
+    }
+}
+
+fn hover(x: f32, y: f32) -> Vec<Event> {
+    vec![Event::PointerMoved(pos2(x, y))]
+}
+
+fn click(x: f32, y: f32) -> Vec<Vec<Event>> {
+    let button = |pressed| Event::PointerButton {
+        pos: pos2(x, y),
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    vec![hover(x, y), vec![button(true)], vec![button(false)]]
+}
+
+#[test]
+#[ignore = "writes screenshots for checking the layout by eye"]
+fn screenshots() {
+    let Some(mut shooter) = Shooter::new() else {
+        eprintln!("no GPU adapter: no screenshots");
+        return;
+    };
+    let size = [1440.0, 900.0];
+
+    // The image view with three images marked.
+    let mut session = shooter.session(Page::Image, 3);
+    session.index = 1;
+    shooter.shoot("image-marked", &mut session, size, 1.0, Vec::new());
+    // The narrowest window.
+    shooter.shoot(
+        "image-narrowest",
+        &mut session,
+        [720.0, 480.0],
+        1.0,
+        Vec::new(),
+    );
+    let mut narrow = shooter.session(Page::Compare, 3);
+    shooter.shoot(
+        "compare-narrowest",
+        &mut narrow,
+        [720.0, 480.0],
+        1.0,
+        Vec::new(),
+    );
+
+    // The grid of four, and with the details open on a pixel.
+    let mut session = shooter.session(Page::Compare, 4);
+    shooter.shoot(
+        "compare-grid",
+        &mut session,
+        size,
+        1.0,
+        vec![hover(400.0, 300.0)],
+    );
+    session.compare_details_open = true;
+    session.comparison.as_mut().unwrap().picked = 1;
+    shooter.shoot(
+        "compare-grid-details",
+        &mut session,
+        size,
+        1.0,
+        vec![hover(400.0, 300.0)],
+    );
+
+    // Three candidates: the grid's fourth cell adds an image.
+    let mut session = shooter.session(Page::Compare, 3);
+    session.comparison.as_mut().unwrap().images[2]
+        .alignment
+        .scale = 1.5;
+    shooter.shoot("compare-grid-three", &mut session, size, 1.0, Vec::new());
+
+    // Side by side, in a narrow window, at 125%.
+    let mut session = shooter.session(Page::Compare, 3);
+    session.comparison.as_mut().unwrap().layout = Some(Layout::Side);
+    shooter.shoot(
+        "compare-side-narrow",
+        &mut session,
+        [1000.0, 640.0],
+        1.25,
+        Vec::new(),
+    );
+
+    // The split, then its right image's options, labeled.
+    let mut session = shooter.session(Page::Compare, 2);
+    shooter.shoot(
+        "compare-split",
+        &mut session,
+        size,
+        1.0,
+        vec![hover(900.0, 400.0)],
+    );
+    {
+        let comparison = session.comparison.as_mut().unwrap();
+        comparison.images[1].label = "AVIF q90".to_owned();
+        comparison.images[1].alignment.offset = [4.0, -2.0];
+        comparison.options = Some(1);
+    }
+    shooter.shoot("compare-split-options", &mut session, size, 1.0, Vec::new());
+
+    // Flipping, and the split's drop-down open.
+    let mut session = shooter.session(Page::Compare, 3);
+    session.comparison.as_mut().unwrap().layout = Some(Layout::Split);
+    shooter.shoot(
+        "compare-split-menu",
+        &mut session,
+        size,
+        1.0,
+        click(120.0, 74.0),
+    );
+    session.comparison.as_mut().unwrap().flip(1);
+    shooter.shoot("compare-flip", &mut session, size, 1.0, Vec::new());
+
+    // The Images tab with one left out, and the folder's images to add.
+    let mut session = shooter.session(Page::Compare, 4);
+    session.compare_details_open = true;
+    session.compare_tab = CompareTab::Images;
+    session.compare_adding = true;
+    {
+        let comparison = session.comparison.as_mut().unwrap();
+        comparison.toggle_candidate(3);
+        comparison.images[0].label = "Original".to_owned();
+    }
+    shooter.shoot("compare-images", &mut session, size, 1.0, Vec::new());
+    session.compare_tab = CompareTab::Viewing;
+    shooter.shoot("compare-viewing", &mut session, size, 1.0, Vec::new());
+}

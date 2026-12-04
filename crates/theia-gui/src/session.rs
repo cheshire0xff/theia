@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use theia_core::color::{ProfilePreset, Viewing};
 
+use crate::compare::{Comparison, MAX_IMAGES};
 use crate::folder;
 use crate::viewport::{Area, Viewport};
 
@@ -14,6 +15,7 @@ pub enum Page {
     /// in step 7.
     Start,
     Image,
+    Compare,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -30,6 +32,26 @@ impl DetailsTab {
         match self {
             Self::Inspect => "Inspect",
             Self::Image => "Image",
+            Self::Viewing => "Viewing",
+        }
+    }
+}
+
+/// The compare view's details tabs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CompareTab {
+    Inspect,
+    Images,
+    Viewing,
+}
+
+impl CompareTab {
+    pub const ALL: [Self; 3] = [Self::Inspect, Self::Images, Self::Viewing];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Inspect => "Inspect",
+            Self::Images => "Images",
             Self::Viewing => "Viewing",
         }
     }
@@ -73,6 +95,17 @@ pub struct Session {
     /// The display's peak in nits, set by hand over what the system
     /// reports (FR-3.7).
     pub peak_override: Option<f32>,
+    /// Images marked for comparing, in the order marked. They stay while
+    /// stepping.
+    pub marks: Vec<PathBuf>,
+    /// The comparison the compare view shows, kept when going back to the
+    /// image view.
+    pub comparison: Option<Comparison>,
+    /// The compare view keeps its own details, open or not, and tab.
+    pub compare_details_open: bool,
+    pub compare_tab: CompareTab,
+    /// Whether the Images tab lists the folder's images to add.
+    pub compare_adding: bool,
 }
 
 impl Session {
@@ -93,6 +126,11 @@ impl Session {
             pins_size: None,
             histogram_log: false,
             peak_override: None,
+            marks: Vec::new(),
+            comparison: None,
+            compare_details_open: false,
+            compare_tab: CompareTab::Inspect,
+            compare_adding: false,
         }
     }
 
@@ -135,6 +173,10 @@ impl Session {
     }
 
     fn set_files(&mut self, folder: Option<PathBuf>, files: Vec<PathBuf>, index: usize) {
+        // Marks belong to a folder; the comparison stays.
+        if folder != self.folder {
+            self.marks.clear();
+        }
         self.folder = folder;
         self.files = files;
         self.index = index;
@@ -159,10 +201,27 @@ impl Session {
         }
     }
 
-    /// The paths to keep decoded, most wanted first: the current image,
-    /// then the next and the previous for stepping (FR-4.3).
+    /// The paths to keep decoded, most wanted first: in the compare view,
+    /// the images on screen, then the comparison's others; then the
+    /// current image, the next and the previous for stepping (FR-4.3).
     pub fn wanted(&self) -> Vec<PathBuf> {
         let mut wanted = Vec::with_capacity(3);
+        if self.page == Page::Compare
+            && let Some(comparison) = &self.comparison
+        {
+            let on_screen = comparison.on_screen();
+            let others = (0..comparison.images.len()).filter(|index| !on_screen.contains(index));
+            for index in on_screen.iter().copied().chain(others) {
+                wanted.push(comparison.images[index].path.clone());
+            }
+            // Going back shows the image at once.
+            if let Some(current) = self.current()
+                && !wanted.iter().any(|path| path == current)
+            {
+                wanted.push(current.to_owned());
+            }
+            return wanted;
+        }
         for offset in [0isize, 1, -1] {
             let index = self.index as isize + offset;
             if let Some(path) = usize::try_from(index)
@@ -183,6 +242,85 @@ impl Session {
             self.viewport = Viewport::Fit;
             self.inspect_at = None;
         }
+    }
+}
+
+impl Session {
+    pub fn is_marked(&self, path: &Path) -> bool {
+        self.marks.iter().any(|marked| marked == path)
+    }
+
+    /// Mark the current image for comparing, or unmark it. A ninth mark is
+    /// refused. Returns whether the marks changed.
+    pub fn toggle_mark(&mut self) -> bool {
+        let Some(current) = self.current().map(Path::to_owned) else {
+            return false;
+        };
+        if self.is_marked(&current) {
+            self.marks.retain(|marked| *marked != current);
+        } else if self.marks.len() < MAX_IMAGES {
+            self.marks.push(current);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// The image to compare the current one with when nothing is marked:
+    /// the one with the same name in another format, or else the next
+    /// image, or the previous one at the end.
+    fn partner(&self) -> Option<PathBuf> {
+        let current = self.current()?;
+        let stem = current.file_stem()?;
+        let same_name = self
+            .files
+            .iter()
+            .find(|file| *file != current && file.file_stem() == Some(stem));
+        same_name
+            .or_else(|| self.files.get(self.index + 1))
+            .or_else(|| {
+                self.index
+                    .checked_sub(1)
+                    .and_then(|index| self.files.get(index))
+            })
+            .cloned()
+    }
+
+    /// Compare the marked images in the order marked, or with nothing
+    /// marked the current image and its partner. One marked image is
+    /// compared with the current one, or with its partner while it is the
+    /// current one. A comparison of the same
+    /// images is taken up again, labels and alignment kept. Returns whether
+    /// the compare view opened.
+    pub fn start_comparing(&mut self) -> bool {
+        let paths = match self.marks.as_slice() {
+            [] => match (self.current(), self.partner()) {
+                (Some(current), Some(partner)) => vec![current.to_owned(), partner],
+                _ => return false,
+            },
+            [marked] => {
+                let other = match self.current() {
+                    Some(current) if current != marked => Some(current.to_owned()),
+                    _ => self.partner(),
+                };
+                match other {
+                    Some(other) => vec![marked.clone(), other],
+                    None => return false,
+                }
+            }
+            _ => self.marks.clone(),
+        };
+        let same = self
+            .comparison
+            .as_ref()
+            .is_some_and(|comparison| comparison.holds_exactly(&paths));
+        if !same {
+            self.comparison = Comparison::new(paths);
+        }
+        if self.comparison.is_some() {
+            self.page = Page::Compare;
+        }
+        self.comparison.is_some()
     }
 }
 
@@ -299,6 +437,117 @@ mod tests {
         assert!(session.pin([0, 0], [50, 100]));
         assert_eq!(session.pins_for([50, 100]).len(), 1);
         assert!(session.pins_for(size).is_empty());
+    }
+
+    #[test]
+    fn marks_stay_while_stepping_and_stop_at_eight() {
+        let mut session = session_with(10);
+        session.page = Page::Image;
+        for _ in 0..9 {
+            session.toggle_mark();
+            session.step(1);
+        }
+        assert_eq!(session.marks.len(), MAX_IMAGES);
+        assert!(!session.toggle_mark(), "a ninth mark is refused");
+        session.go_to(3);
+        assert!(session.toggle_mark());
+        assert_eq!(session.marks.len(), MAX_IMAGES - 1);
+        assert!(!session.is_marked(Path::new("03.png")));
+    }
+
+    #[test]
+    fn c_compares_the_marks_or_the_other_format() {
+        let mut session = Session::new(Viewing::default());
+        session.files = ["01a.jxr", "01a.avif", "01b.png", "02.png"]
+            .map(PathBuf::from)
+            .to_vec();
+        session.page = Page::Image;
+        session.index = 0;
+        assert!(session.start_comparing());
+        assert_eq!(session.page, Page::Compare);
+        let paths = |session: &Session| {
+            session
+                .comparison
+                .as_ref()
+                .unwrap()
+                .images
+                .iter()
+                .map(|entry| entry.path.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(paths(&session), ["01a.jxr", "01a.avif"].map(PathBuf::from));
+
+        // Without another format, the next image; at the end, the previous.
+        session.index = 2;
+        session.start_comparing();
+        assert_eq!(paths(&session), ["01b.png", "02.png"].map(PathBuf::from));
+        // The same two images again are the same comparison.
+        session.index = 3;
+        session.start_comparing();
+        assert_eq!(paths(&session), ["01b.png", "02.png"].map(PathBuf::from));
+        session.comparison = None;
+        session.start_comparing();
+        assert_eq!(paths(&session), ["02.png", "01b.png"].map(PathBuf::from));
+
+        // Marks, in the order marked; the same images keep their labels.
+        session.marks = ["02.png", "01a.jxr", "01b.png"].map(PathBuf::from).to_vec();
+        session.start_comparing();
+        assert_eq!(paths(&session), session.marks);
+        session.comparison.as_mut().unwrap().images[0].label = "kept".to_owned();
+        session.page = Page::Image;
+        session.start_comparing();
+        assert_eq!(session.comparison.as_ref().unwrap().images[0].label, "kept");
+
+        // In the compare view, its images are wanted first, then the image
+        // view's.
+        session.index = 1;
+        assert_eq!(&session.wanted()[..3], &session.marks[..]);
+        assert_eq!(session.wanted()[3..], [PathBuf::from("01a.avif")]);
+    }
+
+    #[test]
+    fn one_mark_is_compared_with_the_current_image_or_its_partner() {
+        let mut session = session_with(5);
+        session.page = Page::Image;
+        session.index = 1;
+        session.toggle_mark();
+        session.go_to(3);
+        assert!(session.start_comparing());
+        let paths = |session: &Session| {
+            session
+                .comparison
+                .as_ref()
+                .unwrap()
+                .images
+                .iter()
+                .map(|entry| entry.path.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(paths(&session), ["01.png", "03.png"].map(PathBuf::from));
+        // On the marked image itself, its partner.
+        session.page = Page::Image;
+        session.go_to(1);
+        session.start_comparing();
+        assert_eq!(paths(&session), ["01.png", "02.png"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn marks_clear_in_another_folder() {
+        let mut session = session_with(3);
+        session.folder = Some(PathBuf::from("x"));
+        session.marks = vec![PathBuf::from("00.png")];
+        session.set_files(Some(PathBuf::from("x")), session.files.clone(), 1);
+        assert_eq!(session.marks.len(), 1, "the same folder keeps them");
+        session.set_files(Some(PathBuf::from("y")), session.files.clone(), 0);
+        assert!(session.marks.is_empty());
+    }
+
+    #[test]
+    fn a_lone_image_has_nothing_to_compare_with() {
+        let mut session = session_with(1);
+        session.page = Page::Image;
+        assert!(!session.start_comparing());
+        assert_eq!(session.page, Page::Image);
     }
 
     #[test]

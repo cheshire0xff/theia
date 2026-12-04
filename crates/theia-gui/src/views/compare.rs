@@ -1,0 +1,1616 @@
+//! The compare view (FR-6): the comparison's candidates in a split, side by
+//! side or a 2×2 grid, or one at a time while flipping, with a bar above
+//! each image, one shared zoom and pan, and the details sidebar. See
+//! docs/design/README.md, Compare View.
+
+use egui::{
+    Align, Align2, Color32, Context, CornerRadius, CursorIcon, Event, Frame as Panel, Key,
+    Layout as EguiLayout, Margin, Modifiers, MouseWheelUnit, PointerButton, Popup, Rect, Response,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
+};
+
+use super::{Action, Current, Frame, PaneDraw, compare_details, details};
+use crate::compare::{Alignment, Comparison, Layout, letter};
+use crate::folder;
+use crate::icons::Icon;
+use crate::session::{CompareTab, Page};
+use crate::theme::{self, Accent, tone};
+use crate::viewport::{Area, KEY_STEP, Viewport, WHEEL_STEP};
+use crate::widgets;
+
+/// The bar above each image, in points.
+const BAR: f32 = 36.0;
+/// Between the grid's and the columns' tiles.
+const GAP: f32 = 2.0;
+/// Panes narrower than this name images by the end of the file name.
+const FULL_NAME_MIN_WIDTH: f32 = 360.0;
+/// The options box's width.
+const OPTIONS_WIDTH: f32 = 340.0;
+/// The grid's empty cell, which adds an image.
+const EMPTY_CELL: Color32 = Color32::from_rgb(0x0f, 0x0f, 0x0f);
+
+pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
+    // Out of the session while the frame works on it, so the comparison
+    // and the rest of the frame can be borrowed apart.
+    let Some(mut comparison) = frame.session.comparison.take() else {
+        frame.session.page = Page::Image;
+        return;
+    };
+    keys(ui.ctx(), frame, &mut comparison);
+    if !frame.fullscreen {
+        top_bar(ui, frame, &mut comparison);
+    }
+    if frame.session.compare_details_open {
+        egui::Panel::right("details")
+            .resizable(true)
+            .default_size(420.0)
+            .size_range(320.0..=720.0)
+            .frame(Panel::NONE.fill(tone::PAGE))
+            .show(ui, |ui| compare_details::show(ui, frame, &mut comparison));
+    }
+    let mut anchor = None;
+    egui::CentralPanel::default()
+        .frame(Panel::NONE)
+        .show(ui, |ui| anchor = stage(ui, frame, &mut comparison));
+    // The options box closes with its pane, such as when the layout or
+    // flipping takes the pane off screen, so Esc isn't spent on it.
+    if anchor.is_none() {
+        comparison.options = None;
+    }
+    // The panes are placed; what changes after this shows next frame.
+    let placed = comparison.clone();
+    if let (Some(index), Some(anchor)) = (comparison.options, anchor) {
+        options_box(ui.ctx(), frame.accent, &mut comparison, index, anchor);
+    }
+    if comparison != placed {
+        ui.ctx().request_repaint();
+    }
+    frame.session.comparison = Some(comparison);
+}
+
+/// The compare view's keys (docs/design/README.md, Keyboard and Mouse).
+fn keys(ctx: &Context, frame: &mut Frame<'_>, comparison: &mut Comparison) {
+    let back_button = ctx.input(|input| input.pointer.button_pressed(PointerButton::Extra1));
+    // While a control has keyboard focus, such as the label field, the
+    // keys are its own.
+    if frame.control_focused || ctx.egui_wants_keyboard_input() {
+        if back_button {
+            go_back(frame, comparison);
+        }
+        return;
+    }
+    let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+    if comparison.layout_shown() == Layout::Split && !comparison.flipping {
+        if pressed(Key::ArrowRight) {
+            comparison.step_right(1);
+        }
+        if pressed(Key::ArrowLeft) {
+            comparison.step_right(-1);
+        }
+    }
+    // Shift+Space first: plain Space would match it too.
+    if ctx.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::Space)) {
+        comparison.flip(-1);
+    }
+    if pressed(Key::Space) {
+        comparison.flip(1);
+    }
+    let session = &mut *frame.session;
+    if pressed(Key::I) {
+        session.compare_details_open = !session.compare_details_open;
+    }
+    if pressed(Key::S) {
+        session.viewing.sdr_preview = !session.viewing.sdr_preview;
+    }
+    if pressed(Key::E) {
+        session.viewing.exposure_stops = 0.0;
+    }
+    // An open drop-down takes Esc itself, to close.
+    let escape = !egui::Popup::is_any_open(ctx) && pressed(Key::Escape);
+    if escape || back_button {
+        go_back(frame, comparison);
+    }
+}
+
+/// Esc: close the options box, then leave flipping, then full screen,
+/// then go back to the image view.
+fn go_back(frame: &mut Frame<'_>, comparison: &mut Comparison) {
+    if comparison.options.is_some() {
+        comparison.options = None;
+    } else if comparison.flipping {
+        comparison.flipping = false;
+    } else if frame.fullscreen {
+        frame.actions.push(Action::SetFullscreen(false));
+    } else {
+        frame.session.page = Page::Image;
+    }
+}
+
+/// "3 of 4 images": the candidates and all images.
+pub(super) fn count_text(comparison: &Comparison) -> String {
+    let all = comparison.images.len();
+    let candidates = comparison.candidates().len();
+    let images = if all == 1 { "image" } else { "images" };
+    if candidates == all {
+        format!("{all} {images}")
+    } else {
+        format!("{candidates} of {all} {images}")
+    }
+}
+
+fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
+    let accent = frame.accent;
+    egui::Panel::top("top_bar")
+        .exact_size(56.0)
+        .resizable(false)
+        .show_separator_line(false)
+        .frame(
+            Panel::NONE
+                .fill(tone::PAGE)
+                .inner_margin(Margin::symmetric(12, 8)),
+        )
+        .show(ui, |ui| {
+            let count = count_text(comparison);
+            let ((back, list), ()) = egui::Sides::new().shrink_left().truncate().show(
+                ui,
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let back = widgets::icon_button(
+                        ui,
+                        accent,
+                        Icon::Back,
+                        "Back to the image (Esc)",
+                        false,
+                    )
+                    .clicked();
+                    widgets::label(ui, "Compare", theme::strong(theme::HEADING), tone::TEXT);
+                    let list = widgets::text_button(ui, accent, &count, None)
+                        .on_hover_text("The images in this comparison")
+                        .clicked();
+                    (back, list)
+                },
+                |ui| {
+                    // Laid out right to left.
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let session = &mut *frame.session;
+                    if widgets::icon_button(
+                        ui,
+                        accent,
+                        Icon::Details,
+                        "Details (I)",
+                        session.compare_details_open,
+                    )
+                    .clicked()
+                    {
+                        session.compare_details_open = !session.compare_details_open;
+                    }
+                    widgets::bar_separator(ui);
+                    zoom_controls(ui, accent, comparison);
+                    widgets::bar_separator(ui);
+                    let flip_hint = if comparison.flipping {
+                        "Back to the layout (Esc)"
+                    } else if comparison.layout_shown() == Layout::Split {
+                        "Show one side at a time (Space)"
+                    } else {
+                        "Show one candidate at a time (Space)"
+                    };
+                    let flipping = comparison.flipping.then_some(0);
+                    if widgets::segmented(ui, accent, &[("Flip", flip_hint)], flipping, 34.0)
+                        .is_some()
+                    {
+                        if comparison.flipping {
+                            comparison.flipping = false;
+                        } else {
+                            comparison.flip(1);
+                        }
+                    }
+                    layout_choice(ui, accent, comparison);
+                },
+            );
+            if list {
+                frame.session.compare_details_open = true;
+                frame.session.compare_tab = CompareTab::Images;
+            }
+            if back {
+                frame.session.page = Page::Image;
+            }
+        });
+}
+
+/// Split, Side by side and Grid; a layout needing more candidates than
+/// there are is disabled. Laid out right to left.
+fn layout_choice(ui: &mut Ui, accent: Accent, comparison: &mut Comparison) {
+    let count = comparison.candidates().len();
+    // Right to left, so the last layout comes first.
+    let layouts: Vec<Layout> = Layout::ALL.iter().rev().copied().collect();
+    let segments: Vec<(&str, &str)> = layouts
+        .iter()
+        .map(|layout| {
+            let hint = match (layout, layout.fits(count)) {
+                (Layout::Split, true) => "Two candidates with a divider",
+                (Layout::Side, _) => "Every candidate in its own column",
+                (Layout::Grid, true) => "Two by two, for three or four candidates",
+                (Layout::Split, false) => "Split takes two candidates",
+                (Layout::Grid, false) => "The grid takes three or four candidates",
+            };
+            (layout.label(), hint)
+        })
+        .collect();
+    let shown = comparison.layout_shown();
+    let chosen = layouts.iter().position(|layout| *layout == shown);
+    if let Some(clicked) = widgets::segmented_some(ui, accent, &segments, chosen, 34.0, |index| {
+        layouts[index].fits(count)
+    }) {
+        comparison.layout = Some(layouts[clicked]);
+        comparison.flipping = false;
+    }
+}
+
+/// Fit and 1:1, and the zoom in percent. Laid out right to left.
+fn zoom_controls(ui: &mut Ui, accent: Accent, comparison: &mut Comparison) {
+    let placed = comparison.placed_canvas().zip(comparison.last_pane);
+    let (percent, chosen) = match placed {
+        Some((canvas, pane)) => {
+            let viewport = comparison.viewport;
+            let chosen = if viewport.is_fit() {
+                Some(0)
+            } else if viewport.is_one_to_one(pane, canvas) {
+                Some(1)
+            } else {
+                None
+            };
+            (
+                format!("{:.0}%", viewport.scale(pane, canvas) * 100.0),
+                chosen,
+            )
+        }
+        None => (String::new(), None),
+    };
+    let (rect, _) = ui.allocate_exact_size(vec2(48.0, 34.0), Sense::hover());
+    ui.painter().text(
+        pos2(rect.right(), rect.center().y),
+        Align2::RIGHT_CENTER,
+        percent,
+        theme::numbers(),
+        tone::MUTED,
+    );
+    // Right to left: 1:1 is added before Fit so Fit shows first.
+    if let Some(clicked) = widgets::segmented(
+        ui,
+        accent,
+        &[("1:1", "Actual pixels (1)"), ("Fit", "Fit to window (F)")],
+        chosen.map(|index| 1 - index),
+        34.0,
+    ) {
+        match (clicked, placed) {
+            (0, Some((canvas, pane))) => {
+                comparison
+                    .viewport
+                    .zoom_to(1.0, pane.center(), pane, canvas)
+            }
+            (1, _) => comparison.viewport = Viewport::Fit,
+            _ => {}
+        }
+    }
+}
+
+/// How the stage is divided this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Arrangement {
+    /// Columns and rows of tiles, each with its bar.
+    Tiles { columns: usize, rows: usize },
+    /// One bar over two images split by the divider.
+    Split,
+    /// One bar over one image, while flipping.
+    Flip,
+}
+
+/// Where the options box opens: under the bar of the pane it belongs to,
+/// on the pane's side of the stage.
+#[derive(Clone, Copy, Debug)]
+struct Anchor {
+    pane: Rect,
+    right: bool,
+}
+
+/// What choosing in a pane's drop-down does.
+#[derive(Clone, Copy, Debug)]
+enum Chooser {
+    /// Another pane's image: the two swap.
+    Pane,
+    /// The split's left (0) or right (1) side.
+    Side(usize),
+    /// The image shown while flipping.
+    Flip,
+}
+
+/// The stage: the panes, their bars and their input, and the images
+/// placed for drawing. Returns where the options box opens.
+fn stage(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) -> Option<Anchor> {
+    let rect = ui.max_rect();
+    let pixels_per_point = ui.ctx().pixels_per_point();
+    let physical = |rect: Rect| Area {
+        left: rect.left() * pixels_per_point,
+        top: rect.top() * pixels_per_point,
+        width: rect.width() * pixels_per_point,
+        height: rect.height() * pixels_per_point,
+    };
+    let arrangement = if comparison.flipping {
+        Arrangement::Flip
+    } else {
+        match comparison.layout_shown() {
+            Layout::Split => Arrangement::Split,
+            Layout::Side => Arrangement::Tiles {
+                columns: comparison.on_screen().len(),
+                rows: 1,
+            },
+            Layout::Grid => Arrangement::Tiles {
+                columns: 2,
+                rows: 2,
+            },
+        }
+    };
+
+    // The cells: a bar above an image area.
+    let cells: Vec<Rect> = match arrangement {
+        Arrangement::Tiles { columns, rows } => {
+            let width = (rect.width() - GAP * (columns - 1) as f32) / columns as f32;
+            let height = (rect.height() - GAP * (rows - 1) as f32) / rows as f32;
+            (0..columns * rows)
+                .map(|cell| {
+                    let (column, row) = ((cell % columns) as f32, (cell / columns) as f32);
+                    Rect::from_min_size(
+                        pos2(
+                            rect.left() + column * (width + GAP),
+                            rect.top() + row * (height + GAP),
+                        ),
+                        vec2(width, height),
+                    )
+                })
+                .collect()
+        }
+        Arrangement::Split | Arrangement::Flip => vec![rect],
+    };
+    let bar_of = |cell: Rect| Rect::from_min_size(cell.min, vec2(cell.width(), BAR));
+    let area_of = |cell: Rect| Rect::from_min_max(pos2(cell.left(), cell.top() + BAR), cell.max);
+
+    // The page tone between tiles and behind the bars; the image areas
+    // show the panel tone the frame is cleared to.
+    let painter = ui.painter_at(rect);
+    if let Arrangement::Tiles { .. } = arrangement {
+        for cell in &cells {
+            let around = cell.expand(GAP);
+            for strip in [
+                Rect::from_min_max(around.min, pos2(around.right(), cell.top())),
+                Rect::from_min_max(pos2(around.left(), cell.bottom()), around.max),
+                Rect::from_min_max(
+                    pos2(around.left(), cell.top()),
+                    pos2(cell.left(), cell.bottom()),
+                ),
+                Rect::from_min_max(
+                    pos2(cell.right(), cell.top()),
+                    pos2(around.right(), cell.bottom()),
+                ),
+            ] {
+                painter.rect_filled(strip, CornerRadius::ZERO, tone::PAGE);
+            }
+        }
+    }
+    for cell in &cells {
+        painter.rect_filled(bar_of(*cell), CornerRadius::ZERO, tone::PAGE);
+    }
+
+    // The bars, before the images are placed: choosing there changes what
+    // the panes show this frame.
+    let on_screen = comparison.on_screen();
+    let mut anchor = None;
+    match arrangement {
+        Arrangement::Tiles { .. } => {
+            for (cell, index) in cells.iter().zip(&on_screen) {
+                let short = cell.width() < FULL_NAME_MIN_WIDTH;
+                let bar = bar_of(*cell);
+                let gear = pane_bar(ui, frame, comparison, bar, *index, Chooser::Pane, short);
+                if gear {
+                    anchor = Some(Anchor {
+                        pane: *cell,
+                        right: cell.center().x > rect.center().x + 1.0,
+                    });
+                }
+            }
+            // The grid's empty cell adds an image.
+            if let Some(cell) = cells.get(on_screen.len()) {
+                empty_cell(ui, frame, *cell);
+            }
+        }
+        Arrangement::Split => {
+            if let Some(side) = split_bar(ui, frame, comparison, bar_of(rect)) {
+                let half = rect.width() / 2.0;
+                let pane = Rect::from_min_size(
+                    pos2(rect.left() + half * side as f32, rect.top()),
+                    vec2(half, rect.height()),
+                );
+                anchor = Some(Anchor {
+                    pane,
+                    right: side == 1,
+                });
+            }
+        }
+        Arrangement::Flip => {
+            if let Some(shown) = comparison.flipped() {
+                let bar = bar_of(rect);
+                let short = rect.width() < FULL_NAME_MIN_WIDTH;
+                if pane_bar(ui, frame, comparison, bar, shown, Chooser::Flip, short) {
+                    anchor = Some(Anchor {
+                        pane: rect,
+                        right: false,
+                    });
+                }
+                flip_hint(ui, comparison, bar);
+            }
+        }
+    }
+
+    // The images as chosen now, in their panes.
+    let panes: Vec<(Rect, usize)> = match arrangement {
+        Arrangement::Tiles { .. } => cells
+            .iter()
+            .map(|cell| area_of(*cell))
+            .zip(comparison.on_screen())
+            .collect(),
+        Arrangement::Split => {
+            let area = area_of(rect);
+            comparison
+                .sides()
+                .into_iter()
+                .map(|index| (area, index))
+                .collect()
+        }
+        Arrangement::Flip => comparison
+            .flipped()
+            .map(|index| (area_of(rect), index))
+            .into_iter()
+            .collect(),
+    };
+    let size_of = |index: usize| match frame.compared.get(&comparison.images[index].path) {
+        Some(compared) => match compared.current {
+            Current::Ready(loaded) => Some([loaded.image.width, loaded.image.height]),
+            _ => None,
+        },
+        None => None,
+    };
+    let sizes: Vec<Option<[u32; 2]>> = (0..comparison.images.len()).map(size_of).collect();
+    let canvas = comparison.canvas(|index| sizes[index]);
+    if let Some(canvas) = canvas {
+        comparison.place_on(canvas);
+    }
+    let Some(&(first, _)) = panes.first() else {
+        return anchor;
+    };
+    comparison.last_pane = Some(physical(first));
+
+    // Input over the images: zoom, pan, picking and the inspected point.
+    if let Some(canvas) = canvas {
+        zoom_keys(ui.ctx(), frame, comparison, physical(first), canvas);
+    }
+    let divider_x =
+        |comparison: &Comparison, area: Rect| area.left() + area.width() * comparison.divider;
+    let mut dragging = false;
+    for (pane, (area, index)) in panes.iter().enumerate() {
+        if arrangement == Arrangement::Split && pane == 1 {
+            break; // One area takes the split's input.
+        }
+        // Clicks and drags, but no keyboard focus: Tab skips the images.
+        let response = ui.interact(
+            *area,
+            ui.id().with(("pane", pane)),
+            Sense::CLICK | Sense::DRAG,
+        );
+        let clicked = pane_input(
+            ui,
+            comparison,
+            &response,
+            physical(*area),
+            canvas,
+            pixels_per_point,
+        );
+        if let Some(at) = clicked {
+            comparison.picked = match arrangement {
+                Arrangement::Split => {
+                    let [left, right] = comparison.sides();
+                    if at.x < divider_x(comparison, *area) {
+                        left
+                    } else {
+                        right
+                    }
+                }
+                _ => *index,
+            };
+        }
+        dragging |= response.dragged();
+        let cursor = if response.dragged() {
+            CursorIcon::Grabbing
+        } else {
+            CursorIcon::Crosshair
+        };
+        response.on_hover_cursor(cursor);
+    }
+    if arrangement == Arrangement::Split && !dragging {
+        divider(ui, comparison, first);
+    }
+
+    // The picked tile's outline while the details show it.
+    if frame.session.compare_details_open
+        && let Arrangement::Tiles { .. } = arrangement
+    {
+        for (cell, (_, index)) in cells.iter().zip(&panes) {
+            if *index == comparison.picked {
+                ui.painter().rect_stroke(
+                    *cell,
+                    CornerRadius::ZERO,
+                    Stroke::new(2.0, frame.accent.color),
+                    StrokeKind::Inside,
+                );
+            }
+        }
+    }
+
+    // Place the images, or show why one can't be.
+    for (pane, (area, index)) in panes.iter().enumerate() {
+        let clip = match arrangement {
+            Arrangement::Split => {
+                let x = divider_x(comparison, *area);
+                if pane == 0 {
+                    Rect::from_min_max(area.min, pos2(x, area.bottom()))
+                } else {
+                    Rect::from_min_max(pos2(x, area.top()), area.max)
+                }
+            }
+            _ => *area,
+        };
+        let path = &comparison.images[*index].path;
+        match frame.compared.get(path).map(|compared| compared.current) {
+            Some(Current::Ready(loaded)) => {
+                let size = [loaded.image.width, loaded.image.height];
+                if let Some(canvas) = canvas {
+                    frame.panes.push(PaneDraw {
+                        path: path.clone(),
+                        placement: comparison.placement(*index, size, physical(*area), canvas),
+                        clip: physical(clip),
+                    });
+                }
+            }
+            Some(Current::Failed(error)) => {
+                let name = folder::file_name(path);
+                pane_message(ui, clip, &format!("Can't show {name}"), Some(error));
+            }
+            _ => {
+                ui.put(
+                    Rect::from_center_size(clip.center(), vec2(32.0, 32.0)),
+                    egui::Spinner::new().size(32.0).color(tone::MUTED),
+                );
+            }
+        }
+    }
+    if arrangement == Arrangement::Split {
+        paint_divider(ui, divider_x(comparison, first), first);
+    }
+    anchor
+}
+
+/// Zoom keys, for every pane at once.
+fn zoom_keys(
+    ctx: &Context,
+    frame: &Frame<'_>,
+    comparison: &mut Comparison,
+    area: Area,
+    canvas: [u32; 2],
+) {
+    if frame.control_focused || ctx.egui_wants_keyboard_input() {
+        return;
+    }
+    let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));
+    let viewport = &mut comparison.viewport;
+    if pressed(Key::F) {
+        *viewport = Viewport::Fit;
+    }
+    if pressed(Key::Num1) {
+        viewport.zoom_to(1.0, area.center(), area, canvas);
+    }
+    if pressed(Key::Plus) || pressed(Key::Equals) {
+        viewport.zoom_by(KEY_STEP, area.center(), area, canvas);
+    }
+    if pressed(Key::Minus) {
+        viewport.zoom_by(1.0 / KEY_STEP, area.center(), area, canvas);
+    }
+}
+
+/// A pane's pointer input: the wheel zooms every image at the cursor,
+/// dragging pans them, a double click fits or shows 1:1, and the canvas
+/// point under the cursor is what the pixel rows read. Returns where a
+/// click picked the pane.
+fn pane_input(
+    ui: &Ui,
+    comparison: &mut Comparison,
+    response: &Response,
+    area: Area,
+    canvas: Option<[u32; 2]>,
+    pixels_per_point: f32,
+) -> Option<egui::Pos2> {
+    let canvas = canvas?;
+    let to_physical =
+        |position: egui::Pos2| [position.x * pixels_per_point, position.y * pixels_per_point];
+    let viewport = &mut comparison.viewport;
+    if let Some(hover) = response.hover_pos() {
+        let at = to_physical(hover);
+        let notches = wheel_notches(ui.ctx());
+        if notches != 0.0 {
+            viewport.zoom_by(WHEEL_STEP.powf(notches), at, area, canvas);
+        }
+        if response.double_clicked_by(PointerButton::Primary) {
+            if viewport.is_fit() {
+                viewport.zoom_to(1.0, at, area, canvas);
+            } else {
+                *viewport = Viewport::Fit;
+            }
+        }
+        comparison.inspect_at = Some(comparison.viewport.placement(area, canvas).image_point(at));
+    }
+    if response.dragged_by(PointerButton::Primary) {
+        let delta = response.drag_delta() * pixels_per_point;
+        if delta != Vec2::ZERO {
+            comparison.viewport.pan([delta.x, delta.y], area, canvas);
+        }
+    }
+    response
+        .clicked_by(PointerButton::Primary)
+        .then(|| response.interact_pointer_pos())
+        .flatten()
+}
+
+/// Wheel notches this frame, as the image view counts them.
+fn wheel_notches(ctx: &Context) -> f32 {
+    ctx.input(|input| {
+        input
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                Event::MouseWheel {
+                    unit,
+                    delta,
+                    modifiers,
+                    ..
+                } if modifiers.is_none() || modifiers.command => Some(match unit {
+                    MouseWheelUnit::Line => delta.y,
+                    MouseWheelUnit::Point => delta.y / 50.0,
+                    MouseWheelUnit::Page => delta.y * 4.0,
+                }),
+                _ => None,
+            })
+            .sum::<f32>()
+    })
+}
+
+/// The split's divider: dragging it moves it.
+fn divider(ui: &mut Ui, comparison: &mut Comparison, area: Rect) {
+    let x = area.left() + area.width() * comparison.divider;
+    let grip = Rect::from_min_max(pos2(x - 8.0, area.top()), pos2(x + 8.0, area.bottom()));
+    let response = ui
+        .interact(grip, ui.id().with("divider"), Sense::DRAG)
+        .on_hover_cursor(CursorIcon::ResizeHorizontal);
+    if response.dragged()
+        && let Some(pointer) = response.interact_pointer_pos()
+    {
+        comparison.divider = ((pointer.x - area.left()) / area.width().max(1.0)).clamp(0.0, 1.0);
+    }
+}
+
+/// The divider's line and its round handle.
+fn paint_divider(ui: &Ui, x: f32, area: Rect) {
+    let painter = ui.painter_at(area);
+    painter.vline(
+        x,
+        area.y_range(),
+        Stroke::new(4.0, Color32::from_black_alpha(90)),
+    );
+    painter.vline(
+        x,
+        area.y_range(),
+        Stroke::new(2.0, Color32::from_white_alpha(230)),
+    );
+    let center = pos2(x, area.center().y);
+    painter.circle(
+        center,
+        17.0,
+        Color32::from_black_alpha(158),
+        Stroke::new(2.0, Color32::from_white_alpha(230)),
+    );
+    Icon::Divider.paint(
+        ui,
+        Rect::from_center_size(center, Vec2::splat(18.0)),
+        Color32::WHITE,
+    );
+}
+
+/// Why an image can't be shown, in its pane.
+fn pane_message(ui: &mut Ui, area: Rect, title: &str, detail: Option<&str>) {
+    ui.scope_builder(
+        UiBuilder::new().max_rect(Rect::from_center_size(
+            area.center(),
+            vec2(area.width().min(480.0) - 16.0, 120.0),
+        )),
+        |ui| {
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    egui::RichText::new(title)
+                        .font(theme::strong(theme::HEADING))
+                        .color(tone::TEXT),
+                );
+                if let Some(detail) = detail {
+                    ui.label(egui::RichText::new(detail).color(tone::MUTED));
+                }
+            });
+        },
+    );
+}
+
+/// The grid's fourth cell with three candidates: it adds an image.
+fn empty_cell(ui: &mut Ui, frame: &mut Frame<'_>, cell: Rect) {
+    let response = ui
+        .interact(cell, ui.id().with("add cell"), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    let fill = if response.hovered() {
+        theme::mix(EMPTY_CELL, tone::TEXT, 0.03)
+    } else {
+        EMPTY_CELL
+    };
+    ui.painter().rect_filled(cell, CornerRadius::ZERO, fill);
+    Icon::Add.paint(
+        ui,
+        Rect::from_center_size(cell.center() - vec2(0.0, 16.0), Vec2::splat(28.0)),
+        tone::MUTED,
+    );
+    ui.painter().text(
+        cell.center() + vec2(0.0, 14.0),
+        Align2::CENTER_CENTER,
+        "Add an image",
+        theme::text(theme::BODY),
+        tone::MUTED,
+    );
+    if response.clicked() {
+        let session = &mut *frame.session;
+        session.compare_details_open = true;
+        session.compare_tab = CompareTab::Images;
+        session.compare_adding = true;
+    }
+}
+
+/// The bar above a pane: the image's letter, which picks it for the
+/// details, a drop-down of images, and the gear for its options. Returns
+/// whether its options box is open.
+fn pane_bar(
+    ui: &mut Ui,
+    frame: &Frame<'_>,
+    comparison: &mut Comparison,
+    bar: Rect,
+    index: usize,
+    chooser: Chooser,
+    short: bool,
+) -> bool {
+    let inner = bar.shrink2(vec2(6.0, 0.0));
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(inner)
+            .layout(EguiLayout::left_to_right(Align::Center)),
+    );
+    child.spacing_mut().item_spacing.x = 2.0;
+    let menu_room = (inner.width() - 2.0 * 28.0 - 4.0).max(40.0);
+    bar_item(
+        &mut child, frame, comparison, index, chooser, short, menu_room,
+    )
+}
+
+/// A pane's letter, drop-down and gear, laid out left to right. Returns
+/// whether its options box is open.
+fn bar_item(
+    ui: &mut Ui,
+    frame: &Frame<'_>,
+    comparison: &mut Comparison,
+    index: usize,
+    chooser: Chooser,
+    short: bool,
+    menu_room: f32,
+) -> bool {
+    let accent = frame.accent;
+    letter_button(ui, frame, comparison, index);
+    let choices = match chooser {
+        Chooser::Pane | Chooser::Side(_) => comparison.candidates(),
+        Chooser::Flip => comparison.on_screen(),
+    };
+    let (hint, side_name) = match chooser {
+        Chooser::Pane => ("Choose another pane's image to swap the two", "pane"),
+        Chooser::Side(0) => ("The other side's image swaps the sides", "left"),
+        Chooser::Side(_) => (
+            "The other side's image swaps the sides; ← and → step through",
+            "right",
+        ),
+        Chooser::Flip => ("Any image being flipped; Space steps through them", "flip"),
+    };
+    if let Some(chosen) = image_menu(
+        ui,
+        accent,
+        comparison,
+        (side_name, index),
+        index,
+        &choices,
+        short,
+        menu_room,
+        hint,
+    ) && chosen != index
+    {
+        match chooser {
+            Chooser::Pane => comparison.choose_in_pane(index, chosen),
+            Chooser::Side(side) => comparison.choose_side(side, chosen),
+            Chooser::Flip => comparison.flip_to(chosen),
+        }
+    }
+    // The gear belongs to the image the pane shows now. A pane of the tiles
+    // keeps its place in the order, which the chosen image took.
+    let index = match chooser {
+        Chooser::Pane => index,
+        Chooser::Side(side) => comparison.sides()[side],
+        Chooser::Flip => comparison.flipped().unwrap_or(index),
+    };
+    gear(ui, accent, comparison, index)
+}
+
+/// The split's one bar: the left side's letter, drop-down and gear at the
+/// left, Swap between, and the right side's at the right. Returns the side
+/// whose options box is open.
+fn split_bar(
+    ui: &mut Ui,
+    frame: &Frame<'_>,
+    comparison: &mut Comparison,
+    bar: Rect,
+) -> Option<usize> {
+    let inner = bar.shrink2(vec2(6.0, 0.0));
+    let half = (inner.width() - 32.0) / 2.0 - 8.0;
+    let short = bar.width() / 2.0 < FULL_NAME_MIN_WIDTH;
+    let menu_room = (half - 2.0 * 28.0 - 4.0).max(40.0);
+    let [left, right] = comparison.sides();
+    let mut open = None;
+
+    let mut left_ui = ui.new_child(
+        UiBuilder::new()
+            .max_rect(Rect::from_min_size(inner.min, vec2(half, inner.height())))
+            .layout(EguiLayout::left_to_right(Align::Center)),
+    );
+    left_ui.spacing_mut().item_spacing.x = 2.0;
+    if bar_item(
+        &mut left_ui,
+        frame,
+        comparison,
+        left,
+        Chooser::Side(0),
+        short,
+        menu_room,
+    ) {
+        open = Some(0);
+    }
+
+    let swap = Rect::from_center_size(inner.center(), Vec2::splat(32.0));
+    let response = ui
+        .interact(swap, ui.id().with("swap sides"), Sense::click())
+        .on_hover_text("Swap the sides");
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(swap, CornerRadius::same(4), tone::HOVER);
+    }
+    Icon::Swap.paint(
+        ui,
+        Rect::from_center_size(swap.center(), Vec2::splat(18.0)),
+        tone::TEXT,
+    );
+    if response.clicked() {
+        comparison.swap_sides();
+    }
+
+    // The right side's item, measured first so it ends at the bar's end.
+    let right_width = 28.0 + 2.0 + menu_width(ui, comparison, right, short, menu_room) + 2.0 + 28.0;
+    let mut right_ui = ui.new_child(
+        UiBuilder::new()
+            .max_rect(Rect::from_min_max(
+                pos2(inner.right() - right_width, inner.top()),
+                inner.max,
+            ))
+            .layout(EguiLayout::left_to_right(Align::Center)),
+    );
+    right_ui.spacing_mut().item_spacing.x = 2.0;
+    // The left item may have swapped the sides.
+    let right = comparison.sides()[1];
+    if bar_item(
+        &mut right_ui,
+        frame,
+        comparison,
+        right,
+        Chooser::Side(1),
+        short,
+        menu_room,
+    ) {
+        open = Some(1);
+    }
+    open
+}
+
+/// While flipping, what Space shows next, at the bar's right end.
+fn flip_hint(ui: &Ui, comparison: &Comparison, bar: Rect) {
+    let Some(next) = comparison.next_flipped() else {
+        return;
+    };
+    let text = format!(
+        "Space shows {} · Shift+Space the previous · Esc returns",
+        letter(next)
+    );
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text, theme::text(theme::SMALL), tone::MUTED);
+    // Only where it leaves the drop-down room.
+    if galley.size().x < bar.width() / 2.0 - 12.0 {
+        ui.painter().galley(
+            pos2(
+                bar.right() - 12.0 - galley.size().x,
+                bar.center().y - galley.size().y / 2.0,
+            ),
+            galley,
+            tone::MUTED,
+        );
+    }
+}
+
+/// An image's letter, which picks it for the details: a 20 px disc,
+/// accent for the image the details show while they are open.
+fn letter_button(ui: &mut Ui, frame: &Frame<'_>, comparison: &mut Comparison, index: usize) {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+    let picked = frame.session.compare_details_open && comparison.picked == index;
+    let fill = if picked {
+        frame.accent.color
+    } else {
+        tone::TEXT
+    };
+    details::paint_letter(ui.painter(), rect.center(), letter(index), fill);
+    if response.has_focus() {
+        ui.painter()
+            .circle_stroke(rect.center(), 12.0, Stroke::new(2.0, frame.accent.color));
+    }
+    if response
+        .on_hover_text("Show this image's histogram and statistics")
+        .clicked()
+    {
+        comparison.picked = index;
+    }
+}
+
+/// The text a drop-down shows for an image: its name, or the end of it in
+/// a narrow pane, cut short with "…" to fit `room`.
+fn menu_galley(
+    ui: &Ui,
+    comparison: &Comparison,
+    index: usize,
+    short: bool,
+    room: f32,
+) -> std::sync::Arc<egui::Galley> {
+    let name = if short {
+        comparison.short_name(index)
+    } else {
+        comparison.name(index)
+    };
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(name, theme::text(theme::SMALL), tone::TEXT);
+    job.wrap = egui::text::TextWrapping::truncate_at_width((room - 30.0).max(20.0));
+    ui.painter().layout_job(job)
+}
+
+fn menu_width(ui: &Ui, comparison: &Comparison, index: usize, short: bool, room: f32) -> f32 {
+    menu_galley(ui, comparison, index, short, room).size().x + 30.0
+}
+
+/// A drop-down of images without a border: the image's name and a
+/// chevron. Returns the image chosen.
+#[allow(clippy::too_many_arguments)]
+fn image_menu(
+    ui: &mut Ui,
+    accent: Accent,
+    comparison: &Comparison,
+    id: (&str, usize),
+    current: usize,
+    choices: &[usize],
+    short: bool,
+    room: f32,
+    hint: &str,
+) -> Option<usize> {
+    let galley = menu_galley(ui, comparison, current, short, room);
+    let size = vec2(galley.size().x + 30.0, 28.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let response = response.on_hover_text(hint);
+    let popup_id = ui.id().with(("image menu", id));
+    let open = Popup::is_id_open(ui.ctx(), popup_id);
+    if open || response.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(4), tone::HOVER);
+    }
+    ui.painter().galley(
+        pos2(rect.left() + 6.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        tone::TEXT,
+    );
+    Icon::DropDown.paint(
+        ui,
+        Rect::from_center_size(
+            pos2(rect.right() - 12.0, rect.center().y),
+            Vec2::splat(14.0),
+        ),
+        tone::MUTED,
+    );
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(4),
+            Stroke::new(2.0, accent.color),
+            StrokeKind::Outside,
+        );
+    }
+    let mut chosen = None;
+    Popup::menu(&response)
+        .id(popup_id)
+        .width(rect.width().max(260.0))
+        .show(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for &index in choices {
+                if menu_row(ui, accent, comparison, index, index == current) {
+                    chosen = Some(index);
+                }
+            }
+        });
+    chosen
+}
+
+/// A drop-down's row: the image's letter and full name.
+fn menu_row(
+    ui: &mut Ui,
+    accent: Accent,
+    comparison: &Comparison,
+    index: usize,
+    current: bool,
+) -> bool {
+    let name = comparison.name(index);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(name, theme::text(theme::BODY), tone::TEXT);
+    let width = ui.available_width().max(galley.size().x + 44.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
+    let fill = if current {
+        accent.fill
+    } else if response.hovered() {
+        tone::HOVER
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
+    details::paint_letter(
+        ui.painter(),
+        pos2(rect.left() + 18.0, rect.center().y),
+        letter(index),
+        tone::TEXT,
+    );
+    let color = if current { accent.color } else { tone::TEXT };
+    ui.painter().galley(
+        pos2(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        color,
+    );
+    response.clicked()
+}
+
+/// The gear for an image's options; accent while its box is open.
+/// Returns whether it is open.
+fn gear(ui: &mut Ui, accent: Accent, comparison: &mut Comparison, index: usize) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+    let response = response.on_hover_text("Options: label and alignment");
+    if response.clicked() {
+        comparison.options = if comparison.options == Some(index) {
+            None
+        } else {
+            Some(index)
+        };
+    }
+    let open = comparison.options == Some(index);
+    let fill = if open {
+        accent.fill
+    } else if response.hovered() {
+        tone::HOVER
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
+    let tint = if open { accent.color } else { tone::MUTED };
+    Icon::Options.paint(
+        ui,
+        Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
+        tint,
+    );
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(4),
+            Stroke::new(2.0, accent.color),
+            StrokeKind::Outside,
+        );
+    }
+    open
+}
+
+/// An image's options, in a box under its bar, like ICAT's: its label,
+/// and scale and position to line it up with the others.
+fn options_box(
+    ctx: &Context,
+    accent: Accent,
+    comparison: &mut Comparison,
+    index: usize,
+    anchor: Anchor,
+) {
+    let top = anchor.pane.top() + BAR + 8.0;
+    let left = if anchor.right {
+        anchor.pane.right() - 8.0 - OPTIONS_WIDTH
+    } else {
+        anchor.pane.left() + 8.0
+    };
+    let file_name = folder::file_name(&comparison.images[index].path);
+    let mut close = false;
+    egui::Area::new(egui::Id::new("compare options"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos2(left.max(8.0), top))
+        .show(ctx, |ui| {
+            Panel::NONE
+                .fill(tone::HEADER)
+                .stroke(Stroke::new(1.0, tone::OUTLINE))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(Margin::same(16))
+                .shadow(egui::Shadow {
+                    offset: [0, 8],
+                    blur: 24,
+                    spread: 0,
+                    color: Color32::from_black_alpha(128),
+                })
+                .show(ui, |ui| {
+                    ui.set_width(OPTIONS_WIDTH - 32.0);
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    close = options_heading(ui, index, &file_name);
+                    ui.add_space(12.0);
+                    label_field(ui, accent, comparison, index, &file_name);
+                    ui.add_space(12.0);
+                    alignment_fields(ui, accent, comparison, index);
+                });
+        });
+    if close {
+        comparison.options = None;
+    }
+}
+
+/// The box's heading: the letter, "Image options" and the file name, and
+/// a close button. Returns whether it was clicked.
+fn options_heading(ui: &mut Ui, index: usize, file_name: &str) -> bool {
+    let mut close = false;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 10.0;
+        details::letter_disc(ui, letter(index), tone::TEXT);
+        let close_room = 28.0;
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width() - close_room - 10.0, 0.0),
+            EguiLayout::top_down(Align::Min),
+            |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                widgets::label(
+                    ui,
+                    "Image options",
+                    theme::strong(theme::HEADING),
+                    tone::TEXT,
+                );
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(file_name)
+                            .font(theme::text(theme::SMALL))
+                            .color(tone::MUTED),
+                    )
+                    .wrap(),
+                );
+            },
+        );
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+        if response.hovered() {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(4), tone::HOVER);
+        }
+        Icon::Close.paint(
+            ui,
+            Rect::from_center_size(rect.center(), Vec2::splat(14.0)),
+            tone::MUTED,
+        );
+        close = response.on_hover_text("Close (Esc)").clicked();
+    });
+    close
+}
+
+/// A field's look: the page tone with a 1 px border.
+fn field_style(ui: &mut Ui) {
+    let visuals = &mut ui.style_mut().visuals;
+    visuals.extreme_bg_color = tone::PAGE;
+    for state in [
+        &mut visuals.widgets.inactive,
+        &mut visuals.widgets.hovered,
+        &mut visuals.widgets.active,
+    ] {
+        state.bg_fill = tone::PAGE;
+        state.weak_bg_fill = tone::PAGE;
+        state.bg_stroke = Stroke::new(1.0, tone::TRACK);
+    }
+}
+
+/// The label shown in place of the file name, with Reset.
+fn label_field(
+    ui: &mut Ui,
+    accent: Accent,
+    comparison: &mut Comparison,
+    index: usize,
+    file_name: &str,
+) {
+    let labeled = !comparison.images[index].label.is_empty();
+    ui.horizontal(|ui| {
+        widgets::label(ui, "Label", theme::text(theme::BODY), tone::TEXT);
+        if labeled {
+            ui.with_layout(EguiLayout::right_to_left(Align::Center), |ui| {
+                if widgets::text_button(ui, accent, "Reset", None).clicked() {
+                    comparison.images[index].label.clear();
+                }
+            });
+        }
+    });
+    ui.scope(|ui| {
+        field_style(ui);
+        ui.add(
+            egui::TextEdit::singleline(&mut comparison.images[index].label)
+                .hint_text(file_name)
+                .desired_width(f32::INFINITY)
+                .margin(Margin::symmetric(10, 7)),
+        );
+    });
+    note(
+        ui,
+        "Shown above the image and in the Images tab in place of the file name.",
+    );
+}
+
+/// Scale in percent, and X and Y in the image's pixels, with Reset.
+fn alignment_fields(ui: &mut Ui, accent: Accent, comparison: &mut Comparison, index: usize) {
+    let alignment = &mut comparison.images[index].alignment;
+    ui.horizontal(|ui| {
+        widgets::label(ui, "Alignment", theme::text(theme::BODY), tone::TEXT);
+        if !alignment.is_default() {
+            ui.with_layout(EguiLayout::right_to_left(Align::Center), |ui| {
+                if widgets::text_button(ui, accent, "Reset", None).clicked() {
+                    *alignment = Alignment::default();
+                }
+            });
+        }
+    });
+    let gap = 8.0;
+    let width = (ui.available_width() - 2.0 * gap) / 3.0;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        let mut percent = alignment.scale * 100.0;
+        if number_field(
+            ui,
+            width,
+            "Scale %",
+            &mut percent,
+            Alignment::MIN_SCALE * 100.0..=Alignment::MAX_SCALE * 100.0,
+        ) {
+            alignment.scale = percent / 100.0;
+        }
+        number_field(
+            ui,
+            width,
+            "X px",
+            &mut alignment.offset[0],
+            -16384.0..=16384.0,
+        );
+        number_field(
+            ui,
+            width,
+            "Y px",
+            &mut alignment.offset[1],
+            -16384.0..=16384.0,
+        );
+    });
+    note(
+        ui,
+        "Scales and moves this image to line up with the others, such as 150% for a \
+         2560-wide shot beside 3840-wide ones. X and Y are in this image's pixels; the pixel \
+         rows follow.",
+    );
+}
+
+/// A number under its label, dragged or typed. Returns whether it changed.
+fn number_field(
+    ui: &mut Ui,
+    width: f32,
+    label: &str,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+) -> bool {
+    let mut changed = false;
+    ui.allocate_ui_with_layout(vec2(width, 0.0), EguiLayout::top_down(Align::Min), |ui| {
+        ui.spacing_mut().item_spacing.y = 4.0;
+        widgets::label(ui, label, theme::text(theme::SMALL), tone::MUTED);
+        ui.scope(|ui| {
+            field_style(ui);
+            ui.spacing_mut().interact_size = vec2(width, 32.0);
+            ui.style_mut().override_font_id = Some(theme::numbers());
+            changed = ui
+                .add_sized(
+                    vec2(width, 32.0),
+                    egui::DragValue::new(value)
+                        .range(range)
+                        .speed(1.0)
+                        .max_decimals(1),
+                )
+                .changed();
+        });
+    });
+    changed
+}
+
+fn note(ui: &mut Ui, text: &str) {
+    ui.label(
+        egui::RichText::new(text)
+            .font(theme::text(theme::SMALL))
+            .color(tone::MUTED),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use egui::RawInput;
+    use theia_codecs::{DecodedImage, Samples, SourceFormat, SourceInfo};
+    use theia_core::color::{ColorDescription, ColorOrigin, Output, Viewing};
+
+    use super::*;
+    use crate::loader::LoadedImage;
+    use crate::session::Session;
+    use crate::views::{Compared, Stats};
+
+    /// A small gray image of a size, named `name`.
+    fn image(name: &str, size: [u32; 2], gray: u8) -> LoadedImage {
+        let pixels = (size[0] * size[1]) as usize;
+        LoadedImage {
+            image: Arc::new(DecodedImage {
+                path: PathBuf::from(name),
+                width: size[0],
+                height: size[1],
+                samples: Samples::U8([gray, gray, gray, 255].repeat(pixels)),
+                color: ColorDescription::srgb(ColorOrigin::FormatDefault),
+                source: SourceInfo::new(SourceFormat::Png, 8),
+            }),
+            file_bytes: 0,
+            decode_time: Duration::ZERO,
+        }
+    }
+
+    struct Harness {
+        ctx: egui::Context,
+        session: Session,
+        images: Vec<LoadedImage>,
+        panes: Vec<PaneDraw>,
+    }
+
+    impl Harness {
+        fn new(count: usize) -> Self {
+            let images: Vec<LoadedImage> = (0..count)
+                .map(|index| {
+                    image(
+                        &format!("Game - {index:02}.png"),
+                        [400, 200],
+                        40 * index as u8,
+                    )
+                })
+                .collect();
+            let mut session = Session::new(Viewing::default());
+            session.files = images
+                .iter()
+                .map(|loaded| loaded.image.path.clone())
+                .collect();
+            session.marks = session.files.clone();
+            session.page = Page::Image;
+            assert!(session.start_comparing());
+            let ctx = egui::Context::default();
+            theme::install(&ctx, Accent::from_rgb([0x00, 0x78, 0xd4]));
+            Self {
+                ctx,
+                session,
+                images,
+                panes: Vec::new(),
+            }
+        }
+
+        fn comparison(&mut self) -> &mut Comparison {
+            self.session.comparison.as_mut().unwrap()
+        }
+
+        fn run(&mut self, events: Vec<Event>) {
+            let images = &self.images;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 700.0))),
+                events,
+                ..RawInput::default()
+            };
+            let mut panes = Vec::new();
+            let session = &mut self.session;
+            self.ctx
+                .run_ui(input, |ui| {
+                    let compared: HashMap<PathBuf, Compared<'_>> = images
+                        .iter()
+                        .map(|loaded| {
+                            (
+                                loaded.image.path.clone(),
+                                Compared {
+                                    current: Current::Ready(loaded),
+                                    stats: Stats::Measuring,
+                                },
+                            )
+                        })
+                        .collect();
+                    let mut frame = Frame {
+                        session: &mut *session,
+                        current: Current::None,
+                        stats: Stats::Measuring,
+                        accent: Accent::from_rgb([0x00, 0x78, 0xd4]),
+                        output: Output::ScRgb,
+                        ui_white_nits: 203.0,
+                        peak_nits: Some(1000.0),
+                        system_peak_nits: None,
+                        system_sdr_white: false,
+                        fullscreen: false,
+                        control_focused: false,
+                        notice: None,
+                        actions: Vec::new(),
+                        image_area: None,
+                        compared,
+                        panes: Vec::new(),
+                    };
+                    crate::views::show(ui, &mut frame);
+                    panes = std::mem::take(&mut frame.panes);
+                })
+                // The frame's texture updates are not drawn; epaint checks
+                // they are handled.
+                .textures_delta
+                .clear();
+            self.panes = panes;
+        }
+    }
+
+    fn key(key: Key, modifiers: Modifiers) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    #[test]
+    fn every_layout_places_its_images() {
+        let mut harness = Harness::new(4);
+        harness.run(Vec::new());
+        // Four candidates: the grid, a pane each, its bar above under the
+        // 56 px top bar.
+        assert_eq!(harness.panes.len(), 4);
+        let first = &harness.panes[0];
+        assert_eq!(first.clip.top, 56.0 + BAR);
+        assert!(first.clip.width < 600.0);
+        assert!(
+            harness
+                .panes
+                .iter()
+                .all(|pane| pane.placement.scale == harness.panes[0].placement.scale)
+        );
+
+        harness.comparison().layout = Some(Layout::Side);
+        harness.run(Vec::new());
+        assert_eq!(harness.panes.len(), 4);
+        assert_eq!(harness.panes[0].clip.height, 700.0 - 56.0 - BAR);
+
+        // The split: two images over one area, clipped at the divider.
+        harness.comparison().layout = Some(Layout::Split);
+        harness.run(Vec::new());
+        assert_eq!(harness.panes.len(), 2);
+        let [left, right] = [&harness.panes[0], &harness.panes[1]];
+        assert_eq!(left.placement, right.placement);
+        assert_eq!(left.clip.left + left.clip.width, right.clip.left);
+        assert_eq!(left.clip.width, 600.0);
+
+        // Space flips: one image, the picked one first, then the next.
+        harness.run(vec![key(Key::Space, Modifiers::NONE)]);
+        assert_eq!(harness.panes.len(), 1);
+        assert_eq!(harness.panes[0].path, harness.images[0].image.path);
+        harness.run(vec![key(Key::Space, Modifiers::NONE)]);
+        assert_eq!(harness.panes[0].path, harness.images[1].image.path);
+        harness.run(vec![key(Key::Space, Modifiers::SHIFT)]);
+        assert_eq!(harness.panes[0].path, harness.images[0].image.path);
+        // Esc leaves flipping, then goes back to the image.
+        harness.run(vec![key(Key::Escape, Modifiers::NONE)]);
+        assert_eq!(harness.panes.len(), 2);
+        harness.run(vec![key(Key::Escape, Modifiers::NONE)]);
+        assert_eq!(harness.session.page, Page::Image);
+    }
+
+    #[test]
+    fn the_wheel_zooms_every_pane_and_the_rows_follow_the_cursor() {
+        let mut harness = Harness::new(2);
+        harness.run(Vec::new());
+        assert_eq!(harness.comparison().layout_shown(), Layout::Split);
+        // Over the right side of the image, which shows 1:1 at fit, from
+        // x 400 to 800 and y 296 to 496.
+        let at = pos2(700.0, 400.0);
+        harness.run(vec![Event::PointerMoved(at)]);
+        let point = harness
+            .comparison()
+            .inspect_at
+            .expect("the cursor is over the images");
+        let canvas = harness.comparison().placed_canvas().unwrap();
+        assert_eq!(canvas, [400, 200]);
+        let pixel = harness.comparison().pixel_at(1, [400, 200], canvas, point);
+        assert!(pixel.is_some());
+        let before = harness.panes[0].placement.scale;
+        harness.run(vec![Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0.0, 2.0),
+            modifiers: Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+        }]);
+        let after = &harness.panes;
+        assert!(after[0].placement.scale > before);
+        assert_eq!(after[0].placement, after[1].placement);
+        // ← and → step the right side; with two candidates nothing moves.
+        harness.run(vec![key(Key::ArrowRight, Modifiers::NONE)]);
+        assert_eq!(harness.comparison().sides(), [0, 1]);
+    }
+
+    #[test]
+    fn the_options_box_and_details_draw() {
+        let mut harness = Harness::new(3);
+        harness.session.compare_details_open = true;
+        harness.comparison().options = Some(1);
+        harness.comparison().images[1].label = "AVIF q90".to_owned();
+        harness.comparison().images[2].alignment.scale = 1.5;
+        harness.run(Vec::new());
+        harness.run(vec![Event::PointerMoved(pos2(200.0, 200.0))]);
+        for tab in CompareTab::ALL {
+            harness.session.compare_tab = tab;
+            harness.session.compare_adding = true;
+            harness.run(Vec::new());
+        }
+        // A larger canvas: the aligned image is 600 × 300.
+        assert_eq!(harness.comparison().placed_canvas(), Some([600, 300]));
+        harness.run(vec![key(Key::Escape, Modifiers::NONE)]);
+        assert_eq!(
+            harness.comparison().options,
+            None,
+            "Esc closes the box first"
+        );
+        assert_eq!(harness.session.page, Page::Compare);
+    }
+}

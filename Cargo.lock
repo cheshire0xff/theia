@@ -3324,6 +3324,7 @@ dependencies = [
  "egui-winit",
  "egui_extras",
  "half",
+ "png 0.18.1",
  "pollster",
  "rfd",
  "theia-codecs",

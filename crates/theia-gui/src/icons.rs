@@ -15,6 +15,17 @@ pub enum Icon {
     Library,
     OpenFolder,
     OpenImage,
+    Mark,
+    Marked,
+    Compare,
+    Options,
+    Candidate,
+    LeftOut,
+    Swap,
+    Add,
+    DropDown,
+    Grip,
+    Divider,
 }
 
 impl Icon {
@@ -30,6 +41,17 @@ impl Icon {
             Self::Library => include_image!("../assets/icons/images.svg"),
             Self::OpenFolder => include_image!("../assets/icons/folder-open.svg"),
             Self::OpenImage => include_image!("../assets/icons/image.svg"),
+            Self::Mark => include_image!("../assets/icons/bookmark.svg"),
+            Self::Marked => include_image!("../assets/icons/bookmark-filled.svg"),
+            Self::Compare => include_image!("../assets/icons/columns-2.svg"),
+            Self::Options => include_image!("../assets/icons/settings.svg"),
+            Self::Candidate => include_image!("../assets/icons/eye.svg"),
+            Self::LeftOut => include_image!("../assets/icons/eye-off.svg"),
+            Self::Swap => include_image!("../assets/icons/arrow-left-right.svg"),
+            Self::Add => include_image!("../assets/icons/plus.svg"),
+            Self::DropDown => include_image!("../assets/icons/chevron-down.svg"),
+            Self::Grip => include_image!("../assets/icons/grip-vertical.svg"),
+            Self::Divider => include_image!("../assets/icons/chevrons-left-right.svg"),
         }
     }
 

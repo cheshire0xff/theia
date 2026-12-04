@@ -1,10 +1,13 @@
 mod app;
+mod compare;
 mod display_info;
 mod folder;
 mod gpu;
 mod icons;
 mod inspect;
 mod loader;
+#[cfg(test)]
+mod screenshots;
 mod session;
 mod theme;
 mod viewport;

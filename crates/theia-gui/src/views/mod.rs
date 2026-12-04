@@ -1,9 +1,14 @@
 //! The pages of docs/design/README.md, drawn each frame from the session.
 
+mod compare;
+mod compare_details;
 mod details;
 mod histogram;
 mod image;
 mod start;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
 
 use theia_codecs::Analysis;
 use theia_core::color::{ColorDescription, Output};
@@ -11,9 +16,10 @@ use theia_core::color::{ColorDescription, Output};
 use crate::loader::LoadedImage;
 use crate::session::{Page, Session};
 use crate::theme::Accent;
-use crate::viewport::Area;
+use crate::viewport::{Area, Placement};
 
 /// The image the view shows, as far as it has arrived.
+#[derive(Clone, Copy)]
 pub enum Current<'a> {
     /// Nothing is open.
     None,
@@ -28,6 +34,22 @@ pub enum Stats<'a> {
     Measuring,
     Ready(&'a Analysis),
     Failed(&'a str),
+}
+
+/// An image of a comparison, as far as it has arrived, with its
+/// statistics in its own color.
+pub struct Compared<'a> {
+    pub current: Current<'a>,
+    pub stats: Stats<'a>,
+}
+
+/// An image the compare view puts on screen this frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaneDraw {
+    pub path: PathBuf,
+    pub placement: Placement,
+    /// Nothing is drawn outside it, in physical pixels.
+    pub clip: Area,
 }
 
 /// What a frame needs from the app and gives back to it.
@@ -57,6 +79,10 @@ pub struct Frame<'a> {
     pub actions: Vec<Action>,
     /// Where the image goes this frame, in physical pixels.
     pub image_area: Option<Area>,
+    /// The comparison's images, by path.
+    pub compared: HashMap<PathBuf, Compared<'a>>,
+    /// The compare view's images this frame.
+    pub panes: Vec<PaneDraw>,
 }
 
 /// Things a view asks the app to do after the frame.
@@ -64,6 +90,8 @@ pub struct Frame<'a> {
 pub enum Action {
     OpenImageDialog,
     OpenFolderDialog,
+    /// Choose files to add to the comparison.
+    AddToComparisonDialog,
     SetFullscreen(bool),
 }
 
@@ -82,6 +110,7 @@ pub fn show(ui: &mut egui::Ui, frame: &mut Frame<'_>) {
     match frame.session.page {
         Page::Start => start::show(ui, frame),
         Page::Image => image::show(ui, frame),
+        Page::Compare => compare::show(ui, frame),
     }
 }
 

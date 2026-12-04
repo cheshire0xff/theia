@@ -11,7 +11,7 @@ use egui_winit::State as EguiWinitState;
 use rfd::FileDialog;
 use theia_codecs::Analysis;
 use theia_core::color::{
-    ColorDescription, DEFAULT_SDR_WHITE_NITS, Output, SCRGB_WHITE_NITS, Viewing,
+    ColorDescription, DEFAULT_SDR_WHITE_NITS, Output, ProfilePreset, SCRGB_WHITE_NITS, Viewing,
 };
 use theia_render_wgpu::gfx::pipeline::ImageUniform;
 use theia_render_wgpu::gfx::swapchain::SurfaceMode;
@@ -29,7 +29,7 @@ use crate::gpu::{FrameDraw, Gpu, ImageDraw};
 use crate::loader::{Analyzer, LoadedImage, Loader, Measured};
 use crate::session::{Page, Session};
 use crate::theme::{self, Accent, tone};
-use crate::views::{self, Action, Current, Stats};
+use crate::views::{self, Action, Compared, Current, PaneDraw, Stats};
 
 const INITIAL_SIZE: PhysicalSize<u32> = PhysicalSize::new(1440, 900);
 
@@ -386,20 +386,44 @@ impl Running {
         }
     }
 
-    /// Measure the current image in the color it is shown in, when Show as
-    /// changed it.
-    fn measure_current(&mut self) {
-        let Some(path) = self.session.current().map(Path::to_owned) else {
+    /// Measure the images on show in the color they are shown in: the
+    /// current image, which Show as may change, or the comparison's, each
+    /// in its own color.
+    fn measure_shown(&mut self) {
+        match self.session.page {
+            Page::Compare => {
+                let paths: Vec<PathBuf> = self
+                    .session
+                    .comparison
+                    .iter()
+                    .flat_map(|comparison| comparison.images.iter().map(|entry| entry.path.clone()))
+                    .collect();
+                for path in paths {
+                    self.measure(&path, None);
+                }
+            }
+            _ => {
+                if let Some(path) = self.session.current().map(Path::to_owned) {
+                    self.measure(&path, self.session.show_as);
+                }
+            }
+        }
+    }
+
+    /// Measure an image in its color, or what `show_as` forces on it,
+    /// unless that is measured or being measured.
+    fn measure(&mut self, path: &Path, show_as: Option<ProfilePreset>) {
+        let Some(Slot::Ready(shown)) = self.images.get_mut(path) else {
             return;
         };
-        let Some(Slot::Ready(shown)) = self.images.get_mut(&path) else {
-            return;
-        };
-        let color = active_color(&self.session, &shown.loaded);
+        let color = color_as(show_as, &shown.loaded);
         let measured = matches!(&shown.stats, Some((measured, _)) if *measured == color);
         if !measured && shown.measuring.as_ref() != Some(&color) {
-            self.analyzer
-                .request(path, Arc::clone(&shown.loaded.image), color.clone());
+            self.analyzer.request(
+                path.to_owned(),
+                Arc::clone(&shown.loaded.image),
+                color.clone(),
+            );
             shown.measuring = Some(color);
         }
     }
@@ -410,13 +434,24 @@ impl Running {
             return;
         }
         if !self.dropped.is_empty() {
-            // Several files dropped at once: open the first.
-            let first = self.dropped.remove(0);
-            self.dropped.clear();
-            self.open(&first);
+            let dropped = std::mem::take(&mut self.dropped);
+            match (self.session.page, self.session.comparison.as_mut()) {
+                // Dropped on the compare view, they join the comparison.
+                (Page::Compare, Some(comparison)) => {
+                    for path in dropped
+                        .into_iter()
+                        .filter(|path| folder::is_supported(path))
+                    {
+                        comparison.add(path);
+                    }
+                    self.request_wanted();
+                }
+                // Several files dropped at once: open the first.
+                _ => self.open(&dropped[0]),
+            }
         }
 
-        let before = self.session.current().map(Path::to_owned);
+        let wanted_before = self.session.wanted();
         let raw_input = self.egui_state.take_egui_input(&self.gpu.window);
         let output = self.output();
         let ui_white_nits = self.ui_white_nits();
@@ -430,6 +465,14 @@ impl Running {
             Some(Slot::Failed(error)) => (Current::Failed(error), Stats::Measuring),
             None if current_path.is_some() => (Current::Loading, Stats::Measuring),
             None => (Current::None, Stats::Measuring),
+        };
+        let compared = match (&self.session.page, &self.session.comparison) {
+            (Page::Compare, Some(comparison)) => comparison
+                .images
+                .iter()
+                .map(|entry| (entry.path.clone(), compared(self.images.get(&entry.path))))
+                .collect(),
+            _ => HashMap::new(),
         };
         let mut view = views::Frame {
             session: &mut self.session,
@@ -447,10 +490,13 @@ impl Running {
             notice: self.notice.as_deref(),
             actions: Vec::new(),
             image_area: None,
+            compared,
+            panes: Vec::new(),
         };
         let mut full_output = self.egui.run_ui(raw_input, |ui| views::show(ui, &mut view));
         let actions = std::mem::take(&mut view.actions);
         let image_area = view.image_area;
+        let panes = std::mem::take(&mut view.panes);
         drop(view);
 
         self.egui_state.handle_platform_output(
@@ -460,12 +506,11 @@ impl Running {
         for action in actions {
             self.act(action);
         }
-        let after = self.session.current().map(Path::to_owned);
-        if before != after {
+        if self.session.wanted() != wanted_before {
             self.request_wanted();
         }
         self.track_shown();
-        self.measure_current();
+        self.measure_shown();
 
         let pixels_per_point = full_output.pixels_per_point;
         let paint_jobs = self.egui.tessellate(full_output.shapes, pixels_per_point);
@@ -475,18 +520,29 @@ impl Running {
         };
         let panel = [tone::PANEL.r(), tone::PANEL.g(), tone::PANEL.b()]
             .map(|channel| f64::from(theme::linear_from_srgb(channel) * ui_brightness));
-        let image = image_draw(
-            &self.session,
-            &self.images,
-            self.gpu.size(),
-            image_area,
-            output,
-        );
+        let images = match self.session.page {
+            Page::Image => image_draw(
+                &self.session,
+                &self.images,
+                self.gpu.size(),
+                image_area,
+                output,
+            )
+            .into_iter()
+            .collect(),
+            Page::Compare => panes
+                .iter()
+                .filter_map(|pane| {
+                    pane_draw(pane, &self.session, &self.images, self.gpu.size(), output)
+                })
+                .collect(),
+            Page::Start => Vec::new(),
+        };
         let result = self.gpu.render(FrameDraw {
             paint_jobs: &paint_jobs,
             textures_delta: &full_output.textures_delta,
             pixels_per_point,
-            image,
+            images,
             ui_brightness,
             background: panel,
         });
@@ -556,6 +612,21 @@ impl Running {
                     self.open(&path);
                 }
             }
+            Action::AddToComparisonDialog => {
+                let mut dialog = FileDialog::new()
+                    .set_title("Add images to the comparison")
+                    .add_filter("Images", folder::EXTENSIONS);
+                if let Some(folder) = &self.session.folder {
+                    dialog = dialog.set_directory(folder);
+                }
+                if let (Some(paths), Some(comparison)) =
+                    (dialog.pick_files(), self.session.comparison.as_mut())
+                {
+                    for path in paths.into_iter().filter(|path| folder::is_supported(path)) {
+                        comparison.add(path);
+                    }
+                }
+            }
             Action::SetFullscreen(on) => {
                 self.fullscreen = on;
                 self.gpu
@@ -575,9 +646,6 @@ fn image_draw<'a>(
     area: Option<crate::viewport::Area>,
     output: Output,
 ) -> Option<ImageDraw<'a>> {
-    if session.page != Page::Image {
-        return None;
-    }
     let area = area?;
     let path = session.current()?;
     let Some(Slot::Ready(shown)) = images.get(path) else {
@@ -593,23 +661,75 @@ fn image_draw<'a>(
         target,
         placement.scale,
     );
-    let left = area.left.max(0.0).round() as u32;
-    let top = area.top.max(0.0).round() as u32;
     Some(ImageDraw {
         texture: &shown.texture,
         uniform,
-        area: [
-            left,
-            top,
-            (area.left + area.width).round() as u32 - left,
-            (area.top + area.height).round() as u32 - top,
-        ],
+        area: scissor(area),
     })
+}
+
+/// A compare view pane's image, in its own color.
+fn pane_draw<'a>(
+    pane: &PaneDraw,
+    session: &Session,
+    images: &'a HashMap<PathBuf, Slot>,
+    target: [u32; 2],
+    output: Output,
+) -> Option<ImageDraw<'a>> {
+    let Some(Slot::Ready(shown)) = images.get(&pane.path) else {
+        return None;
+    };
+    let uniform = ImageUniform::new(&shown.loaded.image.color, &session.viewing, output).placed(
+        pane.placement.rectangle(),
+        target,
+        pane.placement.scale,
+    );
+    Some(ImageDraw {
+        texture: &shown.texture,
+        uniform,
+        area: scissor(pane.clip),
+    })
+}
+
+/// An area as whole pixels: left, top, width and height.
+fn scissor(area: crate::viewport::Area) -> [u32; 4] {
+    let left = area.left.max(0.0).round() as u32;
+    let top = area.top.max(0.0).round() as u32;
+    let right = (area.left + area.width).max(0.0).round() as u32;
+    let bottom = (area.top + area.height).max(0.0).round() as u32;
+    [
+        left,
+        top,
+        right.saturating_sub(left),
+        bottom.saturating_sub(top),
+    ]
+}
+
+/// A comparison's image as the compare view sees it.
+fn compared(slot: Option<&Slot>) -> Compared<'_> {
+    match slot {
+        Some(Slot::Ready(shown)) => Compared {
+            current: Current::Ready(&shown.loaded),
+            stats: shown.stats_for(&shown.loaded.image.color),
+        },
+        Some(Slot::Failed(error)) => Compared {
+            current: Current::Failed(error),
+            stats: Stats::Measuring,
+        },
+        None => Compared {
+            current: Current::Loading,
+            stats: Stats::Measuring,
+        },
+    }
 }
 
 /// The image's color, or what Show as forces on it.
 fn active_color(session: &Session, loaded: &LoadedImage) -> ColorDescription {
-    match session.show_as {
+    color_as(session.show_as, loaded)
+}
+
+fn color_as(show_as: Option<ProfilePreset>, loaded: &LoadedImage) -> ColorDescription {
+    match show_as {
         Some(preset) => preset.apply_to(&loaded.image.color),
         None => loaded.image.color.clone(),
     }

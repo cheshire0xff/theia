@@ -62,30 +62,56 @@ pub fn segmented(
     chosen: Option<usize>,
     height: f32,
 ) -> Option<usize> {
+    segmented_some(ui, accent, segments, chosen, height, |_| true)
+}
+
+/// A segmented choice whose segments `enabled` rejects are dimmed and
+/// can't be clicked; their tooltips say why.
+pub fn segmented_some(
+    ui: &mut Ui,
+    accent: Accent,
+    segments: &[(&str, &str)],
+    chosen: Option<usize>,
+    height: f32,
+    enabled: impl Fn(usize) -> bool,
+) -> Option<usize> {
     let mut clicked = None;
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         for (index, (label, tooltip)) in segments.iter().enumerate() {
             let on = chosen == Some(index);
+            let usable = enabled(index);
             let font = if on {
                 theme::strong(theme::BODY)
             } else {
                 theme::text(theme::BODY)
             };
-            let color = if on { accent.color } else { tone::TEXT };
+            let dim = |color: Color32| {
+                if usable {
+                    color
+                } else {
+                    color.gamma_multiply(0.4)
+                }
+            };
+            let color = dim(if on { accent.color } else { tone::TEXT });
             let galley = ui
                 .painter()
                 .layout_no_wrap((*label).to_owned(), font, color);
             let size = vec2(galley.size().x + 24.0, height);
-            let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+            let sense = if usable {
+                Sense::click()
+            } else {
+                Sense::hover()
+            };
+            let (rect, response) = ui.allocate_exact_size(size, sense);
             let fill = if on {
                 accent.fill
-            } else if response.hovered() {
+            } else if usable && response.hovered() {
                 tone::HOVER
             } else {
                 Color32::TRANSPARENT
             };
-            let border = if on { accent.color } else { tone::OUTLINE };
+            let border = dim(if on { accent.color } else { tone::OUTLINE });
             ui.painter().rect(
                 rect,
                 CornerRadius::same(4),
@@ -348,6 +374,69 @@ pub fn chip(ui: &mut Ui, accent: Accent, label: &str, closes: bool) -> Response 
     }
     focus_ring(ui, response.has_focus(), rect, 14, accent);
     response
+}
+
+/// The parts of a chip with its own close button.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChipPart {
+    Label,
+    Close,
+}
+
+/// An accent chip whose text is a button and whose × is another, such as
+/// "Compare 3", which compares the marked images, and its × that clears
+/// them. Returns the part clicked.
+pub fn closable_chip(
+    ui: &mut Ui,
+    accent: Accent,
+    label: &str,
+    close_tooltip: &str,
+) -> Option<ChipPart> {
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_owned(), theme::strong(theme::BODY), accent.color);
+    let size = vec2(12.0 + galley.size().x + 4.0 + 24.0 + 2.0, 28.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let close = Rect::from_center_size(
+        pos2(rect.right() - 14.0, rect.center().y),
+        Vec2::splat(24.0),
+    );
+    let text = Rect::from_min_max(rect.min, pos2(close.left(), rect.bottom()));
+    let label_response = ui
+        .interact(text, ui.id().with(("chip", label)), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand);
+    let close_response = ui
+        .interact(close, ui.id().with(("chip close", label)), Sense::click())
+        .on_hover_text(close_tooltip);
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(14), accent.fill);
+    if label_response.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(14), tone::HOVER);
+    }
+    if close_response.hovered() {
+        ui.painter()
+            .circle_filled(close.center(), 12.0, accent.with_alpha(0.24));
+    }
+    ui.painter().galley(
+        pos2(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0),
+        galley,
+        accent.color,
+    );
+    Icon::Close.paint(
+        ui,
+        Rect::from_center_size(close.center(), Vec2::splat(14.0)),
+        accent.color,
+    );
+    focus_ring(ui, label_response.has_focus(), rect, 14, accent);
+    focus_ring(ui, close_response.has_focus(), close, 12, accent);
+    if close_response.clicked() {
+        Some(ChipPart::Close)
+    } else if label_response.clicked() {
+        Some(ChipPart::Label)
+    } else {
+        None
+    }
 }
 
 /// A small rounded label, such as Tagged or Assumed.

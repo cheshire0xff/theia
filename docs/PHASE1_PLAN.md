@@ -19,7 +19,8 @@ Delete this file when phase 1 is done.
   decode, and decodes in about 0.15 s.
 * Step 5 was done on 2026-12-04, with the display-peak override in the
   Viewing tab as the user chose.
-* Next: step 6.
+* Step 6 was done on 2026-12-04.
+* Next: step 7.
 
 ## Decisions
 
@@ -153,7 +154,7 @@ FR-3.7, FR-5.3 to FR-5.5
   live, as a stem per channel up to its curve; pin rows list linear R, G
   and B; and the Encoded row shows integer codes at the file's depth.
 
-### 6. Compare View
+### 6. Compare View (Done)
 
 FR-6.1 to FR-6.3
 
@@ -174,6 +175,14 @@ The compare view of [design/README.md](design/README.md).
 * Keep a comparison's state in one plain structure (paths, order,
   candidates, labels, alignment, layout), so saving it as JSON later is a
   serialization.
+* Result: the state is `Comparison` in `theia-gui/src/compare.rs`. The image
+  pipeline keeps a uniform buffer per image, so each pane draws in its own
+  color with its own scissor. While comparing, the viewer keeps every image
+  of the comparison loaded, the ones on screen first, so flipping and
+  changing candidates don't wait.
+* An ignored test renders the views through the real renderer, without a
+  window, into `target/screenshots`:
+  `cargo test -p theia-gui screenshots -- --ignored`.
 
 ### 7. Library View
 

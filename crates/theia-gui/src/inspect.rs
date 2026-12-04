@@ -366,6 +366,29 @@ pub fn color_rows(image: &DecodedImage, shown_as: Option<&str>) -> Vec<(&'static
     rows
 }
 
+/// An image's color in one line, for the compare view's Images tab, then
+/// where it came from: "Rec.2020, PQ · …", or "sRGB, assumed · …" where
+/// the primaries and the transfer share a name.
+pub fn color_line(image: &DecodedImage) -> String {
+    let color = &image.color;
+    let primaries = color.primaries.map_or("unknown", primaries_name);
+    let assumed = if color.origin == ColorOrigin::FormatDefault {
+        ", assumed"
+    } else {
+        ""
+    };
+    let color_name = match (&color.transfer, primaries) {
+        (Transfer::Srgb, "sRGB") | (Transfer::LinearScrgb, "sRGB") => color.transfer.to_string(),
+        (transfer, primaries) => format!("{primaries}, {transfer}"),
+    };
+    let mut line = format!("{color_name}{assumed}");
+    if !image.source.color_evidence.is_empty() {
+        line.push_str(" · ");
+        line.push_str(&image.source.color_evidence);
+    }
+    line
+}
+
 /// The format line: "AVIF, 10-bit, 4:2:0", "PNG, 8-bit, alpha".
 pub fn format_line(image: &DecodedImage) -> String {
     let source = &image.source;
@@ -452,6 +475,27 @@ mod tests {
         assert_eq!(exposure(-1.0), "−1.0 EV");
         assert_eq!(exposure(0.0), "0.0 EV");
         assert_eq!(exposure(-0.01), "0.0 EV");
+    }
+
+    #[test]
+    fn color_lines_name_a_shared_name_once() {
+        let mut image = DecodedImage {
+            path: "a.png".into(),
+            width: 1,
+            height: 1,
+            samples: Samples::U8(vec![0, 0, 0, 255]),
+            color: ColorDescription::srgb(ColorOrigin::FormatDefault),
+            source: theia_codecs::SourceInfo::new(theia_codecs::SourceFormat::Png, 8),
+        };
+        image.source.color_evidence = "no color metadata; sRGB is the PNG default".to_owned();
+        assert_eq!(
+            color_line(&image),
+            "sRGB, assumed · no color metadata; sRGB is the PNG default"
+        );
+        image.color =
+            ColorDescription::new(Primaries::REC2020, Transfer::Pq, ColorOrigin::Embedded);
+        image.source.color_evidence = String::new();
+        assert_eq!(color_line(&image), "Rec.2020, PQ");
     }
 
     #[test]

@@ -25,6 +25,8 @@ winit = "0.30.12"
 
 [dev-dependencies]
 half = "2.6"
+# Headless screenshots of the views (src/screenshots.rs).
+png = "0.18"
 
 [target.'cfg(windows)'.dependencies]
 # DXGI, for the display's peak luminance; wgpu already builds this crate.

@@ -1,6 +1,7 @@
-//! The window's GPU state: the surface, the image pipeline and the UI
-//! layer. Each frame clears to the panel tone, draws the image into its
-//! area, then blends the UI over it at the UI's brightness.
+//! The window's GPU state: the surface and a renderer with the image
+//! pipeline and the UI layer. Each frame clears to the panel tone, draws
+//! each image into its area, then blends the UI over them at the UI's
+//! brightness.
 
 use std::sync::Arc;
 
@@ -28,7 +29,8 @@ pub struct FrameDraw<'a> {
     pub paint_jobs: &'a [egui::ClippedPrimitive],
     pub textures_delta: &'a egui::TexturesDelta,
     pub pixels_per_point: f32,
-    pub image: Option<ImageDraw<'a>>,
+    /// The images, each drawn only inside its area.
+    pub images: Vec<ImageDraw<'a>>,
     /// Linear UI light to output values.
     pub ui_brightness: f32,
     /// The color behind everything, in output values.
@@ -44,6 +46,12 @@ pub struct Gpu {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     mode: SurfaceMode,
+    renderer: Renderer,
+}
+
+/// Draws frames into a texture of one format: the window's surface, or an
+/// offscreen texture in tests.
+pub struct Renderer {
     texture_layout: wgpu::BindGroupLayout,
     image_pipeline: HdrPipeline,
     ui_layer: UiLayer,
@@ -93,14 +101,7 @@ impl Gpu {
         let config = selection.config;
         surface.configure(&device, &config);
 
-        let texture_layout = GfxTexture::create_bind_group_layout(&device);
-        let image_pipeline = HdrPipeline::new(&device, config.format, &texture_layout);
-        let ui_layer = UiLayer::new(&device, config.format, [config.width, config.height]);
-        let egui_renderer = egui_wgpu::Renderer::new(
-            &device,
-            UI_LAYER_FORMAT,
-            egui_wgpu::RendererOptions::default(),
-        );
+        let renderer = Renderer::new(&device, config.format, [config.width, config.height]);
         Ok(Self {
             window,
             _instance: instance,
@@ -110,10 +111,7 @@ impl Gpu {
             queue,
             config,
             mode: selection.mode,
-            texture_layout,
-            image_pipeline,
-            ui_layer,
-            egui_renderer,
+            renderer,
         })
     }
 
@@ -127,7 +125,7 @@ impl Gpu {
 
     /// Upload an image's samples to a texture.
     pub fn upload(&self, image: &DecodedImage) -> Result<GfxTexture, TooLargeForGpu> {
-        GfxTexture::from_image(&self.device, &self.queue, &self.texture_layout, image)
+        self.renderer.upload(&self.device, &self.queue, image)
     }
 
     /// Pick the surface again: after a resize, or when the window moves to
@@ -169,70 +167,128 @@ impl Gpu {
         self.config = next;
         self.mode = selection.mode;
         self.surface.configure(&self.device, &self.config);
-        self.ui_layer
+        self.renderer
             .resize(&self.device, [self.config.width, self.config.height]);
         if format_changed {
-            self.image_pipeline =
-                HdrPipeline::new(&self.device, self.config.format, &self.texture_layout);
-            self.ui_layer
-                .set_target_format(&self.device, self.config.format);
+            self.renderer.set_format(&self.device, self.config.format);
         }
     }
 
     /// Draw a frame. egui's texture changes are applied even when the
     /// surface can't be drawn to, so none is lost.
     pub fn render(&mut self, frame: FrameDraw<'_>) -> Result<(), wgpu::SurfaceStatus> {
-        for (id, deltas) in &frame.textures_delta.set {
-            for delta in deltas {
-                self.egui_renderer
-                    .update_texture(&self.device, &self.queue, *id, delta);
-            }
-        }
-        let result = self.draw(&frame);
-        for id in &frame.textures_delta.free {
-            self.egui_renderer.free_texture(id);
-        }
-        result
-    }
-
-    fn draw(&mut self, frame: &FrameDraw<'_>) -> Result<(), wgpu::SurfaceStatus> {
         let (output, suboptimal) = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(output) => (output, false),
             wgpu::CurrentSurfaceTexture::Suboptimal(output) => (output, true),
-            wgpu::CurrentSurfaceTexture::Timeout => return Err(wgpu::SurfaceStatus::Timeout),
-            wgpu::CurrentSurfaceTexture::Occluded => return Err(wgpu::SurfaceStatus::Occluded),
-            wgpu::CurrentSurfaceTexture::Outdated => return Err(wgpu::SurfaceStatus::Outdated),
-            wgpu::CurrentSurfaceTexture::Lost => return Err(wgpu::SurfaceStatus::Lost),
-            wgpu::CurrentSurfaceTexture::Validation => {
-                return Err(wgpu::SurfaceStatus::Validation);
+            other => {
+                self.renderer
+                    .update_textures(&self.device, &self.queue, &frame);
+                self.renderer.free_textures(&frame);
+                return Err(match other {
+                    wgpu::CurrentSurfaceTexture::Timeout => wgpu::SurfaceStatus::Timeout,
+                    wgpu::CurrentSurfaceTexture::Occluded => wgpu::SurfaceStatus::Occluded,
+                    wgpu::CurrentSurfaceTexture::Outdated => wgpu::SurfaceStatus::Outdated,
+                    wgpu::CurrentSurfaceTexture::Lost => wgpu::SurfaceStatus::Lost,
+                    _ => wgpu::SurfaceStatus::Validation,
+                });
             }
         };
         let view = output
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let screen = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: [self.config.width, self.config.height],
-            pixels_per_point: frame.pixels_per_point,
-        };
-        if let Some(image) = &frame.image {
-            self.image_pipeline
-                .update_uniform(&self.queue, &image.uniform);
-        }
-        self.ui_layer
-            .set_brightness(&self.queue, frame.ui_brightness);
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("Theia Frame"),
-            });
-        self.egui_renderer.update_buffers(
+        self.renderer.render(
             &self.device,
             &self.queue,
-            &mut encoder,
-            frame.paint_jobs,
-            &screen,
+            &view,
+            [self.config.width, self.config.height],
+            &frame,
         );
+        self.window.pre_present_notify();
+        self.queue.present(output);
+        if suboptimal {
+            self.reconfigure(self.window.inner_size());
+        }
+        Ok(())
+    }
+}
+
+impl Renderer {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, size: [u32; 2]) -> Self {
+        let texture_layout = GfxTexture::create_bind_group_layout(device);
+        Self {
+            image_pipeline: HdrPipeline::new(device, format, &texture_layout),
+            ui_layer: UiLayer::new(device, format, size),
+            egui_renderer: egui_wgpu::Renderer::new(
+                device,
+                UI_LAYER_FORMAT,
+                egui_wgpu::RendererOptions::default(),
+            ),
+            texture_layout,
+        }
+    }
+
+    pub fn upload(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        image: &DecodedImage,
+    ) -> Result<GfxTexture, TooLargeForGpu> {
+        GfxTexture::from_image(device, queue, &self.texture_layout, image)
+    }
+
+    pub fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) {
+        self.ui_layer.resize(device, size);
+    }
+
+    pub fn set_format(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
+        self.image_pipeline = HdrPipeline::new(device, format, &self.texture_layout);
+        self.ui_layer.set_target_format(device, format);
+    }
+
+    pub(crate) fn update_textures(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &FrameDraw<'_>,
+    ) {
+        for (id, deltas) in &frame.textures_delta.set {
+            for delta in deltas {
+                self.egui_renderer.update_texture(device, queue, *id, delta);
+            }
+        }
+    }
+
+    pub(crate) fn free_textures(&mut self, frame: &FrameDraw<'_>) {
+        for id in &frame.textures_delta.free {
+            self.egui_renderer.free_texture(id);
+        }
+    }
+
+    /// Draw a frame into `view`, a texture `size` pixels large, and submit
+    /// it.
+    pub fn render(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        view: &wgpu::TextureView,
+        size: [u32; 2],
+        frame: &FrameDraw<'_>,
+    ) {
+        self.update_textures(device, queue, frame);
+        let screen = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: size,
+            pixels_per_point: frame.pixels_per_point,
+        };
+        let uniforms: Vec<_> = frame.images.iter().map(|image| image.uniform).collect();
+        self.image_pipeline
+            .update_uniforms(device, queue, &uniforms);
+        self.ui_layer.set_brightness(queue, frame.ui_brightness);
+
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Theia Frame"),
+        });
+        self.egui_renderer
+            .update_buffers(device, queue, &mut encoder, frame.paint_jobs, &screen);
         // The UI into its layer.
         {
             let mut pass = encoder
@@ -256,13 +312,13 @@ impl Gpu {
             self.egui_renderer
                 .render(&mut pass, frame.paint_jobs, &screen);
         }
-        // The image, then the UI over it.
+        // The images, then the UI over them.
         {
             let [r, g, b] = frame.background;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Image and UI Pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -275,22 +331,17 @@ impl Gpu {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if let Some(image) = &frame.image
-                && let Some([x, y, width, height]) = clip_to(image.area, self.size())
-            {
-                pass.set_scissor_rect(x, y, width, height);
-                self.image_pipeline.render(&mut pass, image.texture);
-                pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
+            for (slot, image) in frame.images.iter().enumerate() {
+                if let Some([x, y, width, height]) = clip_to(image.area, size) {
+                    pass.set_scissor_rect(x, y, width, height);
+                    self.image_pipeline.render(&mut pass, slot, image.texture);
+                }
             }
+            pass.set_scissor_rect(0, 0, size[0], size[1]);
             self.ui_layer.composite(&mut pass);
         }
-        self.queue.submit([encoder.finish()]);
-        self.window.pre_present_notify();
-        self.queue.present(output);
-        if suboptimal {
-            self.reconfigure(self.window.inner_size());
-        }
-        Ok(())
+        queue.submit([encoder.finish()]);
+        self.free_textures(frame);
     }
 }
 
