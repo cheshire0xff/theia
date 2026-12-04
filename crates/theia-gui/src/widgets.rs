@@ -22,6 +22,26 @@ fn focus_ring(ui: &Ui, focused: bool, rect: Rect, radius: u8, accent: Accent) {
     }
 }
 
+/// Shows `area` with wallpaper_py's scroll bar (see `theme::scroll_style`):
+/// a muted handle, white while pointed at or dragged. egui colors the handle
+/// with the widget fills, so they change around the area and the contents
+/// get the usual style back.
+pub fn scroll<R>(ui: &mut Ui, area: egui::ScrollArea, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let style = ui.style().clone();
+    ui.scope(|ui| {
+        let widgets = &mut ui.style_mut().visuals.widgets;
+        widgets.inactive.bg_fill = tone::MUTED;
+        widgets.hovered.bg_fill = tone::TEXT;
+        widgets.active.bg_fill = tone::TEXT;
+        area.show(ui, |ui| {
+            ui.set_style(style);
+            add(ui)
+        })
+        .inner
+    })
+    .inner
+}
+
 /// A flat 40 px icon button. A pressed toggle shows an accent icon on the
 /// accent fill.
 pub fn icon_button(

@@ -195,6 +195,7 @@ pub fn install(ctx: &egui::Context, accent: Accent) {
         style.spacing.button_padding = egui::vec2(12.0, 6.0);
         style.spacing.interact_size.y = 34.0;
         style.spacing.combo_height = 320.0;
+        style.spacing.scroll = scroll_style();
         style.interaction.selectable_labels = false;
 
         let visuals = &mut style.visuals;
@@ -238,6 +239,29 @@ pub fn install(ctx: &egui::Context, accent: Accent) {
             state.expansion = 0.0;
         }
     });
+}
+
+/// wallpaper_py's scroll bar: a 6 px rounded track in the field tone,
+/// centred in a 16 px column of its own and 8 px wide while pointed at, with
+/// a handle at least 36 px long. It always shows while there is something to
+/// scroll. [`crate::widgets::scroll`] colors the handle.
+fn scroll_style() -> egui::style::ScrollStyle {
+    egui::style::ScrollStyle {
+        floating: true,
+        floating_width: 6.0,
+        bar_width: 8.0,
+        floating_allocated_width: 16.0,
+        bar_outer_margin: 5.0,
+        handle_min_length: 36.0,
+        foreground_color: false,
+        dormant_background_opacity: 1.0,
+        active_background_opacity: 1.0,
+        interact_background_opacity: 1.0,
+        dormant_handle_opacity: 1.0,
+        active_handle_opacity: 1.0,
+        interact_handle_opacity: 1.0,
+        ..egui::style::ScrollStyle::solid()
+    }
 }
 
 /// Segoe UI from the system on Windows; its license forbids bundling it.

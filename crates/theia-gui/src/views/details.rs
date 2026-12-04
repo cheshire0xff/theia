@@ -24,25 +24,23 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
     if let Some(clicked) = widgets::tabs(ui, frame.accent, &labels, selected) {
         frame.session.tab = DetailsTab::ALL[clicked];
     }
-    egui::ScrollArea::vertical()
-        .auto_shrink(false)
-        .show(ui, |ui| {
-            egui::Frame::NONE
-                .inner_margin(Margin {
-                    left: 24,
-                    right: 24,
-                    top: 0,
-                    bottom: 24,
-                })
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 10.0;
-                    match frame.session.tab {
-                        DetailsTab::Inspect => inspect_tab(ui, frame),
-                        DetailsTab::Image => image_tab(ui, frame),
-                        DetailsTab::Viewing => viewing_tab(ui, frame, true),
-                    }
-                });
-        });
+    widgets::scroll(ui, egui::ScrollArea::vertical().auto_shrink(false), |ui| {
+        egui::Frame::NONE
+            .inner_margin(Margin {
+                left: 24,
+                right: 24,
+                top: 0,
+                bottom: 24,
+            })
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 10.0;
+                match frame.session.tab {
+                    DetailsTab::Inspect => inspect_tab(ui, frame),
+                    DetailsTab::Image => image_tab(ui, frame),
+                    DetailsTab::Viewing => viewing_tab(ui, frame, true),
+                }
+            });
+    });
 }
 
 /// A section: 16 px above and below, a line under it unless it is last.

@@ -28,25 +28,23 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
     if let Some(clicked) = widgets::tabs(ui, frame.accent, &labels, selected) {
         frame.session.compare_tab = CompareTab::ALL[clicked];
     }
-    egui::ScrollArea::vertical()
-        .auto_shrink(false)
-        .show(ui, |ui| {
-            egui::Frame::NONE
-                .inner_margin(Margin {
-                    left: 24,
-                    right: 24,
-                    top: 0,
-                    bottom: 24,
-                })
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 10.0;
-                    match frame.session.compare_tab {
-                        CompareTab::Inspect => inspect_tab(ui, frame, comparison),
-                        CompareTab::Images => images_tab(ui, frame, comparison),
-                        CompareTab::Viewing => details::viewing_tab(ui, frame, false),
-                    }
-                });
-        });
+    widgets::scroll(ui, egui::ScrollArea::vertical().auto_shrink(false), |ui| {
+        egui::Frame::NONE
+            .inner_margin(Margin {
+                left: 24,
+                right: 24,
+                top: 0,
+                bottom: 24,
+            })
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 10.0;
+                match frame.session.compare_tab {
+                    CompareTab::Inspect => inspect_tab(ui, frame, comparison),
+                    CompareTab::Images => images_tab(ui, frame, comparison),
+                    CompareTab::Viewing => details::viewing_tab(ui, frame, false),
+                }
+            });
+    });
 }
 
 /// An image of the comparison as far as it has arrived.

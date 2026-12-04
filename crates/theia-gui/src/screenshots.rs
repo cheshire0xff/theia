@@ -493,6 +493,21 @@ fn screenshots() {
         comparison.images[0].label = "Original".to_owned();
     }
     shooter.shoot("compare-images", &mut session, size, 1.0, Vec::new());
+    // A short window scrolls the details, with the scroll bar pointed at.
+    shooter.shoot(
+        "compare-images-short",
+        &mut session,
+        [1200.0, 560.0],
+        1.0,
+        Vec::new(),
+    );
+    shooter.shoot(
+        "compare-images-short-hover",
+        &mut session,
+        [1200.0, 560.0],
+        1.0,
+        vec![hover(1191.0, 140.0)],
+    );
     session.compare_tab = CompareTab::Viewing;
     shooter.shoot("compare-viewing", &mut session, size, 1.0, Vec::new());
 }
