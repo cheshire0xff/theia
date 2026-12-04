@@ -21,7 +21,8 @@ The viewer is a single application with three views:
 * **Library view:** a thumbnail grid of a folder (section 4).
 * **Image view:** one image with zoom, pan and an inspector: metadata, pixel
   values, a histogram and statistics (sections 3 and 5).
-* **Compare view:** two images side by side with a split divider (section 6).
+* **Compare view:** up to 8 chosen images, up to 4 at once in a split, side
+  by side or a grid (section 6).
 
 ### Conversion
 
@@ -144,15 +145,18 @@ to run hdrshot from the viewer as an external tool (section 7).
   SDR white, above the display's peak and outside sRGB, and the number of NaN
   and infinite samples in floating-point images. Compute them in the
   background, once per image.
-* **FR-5.5 (Pinned Pixels):** Pin pixels so their values stay listed while the
-  cursor moves. Keep the pins while stepping through images of the same size,
-  and show both images' values and their difference in the compare view.
+* **FR-5.5 (Pinned Pixels):** In the image view, pin pixels so their values
+  stay listed while the cursor moves. Keep the pins while stepping through
+  images of the same size. The compare view has no pins: its pixel inspector
+  lists every image on screen.
 
 ### 6. Comparison (viewer, compare view)
 
-* **FR-6.1 (Split View):** Compare two images, or two renderings of one image,
-  with an interactive split divider.
-* **FR-6.2 (Synchronized Viewport):** Lock zoom and pan across both sides.
+* **FR-6.1 (Compare Layouts):** Compare up to 8 chosen images, showing up to 4
+  at once: two with an interactive split divider, side by side, or in a 2×2
+  grid, and flip through them in one place. Let the user choose which images
+  are shown, and label and align each one.
+* **FR-6.2 (Synchronized Viewport):** Lock zoom and pan across all images.
 * **FR-6.3 (Conversion Check):** Compare a converted HDR AVIF or Ultra HDR
   JPEG against its JPEG XR original to confirm conversion kept brightness and
   color.
@@ -237,6 +241,9 @@ to run hdrshot from the viewer as an external tool (section 7).
   write it.
 * **Chromaticity diagram:** Plot the image's gamut, the display's gamut, sRGB
   and the pixel under the cursor on a CIE 1931 xy diagram in the inspector.
+* **Saved comparisons:** Save a comparison as a JSON file of its images'
+  paths, order, candidates, labels and alignment, and its layout, and open
+  it again.
 * **Android viewer.**
 
 ---

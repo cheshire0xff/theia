@@ -1,10 +1,12 @@
 # Design
 
 How the viewer looks and how it is laid out. Approved on 2026-12-03, before
-phase 1 step 3. The mockups (Library, Image view, Image view with details,
-Compare, Compare with details, Start) are the "Theia UI mockups" design
-canvas; its sources are in [mockups/](mockups/) and need the canvas's
-runtime to render.
+phase 1 step 3; the compare view was redesigned and approved on 2026-12-04.
+The mockups are the "Theia UI mockups" design canvas: Library, Start, the
+image view (with details, and with images marked for comparing) and the
+compare view (grid, with details, split, side by side, the Images tab and an
+image's options). Its sources are in [mockups/](mockups/) and need the
+canvas's runtime to render.
 
 The look is wallpaper_py's: the NVIDIA app's header bands and flat filled
 controls on a near-black page, with images on a slightly lighter panel, as
@@ -18,8 +20,11 @@ in Google Photos. Dark only.
    don't stay open in the image view. It is dense and tabbed (Inspect,
    Image, Viewing), for technical checks.
 2. **Mouse wheel:** zooms at the cursor.
-3. **Compare:** a split with a divider first, and Space flips between A and
-   B. Side by side is not planned.
+3. **Compare:** up to 8 chosen images, such as a capture and its
+   conversions, with up to 4 on screen at once: a split with a divider,
+   side by side, or a 2×2 grid. Space flips through them in one place.
+   Names sit above the images, never on them, and compare has no pins
+   (changed on 2026-12-04 from a two-image split).
 4. **Folders:** open as a thumbnail grid. A filmstrip under the image may
    come later.
 5. **Look:** wallpaper_py's, described below.
@@ -65,8 +70,7 @@ in Google Photos. Dark only.
   axis labels 11 px muted. Luminance is a white line over a light fill; R,
   G and B are light tints of red, green and blue (`#ff7b7b`, `#6fdc7e`,
   `#6eb0ff`), also used for the R, G and B column headings. SDR white is a
-  dashed white line, and the display's peak an accent line. In compare,
-  A is white and B accent, as their badges are, and the peak turns grey.
+  dashed white line, and the display's peak an accent line.
 - **Icons:** a small set of Lucide SVGs (ISC license, kept with them),
   tinted when drawn. They go through egui_extras' SVG loader, so `resvg`
   has to pass `cargo deny`.
@@ -80,7 +84,9 @@ in Google Photos. Dark only.
   - icon button: 40 px, flat;
   - text button: accent text, for secondary actions (Reset, Copy path).
 - **Badges** on images: white text on a dark disc (black at 62%), such as
-  HDR, the format, and A and B in compare.
+  HDR and the format.
+- **Letters** name the images in a comparison: a 20 px white disc with black
+  text, accent for the image the details show.
 - **Keyboard focus:** a 2 px accent ring, only when focus moved by key.
 - **HDR output:** the UI is drawn at the SDR white level, so it looks the
   same as in SDR output and never outshines the image.
@@ -120,8 +126,11 @@ image and compare views cover the whole window.
   - on the right, the output (● HDR or SDR) and an accent chip with the
     exposure when it isn't 0 EV, which resets it on click (FR-3.4);
   - an "SDR preview" chip while the preview is on;
+  - a "Compare 3" accent chip while images are marked for comparing: it
+    compares them, and its ✕ clears the marks;
   - Previous and Next; Fit and 1:1 with the zoom in percent;
-  - the SDR preview, Compare and Details toggles;
+  - the SDR preview toggle; Mark for comparing (M), a bookmark that is
+    filled while the image is marked; Compare (C); and the Details toggle;
   - in a narrow window, the file name is cut short with "…", then the
     summary goes, and below 900 points wide the chips go. The window is at
     least 720 by 480 points.
@@ -178,51 +187,100 @@ image and compare views cover the whole window.
 
 ### Compare View (step 6)
 
+Redesigned and approved on 2026-12-04. Theia stays a library viewer: a
+comparison is a few chosen shots, not a folder.
+
+- **Starting:** in the image view, M marks the image for comparing, up to
+  8; a ninth mark is refused. Marks stay while stepping through the folder.
+  C, or the "Compare 3" chip, compares the marked images in the order
+  marked. With nothing marked, C compares the image with the same name in
+  another format, or else the next image, as a split.
+- **The images:** up to 8, lettered A to H in their order. Candidates are
+  the ones being compared: up to 4, at least 1. The others stay in the
+  comparison, left out for now.
 - **Top bar:**
-  - Back and "Compare";
-  - A, the image it was opened from;
-  - Swap;
-  - B, a drop-down: the same name with another extension, the next file in
-    the folder, or a chosen file;
-  - Split, A or B; Fit and 1:1; Details.
-- **Split:** drag the divider to move it; dragging elsewhere pans. Badges
-  name A and B in the top corners.
-- **Flip:** Space shows A or B whole and alternates between them, and
-  Shift+Space returns to the split. A badge at the top says which is shown.
-- Zoom and pan are shared by both sides.
-- **Details,** hidden by default, so the split gets the whole width. When
-  open, they use the image view's tabs, with columns A, B and B − A:
-  - **Inspect:** the pixel under the cursor in linear scRGB, B − A in
-    percent; both luminance histograms; statistics, with shares differing
-    in percentage points; the pins in both images.
-  - **Images:** both file names, then color and file facts side by side.
-  - **Viewing:** the image view's controls, applied to both sides.
+  - Back and "Compare", then the count ("3 of 4 images"), which opens the
+    Images tab;
+  - the layouts: Split, Side by side and Grid; a layout needing more
+    candidates than there are is disabled;
+  - Flip; Fit and 1:1 with the zoom in percent; Details.
+- **Layouts:**
+  - **Split:** two candidates with a divider. Drag the divider to move it;
+    dragging elsewhere pans. ← and → step the right side through the
+    candidates.
+  - **Side by side:** every candidate in its own column.
+  - **Grid:** 2×2, for 3 or 4 candidates. With 3, the fourth cell adds an
+    image.
+  - The layout follows the candidates until one is chosen: one shows alone,
+    two split, three or four in the grid. If the chosen layout no longer
+    fits, the view falls back the same way.
+- **Flip:** one image at a time, whole, in place of the layout: the images
+  the layout shows. Space shows the next, Shift+Space the previous. The Flip
+  button or Esc returns to the layout.
+- **The bar above each image,** on the page tone, never over the image:
+  - the image's letter, which picks it for the details;
+  - a drop-down of the candidates, without a border: the file name, or the
+    end of it, the part where captures differ, when the pane is narrower
+    than 360 points. Choosing another pane's image swaps the two panes. In
+    the split, there is one bar for both sides, a drop-down at each end
+    and Swap between them, and choosing the other side's image swaps the
+    sides. While flipping, it lists the images being flipped;
+  - a gear for the image's options.
+- **An image's options,** in a box under its bar, like ICAT's:
+  - **Label:** shown in place of the file name in the bars, the drop-downs
+    and the Images tab, with Reset;
+  - **Alignment:** scale in percent, and X and Y in the image's pixels, with
+    Reset, to line up shots that differ, such as a 2560-wide shot at 150%
+    beside 3840-wide ones. The pixel rows read through it.
+- Zoom and pan are shared: at 1:1 every pane shows the same spot.
+- **Details,** hidden by default, in three tabs:
+  - **Inspect:**
+    - **Pixel:** a row for each image on screen, with its letter, then R, G
+      and B in linear scRGB (1.0 = 80 nits) and nits, so the rows compare
+      directly.
+    - **Histogram** and **Statistics** of one image, as in the image view:
+      the image picked by clicking it or its letter, outlined in accent
+      while the details are open. Its letter is on each heading.
+    - No pins: they stay in the image view.
+  - **Images:** every image in the comparison, in order. A row has a drag
+    handle to reorder, an eye that makes it a candidate or leaves it out,
+    its letter and name (the file name under it when the image has a
+    label), its format, size and file size, and its color and where that
+    came from, and ✕ to remove it. Clicking a row picks the image for the
+    details. Under the list: Add from the folder, a list of the folder's
+    other images; Choose a file; and dropped files add too.
+  - **Viewing:** the image view's controls, applied to every image.
+- **Saving a comparison** comes later: a JSON file listing the images'
+  paths in order, which are candidates, their labels and alignment, and
+  the layout. Everything a comparison holds is kept per image with this in
+  mind.
 
 ## Keyboard and Mouse
 
 | Input | Image view | Compare | Library |
 | --- | --- | --- | --- |
-| Wheel | zoom at the cursor | zoom both sides | scroll |
+| Wheel | zoom at the cursor | zoom every image | scroll |
 | Ctrl+wheel | | | thumbnail size |
 | Drag | pan | pan; the divider moves it | |
 | Double-click | Fit, or 1:1 | Fit, or 1:1 | open |
-| ← / → | previous, next image | previous, next B | move the selection |
+| ← / → | previous, next image | in the split, the right side's previous, next candidate | move the selection |
 | Home / End | first, last image | | first, last |
 | F / 1 / + / − | Fit, 1:1, zoom in, out | same | |
 | I | details | details | |
-| P | pin the pixel, with details open | same | |
+| P | pin the pixel, with details open | | |
+| M | mark for comparing | | |
 | S | SDR preview | SDR preview | |
 | E | exposure back to 0 | same | |
-| C | compare | | |
-| Space | | flip A and B | |
-| Shift+Space | | back to split | |
+| C | compare the marked images, or the other format or next image | | |
+| Space | | flip: the next image | |
+| Shift+Space | | flip: the previous image | |
 | Enter | | | open |
 | Esc, mouse back | back to the library | back to the image | |
 | F11 | full screen | full screen | |
 | Ctrl+O / Ctrl+Shift+O | open an image, a folder | same | same |
-| Drop files | open | open as B | open |
+| Drop files | open | add to the comparison | open |
 
-Esc leaves full screen before it goes back.
+Esc leaves full screen, and in compare it leaves flip, before it goes back.
 
 ## Step 3 Builds
 

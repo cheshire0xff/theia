@@ -116,8 +116,9 @@ the pixels on screen cannot disagree about what an image means.
 * **Image view:** one image with fit-to-window, 1:1, zoom and pan, and a
   details sidebar with the pixel inspector, a histogram, statistics, pinned
   pixels, and the image's color and file facts.
-* **Compare view (Planned):** two images with a split divider and one shared
-  zoom and pan state. It also compares a converted file against its original.
+* **Compare view (Planned):** up to 8 chosen images, up to 4 at once in a
+  split, side by side or a grid, with one shared zoom and pan state. It also
+  compares a converted file against its original.
 
 ### Threading
 
@@ -152,8 +153,9 @@ neighbors, decoded and on the GPU.
 
 ### Rendering
 
-The viewer renders with `wgpu`. One image pass draws each visible image, and
-the compare view draws two passes split by a scissor rectangle. egui draws on
+The viewer renders with `wgpu`. One image pass draws each visible image; in
+the compare view each pane's pass is clipped by a scissor rectangle, and the
+split clips its two at the divider. egui draws on
 top in the same frame. The uniform buffer shared by Rust and WGSL must keep
 identical layouts on both sides, and a test checks its size and offsets.
 

@@ -18,39 +18,21 @@ body{margin:0}
     <a href="Image.dc.html" aria-label="Back to the image (Esc)" title="Back to the image (Esc)" style="width: 40px; height: 40px; border-radius: 4px; color: #ffffff; display: flex; align-items: center; justify-content: center">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg>
     </a>
-    <h1 style="margin: 0 8px 0 0; font-size: 15px; font-weight: 600">Compare</h1>
-
-    <div style="flex: 1 1 520px; min-width: 0; display: flex; align-items: center; gap: 8px">
-      <div style="flex: 1 1 0; min-width: 0; height: 34px; border-radius: 4px; background: #1c1c1c; display: flex; align-items: center; gap: 10px; padding: 0 12px">
-        <span style="width: 20px; height: 20px; flex-shrink: 0; border-radius: 10px; background: #ffffff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">A</span>
-        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{a.name}}</span>
-      </div>
-      <button type="button" onClick="{{swap}}" aria-label="Swap A and B" title="Swap A and B" style="width: 36px; height: 36px; flex-shrink: 0; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 4 7l4 4"></path><path d="M4 7h16"></path><path d="m16 21 4-4-4-4"></path><path d="M20 17H4"></path></svg>
-      </button>
-      <div style="flex: 1 1 0; min-width: 0; position: relative">
-        <label for="pick-b" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Image B</label>
-        <span aria-hidden="true" style="position: absolute; left: 12px; top: 7px; width: 20px; height: 20px; border-radius: 10px; background: #40acff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; pointer-events: none">B</span>
-        <select id="pick-b" style="width: 100%; height: 34px; box-sizing: border-box; border: 0; border-radius: 4px; background: #1c1c1c; color: #ffffff; font: inherit; padding: 0 32px 0 42px; appearance: none; cursor: pointer; text-overflow: ellipsis">
-          <option>{{b.name}}</option>
-          <option>Screenshot 2026.11.28 - 21.14.03.62.jpg</option>
-          <option>Choose a file…</option>
-        </select>
-        <svg width="10" height="6" viewBox="0 0 10 6" aria-hidden="true" style="position: absolute; right: 12px; top: 14px; pointer-events: none"><path d="M0 0h10L5 6z" fill="#c4c4c4"></path></svg>
-      </div>
-    </div>
+    <h1 style="margin: 0; font-size: 15px; font-weight: 600">Compare</h1>
+    <button type="button" onClick="{{showImages}}" title="The images in this comparison" style="height: 34px; border: 0; padding: 0 8px; background: transparent; color: #40acff; font: inherit; cursor: pointer; white-space: nowrap">{{countText}}</button>
+    <span style="flex: 1 1 0"></span>
 
     <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
-      <span style="width: 1px; height: 24px; background: #2b2b2b; margin: 0 4px"></span>
-      <div role="group" aria-label="Show" style="display: flex; gap: 6px">
-        <sc-for list="{{modes}}" as="m" hint-placeholder-count="3">
-          <button type="button" aria-pressed="{{m.pressed}}" onClick="{{m.pick}}" title="{{m.hint}}" style="height: 34px; box-sizing: border-box; padding: 0 12px; border-radius: 4px; border: 1px solid {{m.border}}; background: {{m.bg}}; color: {{m.color}}; font: inherit; font-weight: {{m.weight}}; cursor: pointer">{{m.label}}</button>
+      <div role="group" aria-label="Layout" style="display: flex; gap: 6px">
+        <sc-for list="{{layouts}}" as="l" hint-placeholder-count="3">
+          <button type="button" aria-pressed="{{l.pressed}}" disabled="{{l.disabled}}" onClick="{{l.pick}}" title="{{l.hint}}" style="height: 34px; box-sizing: border-box; padding: 0 12px; border-radius: 4px; border: 1px solid {{l.border}}; background: {{l.bg}}; color: {{l.color}}; font: inherit; font-weight: {{l.weight}}; opacity: {{l.opacity}}; cursor: pointer">{{l.label}}</button>
         </sc-for>
       </div>
+      <button type="button" aria-pressed="{{flip.pressed}}" onClick="{{flip.pick}}" title="{{flip.hint}}" style="height: 34px; box-sizing: border-box; padding: 0 12px; border-radius: 4px; border: 1px solid {{flip.border}}; background: {{flip.bg}}; color: {{flip.color}}; font: inherit; font-weight: {{flip.weight}}; cursor: pointer">Flip</button>
       <span style="width: 1px; height: 24px; background: #2b2b2b; margin: 0 4px"></span>
       <div role="group" aria-label="Zoom" style="display: flex; gap: 6px">
         <sc-for list="{{zooms}}" as="z" hint-placeholder-count="2">
-          <button type="button" aria-pressed="{{z.pressed}}" onClick="{{z.pick}}" style="height: 34px; box-sizing: border-box; padding: 0 12px; border-radius: 4px; border: 1px solid {{z.border}}; background: {{z.bg}}; color: {{z.color}}; font: inherit; font-weight: {{z.weight}}; cursor: pointer">{{z.label}}</button>
+          <button type="button" aria-pressed="{{z.pressed}}" onClick="{{z.pick}}" title="{{z.hint}}" style="height: 34px; box-sizing: border-box; padding: 0 12px; border-radius: 4px; border: 1px solid {{z.border}}; background: {{z.bg}}; color: {{z.color}}; font: inherit; font-weight: {{z.weight}}; cursor: pointer">{{z.label}}</button>
         </sc-for>
       </div>
       <span style="width: 44px; text-align: right; color: #c4c4c4; font-variant-numeric: tabular-nums">{{zoomText}}</span>
@@ -62,53 +44,150 @@ body{margin:0}
   </header>
 
   <div style="flex-grow: 1; min-height: 0; display: flex">
-    <div style="flex-grow: 1; min-width: 0; position: relative; background: #151515; container-type: size; display: flex; align-items: center; justify-content: center; overflow: hidden">
-      <div style="position: relative; width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9">
+   <div style="flex-grow: 1; min-width: 0; position: relative; display: flex">
 
-        <div role="img" aria-label="Image A: a sunset over mountains and a lake" style="position: absolute; inset: 0; overflow: hidden">
-          <div style="position: absolute; inset: 0; transform: {{sceneTransform}}; transform-origin: 62% 64%; filter: {{a.filter}}">
-            <div style="position: absolute; inset: 0; background: radial-gradient(circle at 62% 66%, #fffaf0 0 1.6%, rgba(255, 226, 160, 0.9) 2.6%, rgba(255, 170, 90, 0.45) 9%, transparent 26%), linear-gradient(180deg, #0d1838 0%, #27346e 28%, #8c4f86 50%, #e07f6a 62%, #f7b267 68%, #ffd896 72%)"></div>
-            <div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 22%; background: linear-gradient(180deg, #6a4f86 0%, #3d3260 100%); clip-path: polygon(0 70%, 8% 40%, 15% 55%, 24% 20%, 33% 50%, 41% 35%, 50% 60%, 58% 30%, 66% 52%, 75% 18%, 84% 45%, 92% 32%, 100% 50%, 100% 100%, 0 100%)"></div>
-            <div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 14%; background: #231a36; clip-path: polygon(0 40%, 10% 70%, 20% 30%, 30% 65%, 38% 50%, 48% 80%, 60% 45%, 70% 75%, 80% 35%, 90% 60%, 100% 25%, 100% 100%, 0 100%)"></div>
-            <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 28%; background: radial-gradient(ellipse 7% 70% at 62% 0%, rgba(255, 226, 160, 0.85) 0 20%, rgba(255, 170, 90, 0.35) 50%, transparent 100%), linear-gradient(180deg, #e9906a 0%, #8a4e74 30%, #2b2140 70%, #120e1f 100%)"></div>
-            <div style="position: absolute; left: 0; bottom: 0; width: 30%; height: 50%; background: #07060c; clip-path: polygon(0 0, 6% 18%, 4% 18%, 10% 34%, 7% 34%, 14% 50%, 18% 38%, 16% 38%, 22% 54%, 20% 54%, 28% 72%, 40% 80%, 60% 88%, 100% 100%, 0 100%)"></div>
-            <div style="position: absolute; right: 0; bottom: 0; width: 22%; height: 34%; background: #07060c; clip-path: polygon(100% 0, 88% 24%, 91% 24%, 80% 46%, 84% 46%, 70% 70%, 40% 86%, 0 100%, 100% 100%)"></div>
+    <sc-if value="{{tiled}}" hint-placeholder-val="{{true}}">
+      <div style="flex-grow: 1; min-width: 0; display: grid; grid-template-columns: repeat({{cols}}, minmax(0, 1fr)); grid-template-rows: repeat({{rows}}, minmax(0, 1fr)); gap: 2px; background: #0b0b0b">
+        <sc-for list="{{tiles}}" as="t" hint-placeholder-count="3">
+          <div style="min-width: 0; min-height: 0; display: flex; flex-direction: column; outline: 2px solid {{t.ring}}; outline-offset: -2px">
+            <div style="height: 36px; flex-shrink: 0; box-sizing: border-box; padding: 0 6px; display: flex; align-items: center; gap: 2px">
+              <button type="button" onClick="{{t.pick}}" aria-pressed="{{t.pressed}}" aria-label="Image {{t.letter}}: show it in the details" title="Show this image's histogram and statistics" style="width: 28px; height: 28px; flex-shrink: 0; border: 0; padding: 0; border-radius: 14px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer">
+                <span style="width: 20px; height: 20px; border-radius: 10px; background: {{t.discBg}}; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{t.letter}}</span>
+              </button>
+              <div style="min-width: 0; position: relative; display: flex">
+                <select aria-label="{{t.sideName}}: choose an image" title="{{t.hint}}" value="{{t.current}}" onChange="{{t.choose}}" style="max-width: 100%; height: 28px; box-sizing: border-box; border: 0; border-radius: 4px; background: transparent; color: #ffffff; color-scheme: dark; font: inherit; font-size: 13px; padding: 0 24px 0 6px; appearance: none; cursor: pointer; text-overflow: ellipsis; white-space: nowrap; overflow: hidden">
+                  <sc-for list="{{t.options}}" as="o" hint-placeholder-count="3">
+                    <option value="{{o.value}}">{{o.label}}</option>
+                  </sc-for>
+                </select>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position: absolute; right: 5px; top: 7px; pointer-events: none"><path d="m6 9 6 6 6-6"></path></svg>
+              </div>
+              <button type="button" onClick="{{t.toggleOptions}}" aria-expanded="{{t.optionsExpanded}}" aria-label="Image {{t.letter}} options" title="Options: label and alignment" style="width: 28px; height: 28px; flex-shrink: 0; border: 0; padding: 0; border-radius: 4px; background: {{t.gearBg}}; color: {{t.gearColor}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              </button>
+            </div>
+            <div style="flex-grow: 1; min-height: 0; position: relative; background: #151515; container-type: size; display: flex; align-items: center; justify-content: center; overflow: hidden">
+              <div role="img" aria-label="{{t.alt}}" style="position: relative; flex-shrink: 0; width: {{boxWidth}}; aspect-ratio: 16 / 9; transform: {{t.shift}}; overflow: hidden; filter: {{t.filter}}">
+                <div style="position: absolute; inset: 0; background: radial-gradient(circle at 62% 66%, #fffaf0 0 1.6%, rgba(255, 226, 160, 0.9) 2.6%, rgba(255, 170, 90, 0.45) 9%, transparent 26%), linear-gradient(180deg, #0d1838 0%, #27346e 28%, #8c4f86 50%, #e07f6a 62%, #f7b267 68%, #ffd896 72%)"></div>
+                <div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 22%; background: linear-gradient(180deg, #6a4f86 0%, #3d3260 100%); clip-path: polygon(0 70%, 8% 40%, 15% 55%, 24% 20%, 33% 50%, 41% 35%, 50% 60%, 58% 30%, 66% 52%, 75% 18%, 84% 45%, 92% 32%, 100% 50%, 100% 100%, 0 100%)"></div>
+                <div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 14%; background: #231a36; clip-path: polygon(0 40%, 10% 70%, 20% 30%, 30% 65%, 38% 50%, 48% 80%, 60% 45%, 70% 75%, 80% 35%, 90% 60%, 100% 25%, 100% 100%, 0 100%)"></div>
+                <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 28%; background: radial-gradient(ellipse 7% 70% at 62% 0%, rgba(255, 226, 160, 0.85) 0 20%, rgba(255, 170, 90, 0.35) 50%, transparent 100%), linear-gradient(180deg, #e9906a 0%, #8a4e74 30%, #2b2140 70%, #120e1f 100%)"></div>
+                <div style="position: absolute; left: 0; bottom: 0; width: 30%; height: 50%; background: #07060c; clip-path: polygon(0 0, 6% 18%, 4% 18%, 10% 34%, 7% 34%, 14% 50%, 18% 38%, 16% 38%, 22% 54%, 20% 54%, 28% 72%, 40% 80%, 60% 88%, 100% 100%, 0 100%)"></div>
+                <div style="position: absolute; right: 0; bottom: 0; width: 22%; height: 34%; background: #07060c; clip-path: polygon(100% 0, 88% 24%, 91% 24%, 80% 46%, 84% 46%, 70% 70%, 40% 86%, 0 100%, 100% 100%)"></div>
+              </div>
+              <button type="button" onClick="{{t.pick}}" aria-pressed="{{t.pressed}}" aria-label="Image {{t.letter}}: show it in the details" title="Click to show this image's histogram and statistics" style="position: absolute; inset: 0; border: 0; padding: 0; background: transparent; cursor: crosshair"></button>
+            </div>
           </div>
-        </div>
-
-        <div role="img" aria-label="Image B: the same sunset, converted" style="position: absolute; inset: 0; overflow: hidden; clip-path: {{bClip}}">
-          <div style="position: absolute; inset: 0; transform: {{sceneTransform}}; transform-origin: 62% 64%; filter: {{b.filter}}">
-            <div style="position: absolute; inset: 0; background: radial-gradient(circle at 62% 66%, #fffaf0 0 1.6%, rgba(255, 226, 160, 0.9) 2.6%, rgba(255, 170, 90, 0.45) 9%, transparent 26%), linear-gradient(180deg, #0d1838 0%, #27346e 28%, #8c4f86 50%, #e07f6a 62%, #f7b267 68%, #ffd896 72%)"></div>
-            <div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 22%; background: linear-gradient(180deg, #6a4f86 0%, #3d3260 100%); clip-path: polygon(0 70%, 8% 40%, 15% 55%, 24% 20%, 33% 50%, 41% 35%, 50% 60%, 58% 30%, 66% 52%, 75% 18%, 84% 45%, 92% 32%, 100% 50%, 100% 100%, 0 100%)"></div>
-            <div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 14%; background: #231a36; clip-path: polygon(0 40%, 10% 70%, 20% 30%, 30% 65%, 38% 50%, 48% 80%, 60% 45%, 70% 75%, 80% 35%, 90% 60%, 100% 25%, 100% 100%, 0 100%)"></div>
-            <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 28%; background: radial-gradient(ellipse 7% 70% at 62% 0%, rgba(255, 226, 160, 0.85) 0 20%, rgba(255, 170, 90, 0.35) 50%, transparent 100%), linear-gradient(180deg, #e9906a 0%, #8a4e74 30%, #2b2140 70%, #120e1f 100%)"></div>
-            <div style="position: absolute; left: 0; bottom: 0; width: 30%; height: 50%; background: #07060c; clip-path: polygon(0 0, 6% 18%, 4% 18%, 10% 34%, 7% 34%, 14% 50%, 18% 38%, 16% 38%, 22% 54%, 20% 54%, 28% 72%, 40% 80%, 60% 88%, 100% 100%, 0 100%)"></div>
-            <div style="position: absolute; right: 0; bottom: 0; width: 22%; height: 34%; background: #07060c; clip-path: polygon(100% 0, 88% 24%, 91% 24%, 80% 46%, 84% 46%, 70% 70%, 40% 86%, 0 100%, 100% 100%)"></div>
-          </div>
-        </div>
-
-        <sc-for list="{{markers}}" as="mk" hint-placeholder-count="2">
-          <span aria-hidden="true" style="position: absolute; left: calc({{mk.x}}% - 11px); top: calc({{mk.y}}% - 11px); width: 22px; height: 22px; box-sizing: border-box; border-radius: 11px; border: 2px solid #ffffff; background: rgba(0, 0, 0, 0.62); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; pointer-events: none">{{mk.n}}</span>
         </sc-for>
-
-        <sc-if value="{{split}}" hint-placeholder-val="{{true}}">
-          <div aria-hidden="true" style="position: absolute; top: 0; bottom: 0; left: {{splitAt}}%; width: 2px; margin-left: -1px; background: rgba(255, 255, 255, 0.9); box-shadow: 0 0 6px rgba(0, 0, 0, 0.6); pointer-events: none"></div>
-          <div aria-hidden="true" style="position: absolute; top: calc(50% - 18px); left: calc({{splitAt}}% - 18px); width: 36px; height: 36px; box-sizing: border-box; border-radius: 18px; border: 2px solid rgba(255, 255, 255, 0.9); background: rgba(0, 0, 0, 0.62); color: #ffffff; display: flex; align-items: center; justify-content: center; pointer-events: none">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18-6-6 6-6"></path><path d="m15 6 6 6-6 6"></path></svg>
-          </div>
-          <label for="split" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Split position</label>
-          <input id="split" type="range" min="0" max="100" step="0.5" value="{{splitAt}}" onChange="{{setSplit}}" style="position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize">
+        <sc-if value="{{gridGap}}" hint-placeholder-val="{{false}}">
+          <button type="button" onClick="{{addFromGrid}}" style="min-width: 0; min-height: 0; border: 0; padding: 0; background: #0f0f0f; color: #c4c4c4; font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; cursor: pointer">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
+            Add an image
+          </button>
         </sc-if>
       </div>
+    </sc-if>
 
-      <sc-if value="{{split}}" hint-placeholder-val="{{true}}">
-        <span style="position: absolute; top: 16px; left: 16px; height: 26px; padding: 0 10px; border-radius: 13px; background: rgba(0, 0, 0, 0.62); font-size: 13px; display: flex; align-items: center; gap: 8px; pointer-events: none"><strong>A</strong> {{a.short}}</span>
-        <span style="position: absolute; top: 16px; right: 16px; height: 26px; padding: 0 10px; border-radius: 13px; background: rgba(0, 0, 0, 0.62); font-size: 13px; display: flex; align-items: center; gap: 8px; pointer-events: none"><strong>B</strong> {{b.short}}</span>
-      </sc-if>
-      <sc-if value="{{flipped}}" hint-placeholder-val="{{false}}">
-        <span style="position: absolute; top: 16px; left: 50%; transform: translateX(-50%); height: 30px; padding: 0 14px; border-radius: 15px; background: rgba(0, 0, 0, 0.62); font-size: 14px; display: flex; align-items: center; gap: 8px; pointer-events: none; white-space: nowrap"><strong>{{shownLetter}}</strong> {{shownShort}} · Space flips</span>
-      </sc-if>
-    </div>
+    <sc-if value="{{whole}}" hint-placeholder-val="{{false}}">
+      <div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column">
+        <div style="height: 36px; flex-shrink: 0; box-sizing: border-box; padding: 0 6px; display: flex; align-items: center; gap: 8px">
+          <sc-for list="{{barItems}}" as="p" hint-placeholder-count="2">
+            <div style="flex: 1 1 0; min-width: 0; order: {{p.order}}; display: flex; align-items: center; justify-content: {{p.justify}}; gap: 2px">
+              <button type="button" onClick="{{p.pick}}" aria-pressed="{{p.pressed}}" aria-label="Image {{p.letter}}: show it in the details" title="Show this image's histogram and statistics" style="width: 28px; height: 28px; flex-shrink: 0; border: 0; padding: 0; border-radius: 14px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer">
+                <span style="width: 20px; height: 20px; border-radius: 10px; background: {{p.discBg}}; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{p.letter}}</span>
+              </button>
+              <div style="min-width: 0; position: relative; display: flex">
+                <select aria-label="{{p.sideName}}: choose an image" title="{{p.hint}}" value="{{p.current}}" onChange="{{p.choose}}" style="max-width: 100%; height: 28px; box-sizing: border-box; border: 0; border-radius: 4px; background: transparent; color: #ffffff; color-scheme: dark; font: inherit; font-size: 13px; padding: 0 24px 0 6px; appearance: none; cursor: pointer; text-overflow: ellipsis; white-space: nowrap; overflow: hidden">
+                  <sc-for list="{{p.options}}" as="o" hint-placeholder-count="3">
+                    <option value="{{o.value}}">{{o.label}}</option>
+                  </sc-for>
+                </select>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position: absolute; right: 5px; top: 7px; pointer-events: none"><path d="m6 9 6 6 6-6"></path></svg>
+              </div>
+              <button type="button" onClick="{{p.toggleOptions}}" aria-expanded="{{p.optionsExpanded}}" aria-label="Image {{p.letter}} options" title="Options: label and alignment" style="width: 28px; height: 28px; flex-shrink: 0; border: 0; padding: 0; border-radius: 4px; background: {{p.gearBg}}; color: {{p.gearColor}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              </button>
+            </div>
+          </sc-for>
+          <sc-if value="{{split}}" hint-placeholder-val="{{false}}">
+            <button type="button" onClick="{{swap}}" aria-label="Swap the sides" title="Swap the sides" style="order: 1; width: 32px; height: 32px; flex-shrink: 0; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 4 7l4 4"></path><path d="M4 7h16"></path><path d="m16 21 4-4-4-4"></path><path d="M20 17H4"></path></svg>
+            </button>
+          </sc-if>
+          <sc-if value="{{flipping}}" hint-placeholder-val="{{false}}">
+            <span style="order: 3; flex-shrink: 0; padding-right: 6px; font-size: 13px; color: #c4c4c4; white-space: nowrap">Space shows {{nextLetter}} · Shift+Space the previous · Esc returns</span>
+          </sc-if>
+        </div>
+        <div style="flex-grow: 1; min-height: 0; position: relative; background: #151515; container-type: size; overflow: hidden">
+          <sc-for list="{{layers}}" as="ly" hint-placeholder-count="2">
+            <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; clip-path: {{ly.clip}}">
+              <div style="position: relative; flex-shrink: 0; width: {{boxWidth}}; aspect-ratio: 16 / 9; transform: {{ly.shift}}">
+                <div role="img" aria-label="{{ly.alt}}" style="position: absolute; inset: 0; overflow: hidden; filter: {{ly.filter}}">
+                  <div style="position: absolute; inset: 0; background: radial-gradient(circle at 62% 66%, #fffaf0 0 1.6%, rgba(255, 226, 160, 0.9) 2.6%, rgba(255, 170, 90, 0.45) 9%, transparent 26%), linear-gradient(180deg, #0d1838 0%, #27346e 28%, #8c4f86 50%, #e07f6a 62%, #f7b267 68%, #ffd896 72%)"></div>
+                  <div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 22%; background: linear-gradient(180deg, #6a4f86 0%, #3d3260 100%); clip-path: polygon(0 70%, 8% 40%, 15% 55%, 24% 20%, 33% 50%, 41% 35%, 50% 60%, 58% 30%, 66% 52%, 75% 18%, 84% 45%, 92% 32%, 100% 50%, 100% 100%, 0 100%)"></div>
+                  <div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 14%; background: #231a36; clip-path: polygon(0 40%, 10% 70%, 20% 30%, 30% 65%, 38% 50%, 48% 80%, 60% 45%, 70% 75%, 80% 35%, 90% 60%, 100% 25%, 100% 100%, 0 100%)"></div>
+                  <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 28%; background: radial-gradient(ellipse 7% 70% at 62% 0%, rgba(255, 226, 160, 0.85) 0 20%, rgba(255, 170, 90, 0.35) 50%, transparent 100%), linear-gradient(180deg, #e9906a 0%, #8a4e74 30%, #2b2140 70%, #120e1f 100%)"></div>
+                  <div style="position: absolute; left: 0; bottom: 0; width: 30%; height: 50%; background: #07060c; clip-path: polygon(0 0, 6% 18%, 4% 18%, 10% 34%, 7% 34%, 14% 50%, 18% 38%, 16% 38%, 22% 54%, 20% 54%, 28% 72%, 40% 80%, 60% 88%, 100% 100%, 0 100%)"></div>
+                  <div style="position: absolute; right: 0; bottom: 0; width: 22%; height: 34%; background: #07060c; clip-path: polygon(100% 0, 88% 24%, 91% 24%, 80% 46%, 84% 46%, 70% 70%, 40% 86%, 0 100%, 100% 100%)"></div>
+                </div>
+              </div>
+            </div>
+          </sc-for>
+  
+          <sc-if value="{{split}}" hint-placeholder-val="{{false}}">
+            <div aria-hidden="true" style="position: absolute; top: 0; bottom: 0; left: {{splitAt}}%; width: 2px; margin-left: -1px; background: rgba(255, 255, 255, 0.9); box-shadow: 0 0 6px rgba(0, 0, 0, 0.6); pointer-events: none"></div>
+            <div aria-hidden="true" style="position: absolute; top: calc(50% - 18px); left: calc({{splitAt}}% - 18px); width: 36px; height: 36px; box-sizing: border-box; border-radius: 18px; border: 2px solid rgba(255, 255, 255, 0.9); background: rgba(0, 0, 0, 0.62); color: #ffffff; display: flex; align-items: center; justify-content: center; pointer-events: none">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18-6-6 6-6"></path><path d="m15 6 6 6-6 6"></path></svg>
+            </div>
+            <label for="split" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Split position</label>
+            <input id="split" type="range" min="0" max="100" step="0.5" value="{{splitAt}}" onChange="{{setSplit}}" style="position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize">
+          </sc-if>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{pop.open}}" hint-placeholder-val="{{false}}">
+      <div role="dialog" aria-label="Image {{pop.letter}} options" style="position: absolute; z-index: 2; top: {{pop.top}}; left: {{pop.left}}; right: {{pop.right}}; width: 340px; box-sizing: border-box; padding: 16px; border-radius: 8px; border: 1px solid #2b2b2b; background: #1c1c1c; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); display: flex; flex-direction: column; gap: 18px">
+        <div style="display: flex; align-items: flex-start; gap: 10px">
+          <span style="width: 20px; height: 20px; flex-shrink: 0; border-radius: 10px; background: {{pop.discBg}}; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{pop.letter}}</span>
+          <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <h2 style="margin: 0; font-size: 15px; font-weight: 600; line-height: 20px">Image options</h2>
+            <span style="font-size: 13px; color: #c4c4c4; overflow-wrap: anywhere">{{pop.fileName}}</span>
+          </div>
+          <button type="button" onClick="{{closeOptions}}" aria-label="Close (Esc)" title="Close (Esc)" style="width: 28px; height: 28px; flex-shrink: 0; margin: -4px -4px 0 0; border: 0; border-radius: 4px; padding: 0; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+          </button>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; align-items: baseline; gap: 12px">
+            <label for="image-label" style="flex-grow: 1">Label</label>
+            <sc-if value="{{pop.labeled}}" hint-placeholder-val="{{false}}">
+              <button type="button" onClick="{{pop.resetLabel}}" style="border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Reset</button>
+            </sc-if>
+          </div>
+          <input id="image-label" type="text" value="{{pop.label}}" placeholder="{{pop.fileName}}" onChange="{{pop.setLabel}}" style="height: 32px; box-sizing: border-box; padding: 0 10px; border: 1px solid #3c3c3c; border-radius: 4px; background: #0b0b0b; color: #ffffff; font: inherit">
+          <span style="font-size: 13px; color: #c4c4c4">Shown above the image and in the Images tab in place of the file name.</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <div style="display: flex; align-items: baseline; gap: 12px">
+            <span style="flex-grow: 1">Alignment</span>
+            <sc-if value="{{pop.aligned}}" hint-placeholder-val="{{false}}">
+              <button type="button" onClick="{{pop.resetAlign}}" style="border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Reset</button>
+            </sc-if>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+            <sc-for list="{{pop.fields}}" as="fd" hint-placeholder-count="3">
+              <label style="min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #c4c4c4">
+                {{fd.label}}
+                <input type="number" min="{{fd.min}}" max="{{fd.max}}" step="1" value="{{fd.value}}" onChange="{{fd.set}}" style="width: 100%; height: 32px; box-sizing: border-box; padding: 0 6px 0 10px; border: 1px solid #3c3c3c; border-radius: 4px; background: #0b0b0b; color: #ffffff; color-scheme: dark; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">
+              </label>
+            </sc-for>
+          </div>
+          <span style="font-size: 13px; color: #c4c4c4">Scales and moves this image to line up with the others, such as 150% for a 2560-wide shot beside 3840-wide ones. X and Y are in this image's pixels; the pixel rows follow.</span>
+        </div>
+      </div>
+    </sc-if>
+   </div>
 
     <sc-if value="{{open}}" hint-placeholder-val="{{false}}">
       <aside aria-label="Details" style="flex: 0 0 420px; position: relative; box-sizing: border-box; border-left: 1px solid #212121; background: #0b0b0b; display: flex; flex-direction: column; min-height: 0">
@@ -129,64 +208,59 @@ body{margin:0}
               <div style="display: flex; align-items: center; gap: 10px">
                 <h2 style="margin: 0; font-size: 15px; font-weight: 600; flex-grow: 1">Pixel</h2>
                 <span style="font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; color: #c4c4c4">2214, 1260</span>
-                <button type="button" title="Pin the pixel under the cursor (P)" style="margin-left: 6px; border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Pin (P)</button>
               </div>
-              <table style="border-collapse: collapse; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">
-                <thead>
-                  <tr style="color: #c4c4c4">
-                    <th scope="col" style="text-align: left; font-weight: 400; padding: 0 0 4px"></th>
-                    <th scope="col" style="text-align: right; font-weight: 700; padding: 0 0 4px; color: #ffffff">A</th>
-                    <th scope="col" style="text-align: right; font-weight: 700; padding: 0 0 4px; color: #40acff">B</th>
-                    <th scope="col" style="text-align: right; font-weight: 400; padding: 0 0 4px">B − A</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <th scope="row" style="text-align: left; font-weight: 400; padding: 2px 0; color: #ff7b7b">R</th>
-                    <td style="text-align: right; padding: 2px 0">{{px.r.a}}</td>
-                    <td style="text-align: right; padding: 2px 0">{{px.r.b}}</td>
-                    <td style="text-align: right; padding: 2px 0; color: #c4c4c4">{{px.r.d}}</td>
-                  </tr>
-                  <tr>
-                    <th scope="row" style="text-align: left; font-weight: 400; padding: 2px 0; color: #6fdc7e">G</th>
-                    <td style="text-align: right; padding: 2px 0">{{px.g.a}}</td>
-                    <td style="text-align: right; padding: 2px 0">{{px.g.b}}</td>
-                    <td style="text-align: right; padding: 2px 0; color: #c4c4c4">{{px.g.d}}</td>
-                  </tr>
-                  <tr>
-                    <th scope="row" style="text-align: left; font-weight: 400; padding: 2px 0; color: #6eb0ff">B</th>
-                    <td style="text-align: right; padding: 2px 0">{{px.b.a}}</td>
-                    <td style="text-align: right; padding: 2px 0">{{px.b.b}}</td>
-                    <td style="text-align: right; padding: 2px 0; color: #c4c4c4">{{px.b.d}}</td>
-                  </tr>
-                  <tr>
-                    <th scope="row" style="text-align: left; font-weight: 400; padding: 2px 0; color: #c4c4c4">nits</th>
-                    <td style="text-align: right; padding: 2px 0">{{px.nits.a}}</td>
-                    <td style="text-align: right; padding: 2px 0">{{px.nits.b}}</td>
-                    <td style="text-align: right; padding: 2px 0; color: #c4c4c4">{{px.nits.d}}</td>
-                  </tr>
-                </tbody>
-              </table>
-              <span style="font-size: 13px; color: #c4c4c4">Both sides in linear scRGB (1.0 = 80 nits), at the same pixel</span>
+              <div role="table" aria-label="The pixel under the cursor in every image on screen, in linear scRGB" style="display: flex; flex-direction: column; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">
+                <div role="row" style="display: flex; align-items: center; padding: 0 0 4px; color: #c4c4c4">
+                  <span role="columnheader" style="width: 50px; flex-shrink: 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif">scRGB</span>
+                  <span role="columnheader" style="flex: 1; text-align: right; color: #ff7b7b">R</span>
+                  <span role="columnheader" style="flex: 1; text-align: right; color: #6fdc7e">G</span>
+                  <span role="columnheader" style="flex: 1; text-align: right; color: #6eb0ff">B</span>
+                  <span role="columnheader" style="flex: 1; text-align: right">nits</span>
+                </div>
+                <sc-for list="{{pixelRows}}" as="row" hint-placeholder-count="3">
+                  <div role="row" style="display: flex; align-items: center; height: 28px">
+                    <span role="rowheader" style="width: 50px; flex-shrink: 0; display: flex">
+                      <span style="width: 20px; height: 20px; border-radius: 10px; background: {{row.discBg}}; color: #0b0b0b; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{row.letter}}</span>
+                    </span>
+                    <span role="cell" style="flex: 1; text-align: right">{{row.r}}</span>
+                    <span role="cell" style="flex: 1; text-align: right">{{row.g}}</span>
+                    <span role="cell" style="flex: 1; text-align: right">{{row.b}}</span>
+                    <span role="cell" style="flex: 1; text-align: right">{{row.nits}}</span>
+                  </div>
+                </sc-for>
+              </div>
+              <span style="font-size: 13px; color: #c4c4c4">The images on screen, in linear scRGB, 1.0 = 80 nits, so the rows compare directly.</span>
             </section>
 
             <section aria-label="Histogram" style="padding: 16px 0; border-bottom: 1px solid #212121; display: flex; flex-direction: column; gap: 10px">
-              <div style="display: flex; align-items: center; gap: 12px">
-                <h2 style="margin: 0; font-size: 15px; font-weight: 600; flex-grow: 1">Histogram</h2>
+              <div style="display: flex; align-items: center; gap: 10px">
+                <h2 style="margin: 0; font-size: 15px; font-weight: 600">Histogram</h2>
+                <span title="{{sel.name}}" style="width: 20px; height: 20px; flex-shrink: 0; border-radius: 10px; background: #40acff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{sel.letter}}</span>
+                <span style="flex-grow: 1"></span>
                 <div role="group" aria-label="Vertical scale" style="display: flex; gap: 4px">
                   <sc-for list="{{scales}}" as="sc" hint-placeholder-count="2">
                     <button type="button" aria-pressed="{{sc.pressed}}" onClick="{{sc.pick}}" style="height: 26px; box-sizing: border-box; padding: 0 10px; border-radius: 4px; border: 1px solid {{sc.border}}; background: {{sc.bg}}; color: {{sc.color}}; font: inherit; font-size: 13px; font-weight: {{sc.weight}}; cursor: pointer">{{sc.label}}</button>
                   </sc-for>
                 </div>
               </div>
-              <svg width="372" height="160" viewBox="0 0 372 160" role="img" aria-label="Luminance histograms of A and B, in nits on a log scale" style="display: block; background: #151515; border-radius: 4px; overflow: visible">
+              <svg width="372" height="164" viewBox="0 0 372 164" role="img" aria-label="Histogram of the selected image's luminance and R, G and B channels, in nits on a log scale, with the pixel under the cursor marked" style="display: block; background: #151515; border-radius: 4px; overflow: visible">
                 <rect x="{{hist.peakX}}" y="20" width="{{hist.overWidth}}" height="120" fill="rgba(255, 255, 255, 0.05)"></rect>
                 <path d="M62 20V140M124 20V140M186 20V140M248 20V140M310 20V140" stroke="#232323" stroke-width="1" fill="none"></path>
-                <path d="{{hist.aArea}}" fill="rgba(255, 255, 255, 0.14)" stroke="none"></path>
-                <path d="{{hist.a}}" fill="none" stroke="rgba(255, 255, 255, 0.85)" stroke-width="1.25"></path>
-                <path d="{{hist.b}}" fill="none" stroke="#40acff" stroke-width="1.25"></path>
+                <path d="{{hist.lumArea}}" fill="rgba(255, 255, 255, 0.14)" stroke="none"></path>
+                <path d="{{hist.r}}" fill="none" stroke="#ff7b7b" stroke-width="1.25" opacity="0.9"></path>
+                <path d="{{hist.g}}" fill="none" stroke="#6fdc7e" stroke-width="1.25" opacity="0.9"></path>
+                <path d="{{hist.b}}" fill="none" stroke="#6eb0ff" stroke-width="1.25" opacity="0.9"></path>
+                <path d="{{hist.lum}}" fill="none" stroke="rgba(255, 255, 255, 0.85)" stroke-width="1.25"></path>
                 <line x1="{{hist.whiteX}}" y1="16" x2="{{hist.whiteX}}" y2="140" stroke="#ffffff" stroke-width="1" stroke-dasharray="3 3"></line>
-                <line x1="{{hist.peakX}}" y1="16" x2="{{hist.peakX}}" y2="140" stroke="#9a9a9a" stroke-width="1.5"></line>
+                <line x1="{{hist.peakX}}" y1="16" x2="{{hist.peakX}}" y2="140" stroke="#40acff" stroke-width="1.5"></line>
+                <path d="{{stems.lum.line}}" stroke="#ffffff" stroke-width="1.5" fill="none"></path>
+                <path d="{{stems.b.line}}" stroke="#6eb0ff" stroke-width="1.5" fill="none"></path>
+                <path d="{{stems.g.line}}" stroke="#6fdc7e" stroke-width="1.5" fill="none"></path>
+                <path d="{{stems.r.line}}" stroke="#ff7b7b" stroke-width="1.5" fill="none"></path>
+                <path d="{{stems.lum.mark}}" fill="#ffffff"></path>
+                <path d="{{stems.b.mark}}" fill="#6eb0ff"></path>
+                <path d="{{stems.g.mark}}" fill="#6fdc7e"></path>
+                <path d="{{stems.r.mark}}" fill="#ff7b7b"></path>
                 <path d="{{hist.sdrBracket}}" stroke="#6a6a6a" stroke-width="1" fill="none"></path>
                 <path d="{{hist.hdrBracket}}" stroke="#6a6a6a" stroke-width="1" fill="none"></path>
                 <rect x="{{hist.sdrLabelBox}}" y="2" width="36" height="14" fill="#0b0b0b"></rect>
@@ -194,127 +268,137 @@ body{margin:0}
                 <rect x="{{hist.hdrLabelBox}}" y="2" width="36" height="14" fill="#0b0b0b"></rect>
                 <text x="{{hist.hdrLabelX}}" y="13" text-anchor="middle" font-size="11" fill="#c4c4c4">HDR</text>
                 <text x="{{hist.overLabelX}}" y="13" text-anchor="middle" font-size="11" fill="#c4c4c4">over</text>
-                <text x="0" y="156" font-size="11" fill="#c4c4c4">0.01</text>
-                <text x="62" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">0.1</text>
-                <text x="124" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">1</text>
-                <text x="186" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">10</text>
-                <text x="248" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">100</text>
-                <text x="310" y="156" text-anchor="middle" font-size="11" fill="#c4c4c4">1000</text>
-                <text x="372" y="156" text-anchor="end" font-size="11" fill="#c4c4c4">nits</text>
+                <text x="0" y="160" font-size="11" fill="#c4c4c4">0.01</text>
+                <text x="62" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">0.1</text>
+                <text x="124" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">1</text>
+                <text x="186" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">10</text>
+                <text x="248" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">100</text>
+                <text x="310" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">1000</text>
+                <text x="372" y="160" text-anchor="end" font-size="11" fill="#c4c4c4">nits</text>
               </svg>
               <div style="display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: #c4c4c4">
-                <span style="display: flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: rgba(255, 255, 255, 0.3)"></span>A</span>
-                <span style="display: flex; align-items: center; gap: 6px"><span style="width: 12px; height: 2px; background: #40acff"></span>B</span>
                 <span style="display: flex; align-items: center; gap: 6px"><span style="width: 12px; height: 0; border-top: 1px dashed #ffffff"></span>SDR white {{white}}</span>
-                <span style="display: flex; align-items: center; gap: 6px"><span style="width: 12px; height: 2px; background: #9a9a9a"></span>Display peak 1015</span>
+                <span style="display: flex; align-items: center; gap: 6px"><span style="width: 12px; height: 2px; background: #40acff"></span>Display peak {{displayPeak}}</span>
+                <span style="display: flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; border-radius: 2px; background: rgba(255, 255, 255, 0.3)"></span>Luminance</span>
+                <span style="color: #ff7b7b">R</span><span style="color: #6fdc7e">G</span><span style="color: #6eb0ff">B</span>
               </div>
+              <span style="font-size: 13px; color: #c4c4c4">Image {{sel.letter}}, the one outlined. Click another image to show its histogram and statistics.</span>
             </section>
 
-            <section aria-label="Statistics" style="padding: 16px 0; border-bottom: 1px solid #212121; display: flex; flex-direction: column; gap: 10px">
-              <div style="display: flex; align-items: baseline; justify-content: space-between">
+            <section aria-label="Statistics" style="padding: 16px 0 0; display: flex; flex-direction: column; gap: 10px">
+              <div style="display: flex; align-items: center; gap: 10px">
                 <h2 style="margin: 0; font-size: 15px; font-weight: 600">Statistics</h2>
-                <span style="font-size: 13px; color: #c4c4c4">Whole images</span>
+                <span title="{{sel.name}}" style="width: 20px; height: 20px; flex-shrink: 0; border-radius: 10px; background: #40acff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{sel.letter}}</span>
+                <span style="flex-grow: 1"></span>
+                <span style="font-size: 13px; color: #c4c4c4">Whole image, linear</span>
               </div>
               <table style="border-collapse: collapse; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">
                 <thead>
                   <tr style="color: #c4c4c4">
                     <th scope="col" style="text-align: left; font-weight: 400; padding: 0 0 4px"></th>
-                    <th scope="col" style="text-align: right; font-weight: 700; padding: 0 0 4px; color: #ffffff">A</th>
-                    <th scope="col" style="text-align: right; font-weight: 700; padding: 0 0 4px; color: #40acff">B</th>
-                    <th scope="col" style="text-align: right; font-weight: 400; padding: 0 0 4px">B − A</th>
+                    <th scope="col" style="text-align: right; font-weight: 400; padding: 0 0 4px; color: #ff7b7b">R</th>
+                    <th scope="col" style="text-align: right; font-weight: 400; padding: 0 0 4px; color: #6fdc7e">G</th>
+                    <th scope="col" style="text-align: right; font-weight: 400; padding: 0 0 4px; color: #6eb0ff">B</th>
+                    <th scope="col" style="text-align: right; font-weight: 400; padding: 0 0 4px">nits</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">Average nits</th>
-                    <td style="text-align: right; padding: 2px 0">{{cmp.avg.a}}</td>
-                    <td style="text-align: right; padding: 2px 0">{{cmp.avg.b}}</td>
-                    <td style="text-align: right; padding: 2px 0; color: #c4c4c4">{{cmp.avg.d}}</td>
+                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">Minimum</th>
+                    <td style="text-align: right; padding: 2px 0">{{st.min.r}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.min.g}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.min.b}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.min.nits}}</td>
                   </tr>
                   <tr>
-                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">Maximum nits</th>
-                    <td style="text-align: right; padding: 2px 0">{{cmp.max.a}}</td>
-                    <td style="text-align: right; padding: 2px 0">{{cmp.max.b}}</td>
-                    <td style="text-align: right; padding: 2px 0; color: #c4c4c4">{{cmp.max.d}}</td>
+                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">Average</th>
+                    <td style="text-align: right; padding: 2px 0">{{st.avg.r}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.avg.g}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.avg.b}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.avg.nits}}</td>
                   </tr>
                   <tr>
-                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">Above SDR white</th>
-                    <td style="text-align: right; padding: 2px 0">{{cmp.white.a}}</td>
-                    <td style="text-align: right; padding: 2px 0">{{cmp.white.b}}</td>
-                    <td style="text-align: right; padding: 2px 0; color: #c4c4c4">{{cmp.white.d}}</td>
-                  </tr>
-                  <tr>
-                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">Above the display</th>
-                    <td style="text-align: right; padding: 2px 0">{{cmp.display.a}}</td>
-                    <td style="text-align: right; padding: 2px 0">{{cmp.display.b}}</td>
-                    <td style="text-align: right; padding: 2px 0; color: #c4c4c4">{{cmp.display.d}}</td>
-                  </tr>
-                  <tr>
-                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">Outside sRGB</th>
-                    <td style="text-align: right; padding: 2px 0">{{cmp.outside.a}}</td>
-                    <td style="text-align: right; padding: 2px 0">{{cmp.outside.b}}</td>
-                    <td style="text-align: right; padding: 2px 0; color: #c4c4c4">{{cmp.outside.d}}</td>
-                  </tr>
-                  <tr>
-                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">NaN or infinite</th>
-                    <td style="text-align: right; padding: 2px 0">{{cmp.nan.a}}</td>
-                    <td style="text-align: right; padding: 2px 0">{{cmp.nan.b}}</td>
-                    <td style="text-align: right; padding: 2px 0; color: #c4c4c4"></td>
+                    <th scope="row" style="text-align: left; font-weight: 400; color: #c4c4c4; padding: 2px 0; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px">Maximum</th>
+                    <td style="text-align: right; padding: 2px 0">{{st.max.r}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.max.g}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.max.b}}</td>
+                    <td style="text-align: right; padding: 2px 0">{{st.max.nits}}</td>
                   </tr>
                 </tbody>
               </table>
-              <span style="font-size: 13px; color: #c4c4c4">Shares differ in percentage points (pt)</span>
-            </section>
-
-            <section aria-label="Pinned pixels" style="padding: 16px 0 0; display: flex; flex-direction: column; gap: 8px">
-              <div style="display: flex; align-items: baseline; justify-content: space-between">
-                <h2 style="margin: 0; font-size: 15px; font-weight: 600">Pinned pixels</h2>
-                <button type="button" style="border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Clear</button>
-              </div>
-              <div style="display: grid; grid-template-columns: 20px 1fr 1fr 1fr; align-items: center; gap: 6px 12px; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">
-                <span></span>
-                <span style="text-align: right; font-weight: 700">A nits</span>
-                <span style="text-align: right; font-weight: 700; color: #40acff">B nits</span>
-                <span style="text-align: right; color: #c4c4c4">B − A</span>
-                <sc-for list="{{pinRows}}" as="pin" hint-placeholder-count="2">
-                  <span style="width: 20px; height: 20px; box-sizing: border-box; border-radius: 10px; border: 2px solid #ffffff; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{pin.n}}</span>
-                  <span style="text-align: right">{{pin.a}}</span>
-                  <span style="text-align: right">{{pin.b}}</span>
-                  <span style="text-align: right; color: #c4c4c4">{{pin.d}}</span>
+              <dl style="margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px">
+                <sc-for list="{{counts}}" as="c" hint-placeholder-count="4">
+                  <div style="display: flex; justify-content: space-between; gap: 8px">
+                    <dt style="color: #c4c4c4">{{c.label}}</dt>
+                    <dd style="margin: 0; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">{{c.value}}</dd>
+                  </div>
                 </sc-for>
-              </div>
-              <span style="font-size: 13px; color: #c4c4c4">The image view's pins, at the same pixels in both images</span>
+              </dl>
             </section>
           </sc-if>
 
           <sc-if value="{{imagesTab}}" hint-placeholder-val="{{false}}">
-            <section aria-label="Images" style="padding: 16px 0; border-bottom: 1px solid #212121; display: flex; flex-direction: column; gap: 14px">
-              <h2 style="margin: 0; font-size: 15px; font-weight: 600">Images</h2>
-              <sc-for list="{{sides}}" as="side" hint-placeholder-count="2">
-                <div style="display: flex; gap: 12px">
-                  <span style="width: 20px; height: 20px; flex-shrink: 0; border-radius: 10px; background: {{side.letterBg}}; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{side.letter}}</span>
-                  <span style="min-width: 0; overflow-wrap: anywhere">{{side.name}}</span>
-                </div>
-              </sc-for>
-            </section>
-            <section aria-label="Color and file" style="padding: 16px 0 0; display: flex; flex-direction: column; gap: 10px">
-              <h2 style="margin: 0; font-size: 15px; font-weight: 600">Color and file</h2>
-              <div style="display: grid; grid-template-columns: 88px minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px">
-                <span></span>
-                <span style="font-weight: 700">A</span>
-                <span style="font-weight: 700; color: #40acff">B</span>
-                <sc-for list="{{facts}}" as="f" hint-placeholder-count="6">
-                  <span style="color: #c4c4c4">{{f.label}}</span>
-                  <span>{{f.a}}</span>
-                  <span>{{f.b}}</span>
+            <section aria-label="Images in this comparison" style="padding: 16px 0; display: flex; flex-direction: column; gap: 8px">
+              <div style="display: flex; align-items: baseline; justify-content: space-between">
+                <h2 style="margin: 0; font-size: 15px; font-weight: 600">Images</h2>
+                <span style="font-size: 13px; color: #c4c4c4">{{countText}}</span>
+              </div>
+              <span style="font-size: 13px; color: #c4c4c4">The eye makes an image a candidate. Split, side by side and the grid show candidates, up to 4 at once. Drag to change the order.</span>
+              <div style="display: flex; flex-direction: column">
+                <sc-for list="{{entries}}" as="e" hint-placeholder-count="4">
+                  <div style="display: flex; align-items: flex-start; gap: 4px; padding: 6px 0; border-top: 1px solid #212121">
+                    <span title="Drag to change the order" aria-hidden="true" style="width: 16px; height: 28px; flex-shrink: 0; color: #6a6a6a; display: flex; align-items: center; justify-content: center; cursor: grab">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="5" r="1.6"></circle><circle cx="15" cy="5" r="1.6"></circle><circle cx="9" cy="12" r="1.6"></circle><circle cx="15" cy="12" r="1.6"></circle><circle cx="9" cy="19" r="1.6"></circle><circle cx="15" cy="19" r="1.6"></circle></svg>
+                    </span>
+                    <button type="button" onClick="{{e.toggle}}" aria-pressed="{{e.candidatePressed}}" disabled="{{e.eyeDisabled}}" aria-label="Image {{e.letter}} is a candidate" title="{{e.eyeHint}}" style="width: 32px; height: 28px; flex-shrink: 0; border: 0; border-radius: 4px; padding: 0; background: transparent; color: {{e.eyeColor}}; display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: {{e.eyeOpacity}}">
+                      <sc-if value="{{e.candidate}}" hint-placeholder-val="{{true}}">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                      </sc-if>
+                      <sc-if value="{{e.excluded}}" hint-placeholder-val="{{false}}">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path></svg>
+                      </sc-if>
+                    </button>
+                    <button type="button" onClick="{{e.pick}}" title="Show this image's histogram and statistics" style="flex: 1 1 0; min-width: 0; border: 0; border-radius: 4px; padding: 4px; background: {{e.bg}}; color: #ffffff; font: inherit; text-align: left; display: flex; flex-direction: column; gap: 2px; cursor: pointer; opacity: {{e.opacity}}">
+                      <span style="display: flex; align-items: flex-start; gap: 8px">
+                        <span style="width: 20px; height: 20px; flex-shrink: 0; border-radius: 10px; background: {{e.discBg}}; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{e.letter}}</span>
+                        <span style="min-width: 0; overflow-wrap: anywhere">{{e.name}}</span>
+                      </span>
+                      <sc-if value="{{e.labeled}}" hint-placeholder-val="{{false}}">
+                        <span style="padding-left: 28px; font-size: 13px; color: #c4c4c4; overflow-wrap: anywhere">{{e.fileName}}</span>
+                      </sc-if>
+                      <span style="padding-left: 28px; font-size: 13px; color: #c4c4c4">{{e.line1}}</span>
+                      <span style="padding-left: 28px; font-size: 13px; color: #c4c4c4">{{e.line2}}</span>
+                    </button>
+                    <button type="button" onClick="{{e.remove}}" aria-label="Remove image {{e.letter}}" title="Remove from the comparison" style="width: 32px; height: 28px; flex-shrink: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+                    </button>
+                  </div>
                 </sc-for>
               </div>
+              <div style="padding-top: 8px; border-top: 1px solid #212121; display: flex; align-items: center; gap: 20px">
+                <button type="button" onClick="{{toggleAdd}}" disabled="{{full}}" aria-expanded="{{addExpanded}}" title="{{addHint}}" style="height: 32px; border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; display: flex; align-items: center; gap: 6px; cursor: pointer; opacity: {{addOpacity}}">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
+                  Add from the folder
+                </button>
+                <button type="button" disabled="{{full}}" style="height: 32px; border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer; opacity: {{addOpacity}}">Choose a file…</button>
+              </div>
+              <sc-if value="{{addOpen}}" hint-placeholder-val="{{false}}">
+                <div aria-label="Images in the folder" style="padding: 4px; border-radius: 6px; background: #1c1c1c; display: flex; flex-direction: column">
+                  <sc-for list="{{addable}}" as="f" hint-placeholder-count="3">
+                    <button type="button" onClick="{{f.add}}" title="{{f.name}}" style="height: 34px; border: 0; border-radius: 4px; padding: 0 10px; background: transparent; color: #ffffff; font: inherit; text-align: left; display: flex; align-items: center; gap: 10px; cursor: pointer">
+                      <span style="flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{f.tail}}</span>
+                      <span style="flex-shrink: 0; font-size: 13px; color: #c4c4c4">{{f.short}}</span>
+                    </button>
+                  </sc-for>
+                </div>
+              </sc-if>
+              <span style="font-size: 13px; color: #c4c4c4">Or drop files on the window. Up to 8 images; M marks them in the image view.</span>
             </section>
           </sc-if>
 
           <sc-if value="{{viewingTab}}" hint-placeholder-val="{{false}}">
             <section aria-label="Viewing" style="padding: 16px 0; display: flex; flex-direction: column; gap: 16px">
-              <span style="font-size: 13px; color: #c4c4c4">The image view's controls. They apply to both sides.</span>
+              <span style="font-size: 13px; color: #c4c4c4">The image view's controls. They apply to every image.</span>
               <div style="display: flex; flex-direction: column; gap: 6px">
                 <div style="display: flex; justify-content: space-between">
                   <label for="white">SDR white</label>
@@ -328,22 +412,45 @@ body{margin:0}
                 </div>
               </div>
               <div style="display: flex; flex-direction: column; gap: 6px">
-                <div style="display: flex; justify-content: space-between">
-                  <span>Exposure</span>
-                  <span style="font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">0.0 EV</span>
+                <div style="display: flex; align-items: center; gap: 12px">
+                  <label for="peak" style="flex-grow: 1">Display peak</label>
+                  <sc-if value="{{peakSet}}" hint-placeholder-val="{{false}}">
+                    <button type="button" onClick="{{resetPeak}}" style="border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Reset</button>
+                  </sc-if>
+                  <span style="font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">{{displayPeak}} nits</span>
+                </div>
+                <div style="position: relative; height: 20px">
+                  <div style="position: absolute; left: 0; right: 0; top: 9px; height: 2px; border-radius: 1px; background: #3c3c3c"></div>
+                  <div style="position: absolute; left: 0; width: {{peakPercent}}%; top: 9px; height: 2px; border-radius: 1px; background: #40acff"></div>
+                  <div style="position: absolute; left: calc({{peakPercent}}% - 9px); top: 1px; width: 18px; height: 18px; border-radius: 9px; background: #40acff"></div>
+                  <input id="peak" type="range" min="200" max="4000" step="10" value="{{displayPeak}}" onChange="{{setPeak}}" style="position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer">
+                </div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px">
+                <div style="display: flex; align-items: center; gap: 12px">
+                  <label for="exposure" style="flex-grow: 1">Exposure</label>
+                  <sc-if value="{{exposed}}" hint-placeholder-val="{{false}}">
+                    <button type="button" onClick="{{resetExposure}}" style="border: 0; padding: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Reset</button>
+                  </sc-if>
+                  <span style="min-width: 64px; text-align: right; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px">{{exposureText}}</span>
                 </div>
                 <div style="position: relative; height: 20px">
                   <div style="position: absolute; left: 0; right: 0; top: 9px; height: 2px; border-radius: 1px; background: #3c3c3c"></div>
                   <div style="position: absolute; left: 50%; top: 5px; width: 1px; height: 10px; background: #6a6a6a"></div>
-                  <div style="position: absolute; left: calc(50% - 9px); top: 1px; width: 18px; height: 18px; border-radius: 9px; background: #40acff"></div>
+                  <div style="position: absolute; left: {{exposureFillLeft}}%; width: {{exposureFillWidth}}%; top: 9px; height: 2px; border-radius: 1px; background: #40acff"></div>
+                  <div style="position: absolute; left: calc({{exposurePercent}}% - 9px); top: 1px; width: 18px; height: 18px; border-radius: 9px; background: #40acff"></div>
+                  <input id="exposure" type="range" min="-4" max="4" step="0.1" value="{{exposure}}" onChange="{{setExposure}}" style="position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer">
                 </div>
               </div>
-              <div style="display: flex; align-items: center; justify-content: space-between">
-                <span>SDR preview</span>
-                <span style="position: relative; width: 44px; height: 24px">
-                  <span style="position: absolute; left: 3px; right: 3px; top: 6px; height: 12px; border-radius: 6px; background: #373737"></span>
-                  <span style="position: absolute; left: 0; top: 0; width: 24px; height: 24px; border-radius: 12px; background: #c4c4c4"></span>
-                </span>
+              <div style="display: flex; align-items: center; gap: 16px">
+                <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 2px">
+                  <span id="sdr-label">SDR preview</span>
+                  <span style="font-size: 13px; color: #c4c4c4">Nothing brighter than SDR white</span>
+                </div>
+                <button type="button" role="switch" aria-checked="{{sdrPressed}}" aria-labelledby="sdr-label" onClick="{{toggleSdr}}" style="position: relative; width: 44px; height: 24px; border: 0; padding: 0; background: transparent; cursor: pointer">
+                  <span style="position: absolute; left: 3px; right: 3px; top: 6px; height: 12px; border-radius: 6px; background: {{switchTrack}}"></span>
+                  <span style="position: absolute; left: {{switchKnobLeft}}px; top: 0; width: 24px; height: 24px; border-radius: 12px; background: {{switchKnob}}"></span>
+                </button>
               </div>
             </section>
           </sc-if>
@@ -353,39 +460,281 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"detailsOpen":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"count":{"editor":"int","default":4,"min":2,"max":8},"excluded":{"editor":"int","default":1,"min":0,"max":6},"layout":{"editor":"enum","default":"auto","options":["auto","split","side","grid"]},"zoomed":{"editor":"boolean","default":false},"detailsOpen":{"editor":"boolean","default":false},"tab":{"editor":"enum","default":"Inspect","options":["Inspect","Images","Viewing"]},"optionsFor":{"editor":"int","default":-1,"min":-1,"max":7},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const accent = '#40acff';
     const accentFill = 'rgba(64, 172, 255, 0.14)';
-    const displayPeak = 1015;
-    const SRGB_WEIGHTS = [0.2126, 0.7152, 0.0722];
-    const REC2020_TO_SCRGB = [[1.6605, -0.5876, -0.0728], [-0.1246, 1.1329, -0.0083], [-0.0182, -0.1006, 1.1187]];
+    const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+    const MAX_IMAGES = 8;
+    const MAX_SHOWN = 4;
+    const reportedPeak = 1015;
+    const displayPeak = this.state.peak ?? reportedPeak;
+
+    // Color spaces: luminance weights and the matrix to scRGB (linear sRGB primaries).
+    const SRGB = { weights: [0.2126, 0.7152, 0.0722], toScrgb: [[1, 0, 0], [0, 1, 0], [0, 0, 1]] };
+    const P3 = { weights: [0.2290, 0.6917, 0.0793], toScrgb: [[1.2249, -0.2247, 0], [-0.0420, 1.0419, 0], [-0.0197, -0.0786, 1.0979]] };
+    const REC2020 = { weights: [0.2627, 0.6780, 0.0593], toScrgb: [[1.6605, -0.5876, -0.0728], [-0.1246, 1.1329, -0.0083], [-0.0182, -0.1006, 1.1187]] };
     const dot = (v, w) => v[0] * w[0] + v[1] * w[1] + v[2] * w[2];
 
-    // The JPEG XR capture and its AVIF conversion, at the same pixel and over the whole image.
-    const original = {
-      name: 'Screenshot 2026.11.28 - 21.14.03.62.jxr', short: 'JPEG XR · scRGB', filter: 'none',
-      linear: [6.6484, 4.1680, 1.7822], avg: 51.6, max: 1467.2, outside: 1.1, nan: '0', pins: [361.8, 3.111],
-      cap: Math.log10(1488), seed: 0,
-      facts: { format: 'JPEG XR, 16-bit float', size: '3840 × 2160, 33.8 MB', primaries: 'sRGB, extended', transfer: 'Linear scRGB', from: 'Pixel format', light: 'Not stored' }
-    };
-    const converted = {
-      name: 'Screenshot 2026.11.28 - 21.14.03.62.avif', short: 'AVIF · PQ', filter: 'saturate(0.9) brightness(0.96)',
-      linear: REC2020_TO_SCRGB.map((row) => dot([5.6012, 4.2963, 2.0811], row)), avg: 51.7, max: 1466.4, outside: 0.9, nan: '–', pins: [360.6, 3.102],
-      cap: Math.log10(1481), seed: 7,
-      facts: { format: 'AVIF, 10-bit, 4:2:0', size: '3840 × 2160, 4.2 MB', primaries: 'Rec. 2020', transfer: 'PQ', from: 'nclx box', light: 'MaxCLL 1481, MaxFALL 52' }
-    };
-    const swapped = this.state.swapped ?? false;
-    const a = swapped ? converted : original;
-    const b = swapped ? original : converted;
-    const mode = this.state.mode ?? 'split';
-    const zoom = this.state.zoom ?? 'fit';
+    // Histogram shapes over log10 of nits (absolute) or of the value relative to SDR white.
+    const g = (t, mu, sd) => Math.exp(-0.5 * Math.pow((t - mu) / sd, 2));
+    const hdrShape = (t) => g(t, 0.3, 0.45) + 0.8 * g(t, 1.6, 0.35) + 0.55 * g(t, 2.15, 0.2)
+      + 0.12 * g(t, 2.75, 0.15) + 0.06 * g(t, 3.0, 0.04) + 0.05 * g(t, 3.15, 0.03);
+    const sdrShape = (t) => g(t, -1.3, 0.4) + 0.8 * g(t, -0.65, 0.28) + 0.45 * g(t, -0.2, 0.12) + 0.3 * g(t, -0.01, 0.015);
+
+    // The folder: a JPEG XR capture and its conversions, later captures of the scene, and an unrelated PNG.
+    const sunset = 'a sunset over mountains and a lake';
+    const jxrLine = (size) => 'JPEG XR, 16-bit float · 3840 × 2160 · ' + size;
+    const jxrColor = 'scRGB, linear, absolute · from the pixel format';
+    const pool = [
+      {
+        name: 'Screenshot 2026.11.28 - 21.14.03.62.jxr', short: 'JPEG XR', filter: 'none', alt: sunset,
+        space: SRGB, absolute: true, linear: [6.6484, 4.1680, 1.7822],
+        shape: hdrShape, shifts: [0.08, 0, -0.22], cap: Math.log10(1488),
+        stats: { min: [-0.0213, -0.0041, -0.0087], avg: [0.8285, 0.5960, 0.5817], max: [18.877, 18.226, 17.889] }, outside: '1.1%', float: true,
+        line1: jxrLine('33.8 MB'), line2: jxrColor
+      },
+      {
+        name: 'Screenshot 2026.11.28 - 21.14.03.62.avif', short: 'AVIF', filter: 'saturate(0.95) brightness(0.98)', alt: sunset + ', converted to AVIF',
+        space: REC2020, absolute: true, linear: [5.6012, 4.2963, 2.0811],
+        shape: hdrShape, shifts: [0.08, 0, -0.22], cap: Math.log10(1481),
+        stats: { min: [0, 0, 0], avg: [0.7287, 0.6198, 0.5913], max: [18.512, 18.297, 17.904] }, outside: '0.9%', float: false,
+        line1: 'AVIF, 10-bit, 4:2:0 · 3840 × 2160 · 4.2 MB', line2: 'Rec. 2020, PQ · from the nclx box'
+      },
+      {
+        name: 'Screenshot 2026.11.28 - 21.14.03.62.jpg', short: 'Ultra HDR', filter: 'saturate(0.9) brightness(0.93)', alt: sunset + ', converted to Ultra HDR',
+        space: P3, absolute: false, gainMap: true, linear: [2.4012, 1.6630, 0.8102],
+        shape: (t) => hdrShape(t + Math.log10(203)), shifts: [0.08, 0, -0.22],
+        stats: { min: [0, 0, 0], avg: [0.3120, 0.2405, 0.2318], max: [5.9124, 5.7010, 5.6532] }, outside: '0.6%', float: false,
+        line1: 'JPEG with a gain map · 3840 × 2160 · 2.9 MB', line2: 'Display P3, sRGB, up to 4 stops · from the ICC profile'
+      },
+      {
+        name: 'Screenshot 2026.11.28 - 21.14.03.62 q90.avif', short: 'AVIF', filter: 'saturate(0.92) brightness(0.97)', alt: sunset + ', converted to AVIF at quality 90',
+        space: REC2020, absolute: true, linear: [5.5920, 4.2901, 2.0855],
+        shape: hdrShape, shifts: [0.08, 0, -0.22], cap: Math.log10(1479),
+        stats: { min: [0, 0, 0], avg: [0.7280, 0.6191, 0.5920], max: [18.498, 18.281, 17.911] }, outside: '0.9%', float: false,
+        line1: 'AVIF, 10-bit, 4:2:0 · 3840 × 2160 · 2.1 MB', line2: 'Rec. 2020, PQ · from the nclx box'
+      },
+      {
+        name: 'Screenshot 2026.11.28 - 21.16.40.11.jxr', short: 'JPEG XR', filter: 'brightness(1.12) hue-rotate(-8deg)', alt: sunset + ', two minutes later',
+        space: SRGB, absolute: true, linear: [7.4120, 4.8015, 2.1032],
+        shape: (t) => hdrShape(t - 0.05), shifts: [0.1, 0, -0.2], cap: Math.log10(1620),
+        stats: { min: [-0.0187, -0.0035, -0.0071], avg: [0.9411, 0.6830, 0.6544], max: [20.512, 19.884, 19.230] }, outside: '1.3%', float: true,
+        line1: jxrLine('34.1 MB'), line2: jxrColor
+      },
+      {
+        name: 'Screenshot 2026.11.28 - 21.18.05.37.jxr', short: 'JPEG XR', filter: 'saturate(1.2) brightness(0.88)', alt: sunset + ', four minutes later',
+        space: SRGB, absolute: true, linear: [5.2210, 3.1022, 1.2120],
+        shape: (t) => hdrShape(t + 0.08), shifts: [0.12, 0, -0.26], cap: Math.log10(1320),
+        stats: { min: [-0.0242, -0.0051, -0.0102], avg: [0.7012, 0.4851, 0.4420], max: [16.402, 15.910, 15.330] }, outside: '1.6%', float: true,
+        line1: jxrLine('33.2 MB'), line2: jxrColor
+      },
+      {
+        name: 'Screenshot 2026.11.28 - 21.20.31.08.jxr', short: 'JPEG XR', filter: 'brightness(0.8) saturate(1.1) hue-rotate(10deg)', alt: sunset + ', six minutes later',
+        space: SRGB, absolute: true, linear: [4.1022, 2.4410, 0.9120],
+        shape: (t) => hdrShape(t + 0.15), shifts: [0.14, 0, -0.3], cap: Math.log10(1105),
+        stats: { min: [-0.0260, -0.0060, -0.0110], avg: [0.5820, 0.3990, 0.3610], max: [13.701, 13.288, 12.804] }, outside: '1.8%', float: true,
+        line1: jxrLine('32.9 MB'), line2: jxrColor
+      },
+      {
+        name: 'Screenshot 2026.11.29 - 12.18.20.56.png', short: 'PNG', filter: 'hue-rotate(200deg) saturate(0.8)', alt: 'a lake at dusk, in blue',
+        space: SRGB, absolute: false, linear: [0.2122, 0.4342, 0.6939],
+        shape: sdrShape, shifts: [-0.3, 0, 0.1],
+        stats: { min: [0, 0, 0], avg: [0.1872, 0.2214, 0.2650], max: [1, 1, 1] }, outside: '0%', float: false,
+        line1: 'PNG, 8-bit · 2560 × 1440 · 3.1 MB', line2: 'sRGB, assumed · no color tags'
+      }
+    ];
+    // NVIDIA's names differ only at the end, so labels drop the start.
+    const tail = (name) => '…' + name.slice(name.lastIndexOf(' - ') + 3);
+
+    // The comparison: up to 8 images in order; candidates are the ones with the eye on.
+    const count = Math.min(Math.max(this.props.count ?? 4, 2), MAX_IMAGES);
+    const excludedCount = Math.min(this.props.excluded ?? 1, count - 1);
+    const list = this.state.list ?? Array.from({ length: count }, (_, i) => ({ p: i, candidate: i < count - excludedCount && i < MAX_SHOWN }));
+    const candidates = list.map((item, i) => (item.candidate ? i : -1)).filter((i) => i >= 0);
+    const c = candidates.length;
+
+    // Split takes two candidates, the grid three or four; side by side takes any.
+    const fallback = (k) => (k <= 1 ? 'side' : k === 2 ? 'split' : 'grid');
+    const fits = (l, k) => (l === 'split' ? k >= 2 : l === 'grid' ? k >= 3 : k >= 1);
+    const propLayout = this.props.layout && this.props.layout !== 'auto' ? this.props.layout : null;
+    const asked = this.state.layout ?? propLayout ?? fallback(c);
+    const layout = fits(asked, c) ? asked : fallback(c);
     const open = this.state.open ?? (this.props.detailsOpen ?? false);
+    const tab = this.state.tab ?? (this.props.tab ?? 'Inspect');
+    const zoom = this.state.zoom ?? (this.props.zoomed ? '1:1' : 'fit');
+    const zoomed = zoom !== 'fit';
+    const selected = Math.min(this.state.selected ?? 1, list.length - 1);
+    // The split's sides: two candidates, picked in the bar above.
+    const pickSide = (wanted, other) => (candidates.includes(wanted) && wanted !== other ? wanted : candidates.find((i) => i !== other));
+    const left = pickSide(this.state.left ?? candidates[0], -1);
+    const right = pickSide(this.state.right ?? candidates[1], left);
+    const flipping = this.state.flipping ?? false;
+    const addOpen = this.state.addOpen ?? false;
     const splitAt = this.state.splitAt ?? 50;
-    const tab = this.state.tab ?? 'Inspect';
     const scale = this.state.scale ?? 'Linear';
     const white = this.state.white ?? 203;
+    const exposure = this.state.exposure ?? 0;
+    const sdr = this.state.sdr ?? false;
+
+    const split = layout === 'split';
+    const onScreen = split ? [left, right] : candidates;
+    const shown = Math.min(this.state.shown ?? 0, onScreen.length - 1);
+    // At least one candidate stays: removing the last one makes the first image a candidate.
+    const setList = (next) => {
+      const fixed = next.some((item) => item.candidate) ? next : next.map((item, k) => ({ ...item, candidate: k === 0 }));
+      this.setState({ list: fixed, flipping: false, addOpen: false, options: -1 });
+    };
+    // Labels and alignment belong to the image, so a saved comparison keeps them.
+    const setItem = (i, patch) => this.setState({ list: list.map((it, k) => (k === i ? { ...it, ...patch } : it)) });
+    const nameOf = (i) => list[i].label || pool[list[i].p].name;
+    const shortOf = (i) => list[i].label || tail(pool[list[i].p].name);
+    // Alignment scales and moves one image; 1:1 also shifts every image to the same spot.
+    const placeOf = (i) => {
+      const item = list[i];
+      const s = (item.scale ?? 100) / 100;
+      const dx = item.dx ?? 0;
+      const dy = item.dy ?? 0;
+      const parts = [];
+      if (zoomed) parts.push('translate(-12%, -14%)');
+      if (dx || dy) parts.push('translate(' + (dx / 38.4).toFixed(3) + '%, ' + (dy / 21.6).toFixed(3) + '%)');
+      if (s !== 1) parts.push('scale(' + s + ')');
+      return parts.length ? parts.join(' ') : 'none';
+    };
+    const optionsFor = this.state.options ?? (this.props.optionsFor ?? -1);
+
+    // No pins in compare: the image view keeps them.
+    const view = (i) => {
+      const f = pool[list[i].p];
+      const on = i === selected;
+      const opts = i === optionsFor;
+      return {
+        letter: letters[i],
+        name: nameOf(i),
+        filter: f.filter,
+        shift: placeOf(i),
+        alt: 'Image ' + letters[i] + ': ' + f.alt,
+        pick: () => this.setState({ selected: i }),
+        pressed: on ? 'true' : 'false',
+        ring: open && on ? accent : 'transparent',
+        discBg: open && on ? accent : '#ffffff',
+        toggleOptions: () => this.setState({ options: opts ? -1 : i }),
+        optionsExpanded: opts ? 'true' : 'false',
+        gearBg: opts ? accentFill : 'transparent',
+        gearColor: opts ? accent : '#c4c4c4'
+      };
+    };
+    // Every pane has a menu of images; the select shows the first option, so the current one leads.
+    const menu = (from, current, labelOf) => from.slice()
+      .sort((a, b) => (a === current ? -1 : b === current ? 1 : a - b))
+      .map((k) => ({ value: String(k), label: labelOf(k) }));
+
+    // Each pane's name sits in a bar above it, never on the image.
+    const tiled = !flipping && !split;
+    const barH = 36;
+    const areaW = 1440 - (open ? 420 : 0);
+    const areaH = 900 - 56;
+    const cols = layout === 'side' ? c : 2;
+    const tileW = (areaW - 2 * (cols - 1)) / cols;
+    // In side by side and the grid, picking another pane's image swaps the two panes.
+    const swapItems = (i, j) => {
+      const next = list.slice();
+      [next[i], next[j]] = [next[j], next[i]];
+      const follow = (k) => (k === i ? j : k === j ? i : k);
+      this.setState({ list: next, selected: follow(selected), left: follow(left), right: follow(right), options: -1 });
+    };
+    // The whole name when the pane is wide enough, else its end.
+    const tiles = tiled ? candidates.map((i) => ({
+      ...view(i),
+      sideName: 'Image ' + letters[i],
+      hint: 'Any candidate: another pane\'s image swaps places with this one',
+      current: String(i),
+      options: menu(candidates, i, tileW >= 360 ? nameOf : shortOf),
+      choose: (event) => {
+        const j = Number(event.target.value);
+        if (j !== i) swapItems(i, j);
+      }
+    })) : [];
+    let layers = [];
+    if (flipping) layers = [{ ...view(onScreen[shown]), clip: 'none' }];
+    else if (split) layers = [{ ...view(left), clip: 'none' }, { ...view(right), clip: 'inset(0 0 0 ' + splitAt + '%)' }];
+    // In split, picking the other side's image swaps the sides.
+    const chooseSide = (mine, other) => (event) => {
+      const v = Number(event.target.value);
+      const now = mine === 'left' ? left : right;
+      if (v === now) return;
+      if (v === other) this.setState({ left: right, right: left });
+      else this.setState({ [mine]: v });
+    };
+    let barItems = [];
+    if (flipping) {
+      const at = onScreen[shown];
+      barItems = [{
+        ...view(at), order: 0, justify: 'flex-start', sideName: 'Shown image', hint: 'Any image on screen; Space steps through them',
+        current: String(at), options: menu(onScreen, at, nameOf),
+        choose: (event) => {
+          const v = Number(event.target.value);
+          this.setState({ shown: onScreen.indexOf(v), selected: v });
+        }
+      }];
+    } else if (split) {
+      barItems = [
+        { ...view(left), order: 0, justify: 'flex-start', sideName: 'Left side', hint: 'Any candidate; the right side\'s image swaps the sides', current: String(left), options: menu(candidates, left, nameOf), choose: chooseSide('left', right) },
+        { ...view(right), order: 2, justify: 'flex-end', sideName: 'Right side', hint: 'Any candidate; the left side\'s image swaps the sides. Left and Right arrows step through them', current: String(right), options: menu(candidates, right, nameOf), choose: chooseSide('right', left) }
+      ];
+    }
+
+    // One image's options, under its pane's bar.
+    const visible = flipping ? [onScreen[shown]] : onScreen;
+    const popAt = visible.includes(optionsFor) ? optionsFor : -1;
+    const pi = popAt >= 0 ? popAt : 0;
+    let popLeft = '8px';
+    let popRight = 'auto';
+    let popTop = '44px';
+    if (tiled && popAt >= 0) {
+      const k = candidates.indexOf(popAt);
+      const col = k % cols;
+      const row = Math.floor(k / cols);
+      if (layout === 'grid') popTop = 'calc(' + row * 50 + '% + 44px)';
+      if (cols > 1 && col >= cols / 2) {
+        popLeft = 'auto';
+        popRight = 'calc(' + ((cols - 1 - col) * 100) / cols + '% + 8px)';
+      } else popLeft = 'calc(' + (col * 100) / cols + '% + 8px)';
+    } else if (split && !flipping && popAt === right) {
+      popLeft = 'auto';
+      popRight = '8px';
+    }
+    const popItem = list[pi];
+    const field = (key, label, fallback, min, max) => ({
+      label, min, max,
+      value: popItem[key] ?? fallback,
+      set: (event) => {
+        const v = Number(event.target.value);
+        if (event.target.value !== '' && !Number.isNaN(v)) setItem(pi, { [key]: v });
+      }
+    });
+    const pop = {
+      open: popAt >= 0,
+      letter: letters[pi],
+      discBg: open && pi === selected ? accent : '#ffffff',
+      fileName: pool[popItem.p].name,
+      label: popItem.label ?? '',
+      labeled: !!popItem.label,
+      setLabel: (event) => setItem(pi, { label: event.target.value }),
+      resetLabel: () => setItem(pi, { label: '' }),
+      fields: [field('scale', 'Scale %', 100, 10, 800), field('dx', 'X px', 0, -3840, 3840), field('dy', 'Y px', 0, -2160, 2160)],
+      aligned: (popItem.scale ?? 100) !== 100 || (popItem.dx ?? 0) !== 0 || (popItem.dy ?? 0) !== 0,
+      resetAlign: () => setItem(pi, { scale: 100, dx: 0, dy: 0 }),
+      top: popTop,
+      left: popLeft,
+      right: popRight
+    };
+
+    // Fit shows each whole image; 1:1 shows the same spot in every pane.
+    let fitW = Math.min(areaW, ((areaH - barH) * 16) / 9);
+    if (tiled && layout === 'grid') fitW = Math.min(tileW, ((areaH / 2 - 1 - barH) * 16) / 9);
+    if (tiled && layout === 'side') fitW = Math.min(tileW, ((areaH - barH) * 16) / 9);
 
     const segmented = (on) => ({
       pressed: on ? 'true' : 'false',
@@ -394,12 +743,34 @@ class Component extends DCLogic {
       color: on ? accent : '#ffffff',
       weight: on ? 600 : 400
     });
-    const modes = [
-      ['split', 'Split', 'Split with a divider (Shift+Space)'],
-      ['a', 'A', 'Show A whole (Space flips)'],
-      ['b', 'B', 'Show B whole (Space flips)']
-    ].map(([key, label, hint]) => ({ label, hint, ...segmented(key === mode), pick: () => this.setState({ mode: key }) }));
-    const zooms = [['fit', 'Fit'], ['1:1', '1:1']].map(([key, label]) => ({ label, ...segmented(key === zoom), pick: () => this.setState({ zoom: key }) }));
+    const layouts = [
+      ['split', 'Split', 'Two candidates with a divider'],
+      ['side', 'Side by side', 'Every candidate in its own column'],
+      ['grid', 'Grid', 'Two by two, for three or four candidates']
+    ].map(([key, label, hint]) => {
+      const ok = fits(key, c);
+      return {
+        label,
+        hint: ok ? hint : key === 'split' ? 'Split takes two candidates' : 'The grid takes three or four candidates',
+        ...segmented(key === layout),
+        disabled: !ok,
+        opacity: ok ? 1 : 0.4,
+        pick: () => this.setState({ layout: key, flipping: false })
+      };
+    });
+    const flip = {
+      ...segmented(flipping),
+      hint: flipping
+        ? 'Back to the layout (Esc)'
+        : (split ? 'Show one side at a time (Space)' : 'Show one candidate at a time (Space)'),
+      // Pressed again, it returns to the layout; Space and Shift+Space step while flipping.
+      pick: () => (flipping
+        ? this.setState({ flipping: false })
+        : this.setState({ flipping: true, shown: Math.max(onScreen.indexOf(selected), 0) }))
+    };
+    const zooms = [['fit', 'Fit', 'Fit each image (F)'], ['1:1', '1:1', 'Actual pixels (1)']].map(([key, label, hint]) => ({
+      label, hint, ...segmented(key === zoom), pick: () => this.setState({ zoom: key })
+    }));
     const scales = ['Linear', 'Log'].map((label) => ({ label, ...segmented(label === scale), pick: () => this.setState({ scale: label }) }));
     const tabs = ['Inspect', 'Images', 'Viewing'].map((label) => {
       const on = label === tab;
@@ -413,37 +784,45 @@ class Component extends DCLogic {
       };
     });
 
-    const num = (v) => v.toFixed(4).replace('-', '−');
-    const signed = (v, digits, suffix) => {
-      const r = Number(v.toFixed(digits));
-      return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r).toFixed(digits) + suffix;
-    };
-    const nitsText = (n) => (n < 10 ? n.toFixed(2) : n.toFixed(1));
-    const relative = (x, y) => signed(((y - x) / x) * 100, 1, '%');
-    const px = {};
-    ['r', 'g', 'b'].forEach((key, i) => {
-      px[key] = { a: num(a.linear[i]), b: num(b.linear[i]), d: relative(a.linear[i], b.linear[i]) };
-    });
-    const aNits = 80 * dot(a.linear, SRGB_WEIGHTS);
-    const bNits = 80 * dot(b.linear, SRGB_WEIGHTS);
-    px.nits = { a: aNits.toFixed(1), b: bNits.toFixed(1), d: relative(aNits, bNits) };
+    const num = (v) => (Math.abs(v) >= 10 ? v.toFixed(3) : v.toFixed(4)).replace('-', '−');
+    const nitsText = (v) => (v < 10 ? v.toFixed(2) : v.toFixed(1));
 
-    // Luminance histograms of both sides: 160 bins over 0.01 to 10000 nits, log scale.
+    // The pixel under the cursor in every image on screen, in linear scRGB so the rows compare directly.
+    const pixelRows = onScreen.map((i) => {
+      const f = pool[list[i].p];
+      const s = f.space.toScrgb.map((row) => dot(f.linear, row) * ((f.absolute ? 80 : white) / 80));
+      return {
+        letter: letters[i],
+        discBg: i === selected ? accent : '#ffffff',
+        r: num(s[0]),
+        g: num(s[1]),
+        b: num(s[2]),
+        nits: nitsText(80 * dot(s, SRGB.weights))
+      };
+    });
+
+    // The selected image's histogram and statistics, as in the image view.
+    const raw = pool[list[selected].p];
+    const unit = raw.absolute ? 80 : white;
+    const nitsOf = (linear) => unit * dot(linear, raw.space.weights);
+    const statRow = (v) => ({ r: num(v[0]), g: num(v[1]), b: num(v[2]), nits: nitsText(Math.max(nitsOf(v), 0)) });
+    const st = { min: statRow(raw.stats.min), avg: statRow(raw.stats.avg), max: statRow(raw.stats.max) };
+
     const W = 372, top = 20, height = 120, bins = 160;
     const logAt = (i) => -2 + (6 * i) / (bins - 1);
     const nitsX = (nits) => ((Math.log10(nits) + 2) / 6) * W;
-    const g = (t, mu, sd) => Math.exp(-0.5 * Math.pow((t - mu) / sd, 2));
-    const shape = (t) => g(t, 0.3, 0.45) + 0.8 * g(t, 1.6, 0.35) + 0.55 * g(t, 2.15, 0.2)
-      + 0.12 * g(t, 2.75, 0.15) + 0.06 * g(t, 3.0, 0.04) + 0.05 * g(t, 3.15, 0.03);
     const noise = (i, k) => {
       const s = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
       return s - Math.floor(s);
     };
-    const lum = (side) => Array.from({ length: bins }, (_, i) =>
-      (logAt(i) > side.cap ? 0 : shape(logAt(i)) * (0.86 + 0.28 * noise(i, 1 + side.seed))));
-    const aSeries = lum(a);
-    const bSeries = lum(b);
-    const peak = Math.max(...aSeries, ...bSeries);
+    const cap = raw.absolute ? raw.cap : raw.gainMap ? Math.log10(Math.min(16, displayPeak / white)) : 0;
+    const channel = (shift, k) => Array.from({ length: bins }, (_, i) => {
+      const x = raw.absolute ? logAt(i) : logAt(i) - Math.log10(white);
+      if (x > cap) return 0;
+      return raw.shape(x - shift) * (0.86 + 0.28 * noise(i, k + list[selected].p));
+    });
+    const series = { lum: channel(0, 1), r: channel(raw.shifts[0], 2), g: channel(raw.shifts[1], 3), b: channel(raw.shifts[2], 4) };
+    const peak = Math.max(...series.lum, ...series.r, ...series.g, ...series.b);
     const level = scale === 'Log'
       ? (v) => Math.log10(1 + (200 * v) / peak) / Math.log10(201)
       : (v) => v / peak;
@@ -453,9 +832,11 @@ class Component extends DCLogic {
     const peakX = nitsX(displayPeak);
     const bracket = (from, to) => 'M' + from + ' 14 V9 H' + to + ' V14';
     const hist = {
-      a: line(aSeries),
-      aArea: line(aSeries) + ' L' + W + ' ' + (top + height) + ' L0 ' + (top + height) + ' Z',
-      b: line(bSeries),
+      lum: line(series.lum),
+      lumArea: line(series.lum) + ' L' + W + ' ' + (top + height) + ' L0 ' + (top + height) + ' Z',
+      r: line(series.r),
+      g: line(series.g),
+      b: line(series.b),
       whiteX: whiteX.toFixed(1),
       peakX: peakX.toFixed(1),
       overWidth: (W - peakX).toFixed(1),
@@ -467,63 +848,143 @@ class Component extends DCLogic {
       hdrLabelBox: ((whiteX + peakX) / 2 - 18).toFixed(1),
       overLabelX: ((peakX + W) / 2).toFixed(1)
     };
-    const shareAbove = (series, limit) => 100 * series.reduce((sum, v, i) => sum + (Math.pow(10, logAt(i)) > limit ? v : 0), 0)
-      / series.reduce((sum, v) => sum + v, 0);
-    const shareRow = (x, y) => ({ a: x.toFixed(1) + '%', b: y.toFixed(1) + '%', d: signed(y - x, 1, ' pt') });
-    const cmp = {
-      avg: { a: a.avg.toFixed(1), b: b.avg.toFixed(1), d: relative(a.avg, b.avg) },
-      max: { a: a.max.toFixed(1), b: b.max.toFixed(1), d: relative(a.max, b.max) },
-      white: shareRow(shareAbove(aSeries, white), shareAbove(bSeries, white)),
-      display: shareRow(shareAbove(aSeries, displayPeak), shareAbove(bSeries, displayPeak)),
-      outside: shareRow(a.outside, b.outside),
-      nan: { a: a.nan, b: b.nan }
+    const stem = (nits, values) => {
+      const x = nits > 0 ? Math.min(Math.max(nitsX(nits), 0), W) : 0;
+      const i = Math.round((x / W) * (bins - 1));
+      const y = top + height - level(values[i]) * (height - 6);
+      return {
+        line: 'M' + x.toFixed(1) + ' ' + (top + height) + ' V' + y.toFixed(1),
+        mark: 'M' + (x - 4).toFixed(1) + ' 147 L' + x.toFixed(1) + ' 141 L' + (x + 4).toFixed(1) + ' 147 Z'
+      };
     };
+    const stems = {
+      lum: stem(nitsOf(raw.linear), series.lum),
+      r: stem(raw.linear[0] * unit, series.r),
+      g: stem(raw.linear[1] * unit, series.g),
+      b: stem(raw.linear[2] * unit, series.b)
+    };
+    const total = series.lum.reduce((sum, v) => sum + v, 0);
+    const shareAbove = (limit) => series.lum.reduce((sum, v, i) => sum + (Math.pow(10, logAt(i)) > limit ? v : 0), 0) / total;
+    const percent = (s) => (s === 0 ? '0%' : s < 0.001 ? '< 0.1%' : (s * 100).toFixed(1) + '%');
+    const counts = [
+      { label: 'Above SDR white', value: percent(shareAbove(white)) },
+      { label: 'Above the display', value: percent(shareAbove(displayPeak)) },
+      { label: 'Outside sRGB', value: raw.outside }
+    ];
+    if (raw.float) counts.push({ label: 'NaN or infinite', value: '0' });
 
-    const pinRows = [0, 1].map((i) => ({
-      n: String(i + 1),
-      a: nitsText(a.pins[i]),
-      b: nitsText(b.pins[i]),
-      d: relative(a.pins[i], b.pins[i])
-    }));
-    const zoomed = zoom !== 'fit';
-    const place = (v, origin) => (zoomed ? origin + (v - origin) * 2.4 : v).toFixed(2);
-    const markers = open ? [[57.66, 58.33], [20.99, 80.0]].map(([x, y], i) => ({ n: String(i + 1), x: place(x, 62), y: place(y, 64) })) : [];
+    // The Images tab: every image in the comparison, candidate or not.
+    const entries = list.map((item, i) => {
+      const f = pool[item.p];
+      const blocked = item.candidate ? c <= 1 : c >= MAX_SHOWN;
+      return {
+        letter: letters[i],
+        name: nameOf(i),
+        labeled: !!item.label,
+        fileName: f.name,
+        line1: f.line1,
+        line2: f.line2,
+        candidate: item.candidate,
+        excluded: !item.candidate,
+        candidatePressed: item.candidate ? 'true' : 'false',
+        eyeColor: item.candidate ? '#ffffff' : '#c4c4c4',
+        eyeDisabled: blocked,
+        eyeOpacity: blocked ? 0.4 : 1,
+        eyeHint: blocked
+          ? (item.candidate ? 'The only candidate' : 'Up to 4 candidates at once')
+          : (item.candidate ? 'A candidate: click to leave it out for now' : 'Left out: click to make it a candidate'),
+        toggle: () => {
+          if (blocked) return;
+          setList(list.map((it, k) => (k === i ? { ...it, candidate: !it.candidate } : it)));
+        },
+        opacity: item.candidate ? 1 : 0.5,
+        bg: i === selected ? '#151515' : 'transparent',
+        discBg: i === selected ? accent : '#ffffff',
+        pick: () => this.setState({ selected: i }),
+        remove: () => {
+          if (list.length > 1) setList(list.filter((_, k) => k !== i));
+        }
+      };
+    });
+    const addable = pool
+      .map((f, k) => ({ name: f.name, tail: tail(f.name), short: f.short, k }))
+      .filter((f) => !list.some((item) => item.p === f.k))
+      .map((f) => ({ ...f, add: () => setList([...list, { p: f.k, candidate: c < MAX_SHOWN }]) }));
+    const full = list.length >= MAX_IMAGES;
 
-    const facts = [
-      ['Format', 'format'], ['Size', 'size'], ['Primaries', 'primaries'], ['Transfer', 'transfer'], ['Color from', 'from'], ['Light level', 'light']
-    ].map(([label, key]) => ({ label, a: a.facts[key], b: b.facts[key] }));
-
-    let bClip = 'inset(0 0 0 ' + splitAt + '%)';
-    if (mode === 'a') bClip = 'inset(0 0 0 100%)';
-    if (mode === 'b') bClip = 'inset(0)';
+    const exposurePercent = ((exposure + 4) / 8) * 100;
+    const sign = exposure > 0 ? '+' : exposure < 0 ? '−' : '';
 
     return {
-      a, b, modes, zooms, scales, tabs, px, hist, cmp, pinRows, markers, facts,
-      inspectTab: tab === 'Inspect',
-      imagesTab: tab === 'Images',
-      viewingTab: tab === 'Viewing',
-      split: mode === 'split',
-      flipped: mode !== 'split',
-      shownLetter: mode === 'b' ? 'B' : 'A',
-      shownShort: mode === 'b' ? b.short : a.short,
-      splitAt,
-      setSplit: (event) => this.setState({ splitAt: Number(event.target.value) }),
-      bClip,
-      swap: () => this.setState({ swapped: !swapped }),
-      zoomText: zoom === 'fit' ? '36%' : '100%',
-      sceneTransform: zoomed ? 'scale(2.4)' : 'none',
+      countText: c === list.length ? list.length + ' images' : c + ' of ' + list.length + ' images',
+      showImages: () => this.setState({ open: true, tab: 'Images' }),
+      addFromGrid: () => this.setState({ open: true, tab: 'Images', addOpen: true }),
+      toggleAdd: () => this.setState({ addOpen: !addOpen }),
+      addOpen: addOpen && !full,
+      addExpanded: addOpen && !full ? 'true' : 'false',
+      full,
+      addOpacity: full ? 0.4 : 1,
+      addHint: full ? 'Up to 8 images' : 'Add an image from this folder',
+      addable,
+      entries,
+      layouts,
+      flip,
+      split: split && !flipping,
+      swap: () => this.setState({ left: right, right: left }),
+      zooms,
+      zoomText: zoomed ? '100%' : Math.round((fitW / 3840) * 100) + '%',
+      boxWidth: zoomed ? '3456px' : 'min(100cqw, 100cqh * 16 / 9)',
       open,
       openPressed: open ? 'true' : 'false',
       openBg: open ? accentFill : 'transparent',
       openColor: open ? accent : '#ffffff',
       toggleDetails: () => this.setState({ open: !open }),
+      tiled,
+      whole: !tiled,
+      cols,
+      rows: layout === 'side' ? 1 : 2,
+      tiles,
+      gridGap: tiled && layout === 'grid' && c === 3,
+      layers,
+      barItems,
+      pop,
+      closeOptions: () => this.setState({ options: -1 }),
+      splitAt,
+      setSplit: (event) => this.setState({ splitAt: Number(event.target.value) }),
+      flipping,
+      nextLetter: letters[onScreen[(shown + 1) % onScreen.length]],
+      tabs,
+      inspectTab: tab === 'Inspect',
+      imagesTab: tab === 'Images',
+      viewingTab: tab === 'Viewing',
+      pixelRows,
+      sel: { letter: letters[selected], name: nameOf(selected) },
+      scales,
+      hist,
+      stems,
+      st,
+      counts,
       white,
       whitePercent: ((white - 80) / 920) * 100,
       setWhite: (event) => this.setState({ white: Number(event.target.value) }),
-      sides: [
-        { letter: 'A', letterBg: '#ffffff', name: a.name },
-        { letter: 'B', letterBg: accent, name: b.name }
-      ]
+      displayPeak,
+      peakSet: this.state.peak !== undefined,
+      peakPercent: ((displayPeak - 200) / 3800) * 100,
+      setPeak: (event) => this.setState({ peak: Number(event.target.value) }),
+      resetPeak: () => this.setState({ peak: undefined }),
+      exposure,
+      exposed: exposure !== 0,
+      exposureText: sign + Math.abs(exposure).toFixed(1) + ' EV',
+      exposurePercent,
+      exposureFillLeft: Math.min(50, exposurePercent),
+      exposureFillWidth: Math.abs(exposurePercent - 50),
+      setExposure: (event) => this.setState({ exposure: Number(event.target.value) }),
+      resetExposure: () => this.setState({ exposure: 0 }),
+      sdrPressed: sdr ? 'true' : 'false',
+      toggleSdr: () => this.setState({ sdr: !sdr }),
+      switchTrack: sdr ? 'rgba(64, 172, 255, 0.45)' : '#373737',
+      switchKnob: sdr ? accent : '#c4c4c4',
+      switchKnobLeft: sdr ? 20 : 0
     };
   }
 }

@@ -80,6 +80,9 @@ Approved on 2026-12-03 in [design/README.md](design/README.md) with mockups:
 wallpaper_py's look; a dense, tabbed details sidebar, hidden by default,
 with a histogram, statistics and pinned pixels (step 5); wheel zoom; compare
 as a split with Space flipping A and B; and folders as a thumbnail grid.
+Compare was redesigned and approved on 2026-12-04, before step 6: up to 8
+marked images, up to 4 at once in a split, side by side or a grid, and no
+pins.
 
 ### 3. A Usable Viewer (Done)
 
@@ -154,11 +157,23 @@ FR-3.7, FR-5.3 to FR-5.5
 
 FR-6.1 to FR-6.3
 
-* Two images with a split divider and one shared zoom and pan. The inspector
-  shows both sides at the same pixel, with both histograms, both statistics
-  and the pins in both images.
-* Start it from the image view, against a chosen file or the next one in the
-  folder.
+The compare view of [design/README.md](design/README.md).
+
+* Mark images in the image view (M) and compare them (C). With nothing
+  marked, C compares the image with its other format or the next image.
+* A comparison holds up to 8 images. Up to 4 candidates show in a split, side
+  by side or a 2×2 grid, with one shared zoom and pan, and Space flips
+  through them. Each image has a bar above it with its letter, a drop-down
+  of the candidates and its options: a label, and scale and offset to line
+  it up.
+* The inspector lists the pixel under the cursor in every image on screen,
+  in linear scRGB, and shows the histogram and statistics of the one
+  picked. The analysis runs once per image, as in step 5. No pins.
+* The Images tab lists the comparison: reorder, leave out, remove, add from
+  the folder, a file or a drop.
+* Keep a comparison's state in one plain structure (paths, order,
+  candidates, labels, alignment, layout), so saving it as JSON later is a
+  serialization.
 
 ### 7. Library View
 
