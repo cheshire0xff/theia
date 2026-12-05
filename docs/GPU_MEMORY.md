@@ -73,6 +73,14 @@ A one-row lookup texture of N entries stores entry i at the texel center
 (i + 0.5) / N. Sampling it at the raw encoded value would shift every lookup
 by up to half a texel; the coordinate must be mapped to the centers first.
 
+### A smaller texture needs the big one's texel centers
+
+A gain map is often a quarter of the image's size. The shader reads it at
+the image texel's center, (x + 0.5) / width, with linear filtering, and the
+CPU reference interpolates the same way. Reading it at the fragment's own
+position would change the gain inside one image pixel when zoomed in, and
+the GPU would no longer match the inspector.
+
 ### A uniform value is not a display measurement
 
 The shader writes linear scRGB, where values above 1.0 are HDR headroom. An

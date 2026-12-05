@@ -3,13 +3,15 @@ use std::path::{Path, PathBuf};
 
 use half::f16;
 
-use theia_core::color::{ColorDescription, Primaries, Transfer};
+use theia_core::color::{ColorDescription, PixelGain, Primaries, Transfer};
 
 pub mod avif;
+pub mod gain_map;
 pub mod icc;
 mod jpeg_xr;
 mod raster;
 
+use self::gain_map::GainMap;
 use self::icc::parse_icc_colorimetry;
 
 #[derive(Debug)]
@@ -198,6 +200,9 @@ pub struct SourceInfo {
     /// Which part of the file the color description came from, such as
     /// "ICC profile" or "PNG sRGB chunk".
     pub color_evidence: String,
+    /// Why a gain map the file announces isn't shown, such as "announced,
+    /// but the file holds no gain map". The image shows as SDR.
+    pub gain_map_problem: Option<String>,
 }
 
 impl SourceInfo {
@@ -213,6 +218,7 @@ impl SourceInfo {
             content_light_level: None,
             mastering_display: None,
             color_evidence: String::new(),
+            gain_map_problem: None,
         }
     }
 }
@@ -224,6 +230,11 @@ pub struct DecodedImage {
     pub height: u32,
     pub samples: Samples,
     pub color: ColorDescription,
+    /// The gain map of an Ultra HDR or ISO 21496-1 JPEG, as stored
+    /// (FR-1.7). The viewer applies it as the display allows; the
+    /// statistics, the inspector's linear values and the thumbnail read the
+    /// HDR rendition in full.
+    pub gain_map: Option<GainMap>,
     pub source: SourceInfo,
 }
 
@@ -237,6 +248,24 @@ impl DecodedImage {
             self.samples
                 .rgba(y as usize * self.width as usize + x as usize),
         )
+    }
+
+    /// The gain map's part in pixel (`x`, `y`), with `weight` of it
+    /// applied, or `None` when the image has no gain map.
+    pub fn pixel_gain(&self, x: u32, y: u32, weight: f32) -> Option<PixelGain<'_>> {
+        let map = self.gain_map.as_ref()?;
+        Some(PixelGain {
+            params: &map.params,
+            map: map.sample(x, y, self.width, self.height),
+            weight,
+        })
+    }
+
+    /// The gain map's part in pixel (`x`, `y`) of the HDR rendition in
+    /// full, as the inspector and the statistics read it.
+    pub fn hdr_pixel_gain(&self, x: u32, y: u32) -> Option<PixelGain<'_>> {
+        let weight = self.gain_map.as_ref()?.params.hdr_weight();
+        self.pixel_gain(x, y, weight)
     }
 }
 

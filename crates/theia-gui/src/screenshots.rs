@@ -23,9 +23,9 @@ use crate::compare::Layout;
 use crate::gpu::{FrameDraw, ImageDraw, Renderer};
 use crate::library::{FolderTile, ImageFile, Library, Listing, Place};
 use crate::loader::{LoadedImage, decode};
-use crate::session::{CompareTab, Page, Session};
+use crate::session::{CompareTab, DetailsTab, Page, Session};
 use crate::theme::{self, Accent, tone};
-use crate::thumbs::{Entry, Facts, entry_of, is_hdr_transfer};
+use crate::thumbs::{Entry, Facts, entry_of, is_hdr_file};
 use crate::views::{self, Compared, Current, Frame, Stats, Thumb};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -64,6 +64,7 @@ fn picture(name: &str, size: [u32; 2], tint: [f32; 3]) -> LoadedImage {
             height,
             samples: Samples::U8(samples),
             color: ColorDescription::srgb(ColorOrigin::FormatDefault),
+            gain_map: None,
             source: SourceInfo::new(SourceFormat::Png, 8),
         }),
         file_bytes: 3_250_000,
@@ -108,6 +109,9 @@ struct Shooter {
     pictures: HashMap<PathBuf, usize>,
     /// Thumbnails made and in all, shown in a folder of images.
     making: Option<[usize; 2]>,
+    /// The output and peak the views are told the window has. The pictures
+    /// still draw in SDR.
+    display: (Output, Option<f32>),
 }
 
 impl Shooter {
@@ -165,7 +169,7 @@ impl Shooter {
                 let Entry::Made {
                     facts,
                     pixels: Some(pixels),
-                } = entry_of(&thumbnail, is_hdr_transfer(&loaded.image.color.transfer))
+                } = entry_of(&thumbnail, is_hdr_file(&loaded.image))
                 else {
                     unreachable!("a thumbnail has pixels");
                 };
@@ -192,6 +196,7 @@ impl Shooter {
             thumbs: HashMap::new(),
             pictures: HashMap::new(),
             making: None,
+            display: (Output::Sdr, Some(203.0)),
         })
     }
 
@@ -449,6 +454,7 @@ impl Shooter {
             let thumbs = &self.thumbs;
             let covers = &covers;
             let making = self.making;
+            let (output_kind, peak_nits) = self.display;
             let mut panes = Vec::new();
             let mut thumb_draws = Vec::new();
             let mut image_area = None;
@@ -477,8 +483,8 @@ impl Shooter {
                     current: Current::Ready(&images[index]),
                     stats: Stats::Ready(&analyses[index]),
                     accent,
-                    output: Output::Sdr,
-                    peak_nits: Some(203.0),
+                    output: output_kind,
+                    peak_nits,
                     system_peak_nits: Some(993.5),
                     system_sdr_white: true,
                     compared,
@@ -504,7 +510,10 @@ impl Shooter {
                     .position(|loaded| loaded.image.path == path)
                     .expect("a test image");
                 let loaded = &self.images[index];
+                // Screenshots are SDR, whose peak is SDR white.
+                let peak = Some(session.viewing.sdr_white_nits);
                 let uniform = ImageUniform::new(&loaded.image.color, &session.viewing, Output::Sdr)
+                    .with_gain_map_of(&loaded.image, &session.viewing, peak)
                     .placed(rectangle, pixels, placed_scale);
                 let left = clip.left.max(0.0).round() as u32;
                 let top = clip.top.max(0.0).round() as u32;
@@ -957,6 +966,45 @@ fn screenshots() {
     );
     session.compare_tab = CompareTab::Viewing;
     shooter.shoot("compare-viewing", &mut session, size, 1.0, Vec::new());
+}
+
+/// The Ultra HDR chart with the details open on each tab, as on a 1000-nit
+/// display, to check the gain-map rows and the Full gain map switch.
+#[test]
+#[ignore = "writes screenshots for checking the layout by eye"]
+fn gain_map_screenshots() {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let chart =
+        decode(&workspace.join("test_assets/hdr-chart-ultrahdr.jpg")).expect("the chart decodes");
+    let Some(mut shooter) = Shooter::with(vec![chart], workspace.join("target/screenshots")) else {
+        eprintln!("no GPU adapter: no screenshots");
+        return;
+    };
+    shooter.display = (Output::ScRgb, Some(1000.0));
+    let mut session = shooter.session(Page::Image, 0);
+    session.details_open = true;
+    for (tab, name) in [
+        (DetailsTab::Inspect, "gain-map-inspect"),
+        (DetailsTab::Image, "gain-map-image"),
+        (DetailsTab::Viewing, "gain-map-viewing"),
+    ] {
+        session.tab = tab;
+        shooter.shoot(
+            name,
+            &mut session,
+            [1440.0, 900.0],
+            1.0,
+            vec![hover(420.0, 430.0)],
+        );
+    }
+    session.viewing.full_gain_map = true;
+    shooter.shoot(
+        "gain-map-viewing-full",
+        &mut session,
+        [1440.0, 900.0],
+        1.0,
+        Vec::new(),
+    );
 }
 
 /// `loaded`, named `path` instead of where it was read from.

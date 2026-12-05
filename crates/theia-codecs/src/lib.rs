@@ -5,6 +5,7 @@ pub mod decoder;
 pub mod thumbnail;
 
 pub use analysis::{Analysis, Histogram, analyze};
+pub use decoder::gain_map::{GainMap, GainMapMetadata};
 pub use decoder::{
     CicpMetadata, DecodedImage, EXTENSIONS, EngineError, Samples, SourceFormat, SourceInfo,
     load_image_from_path,

@@ -518,6 +518,7 @@ mod tests {
                     .collect(),
             ),
             color: theia_core::color::ColorDescription::srgb(ColorOrigin::FormatDefault),
+            gain_map: None,
             source: SourceInfo::new(SourceFormat::Png, 8),
         };
         let loaded = LoadedImage {
@@ -588,6 +589,7 @@ mod tests {
                 &loaded.image.color,
                 &session.viewing,
                 Output::ScRgb,
+                None,
                 at,
             )
         };

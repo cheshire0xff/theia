@@ -5,6 +5,9 @@
 //! Values are in the transfer's units, so the result doesn't depend on SDR
 //! white: 1.0 is 80 nits for absolute content (PQ, scRGB) and SDR white
 //! for relative content. Multiply by the unit's nits to read nits.
+//!
+//! A gain-map image is read as its HDR rendition in full, whatever the
+//! display shows, so the numbers don't change between displays.
 
 use half::f16;
 use rayon::prelude::*;
@@ -60,7 +63,7 @@ impl Analysis {
 
 /// Read every pixel of `image` as `color` describes it.
 pub fn analyze(image: &DecodedImage, color: &ColorDescription) -> Analysis {
-    let reader = Reader::new(color);
+    let reader = Reader::new(color, image);
     let partial = match &image.samples {
         Samples::U8(values) => {
             let tables = reader.tables(256, |code| f32::from(code as u8) / 255.0);
@@ -91,11 +94,14 @@ struct Reader<'a> {
     weights: [f32; 3],
     to_scrgb: [[f32; 3]; 3],
     scrgb_weights: [f32; 3],
+    /// The image, for its gain map and size.
+    image: &'a DecodedImage,
 }
 
 impl<'a> Reader<'a> {
-    fn new(color: &'a ColorDescription) -> Self {
+    fn new(color: &'a ColorDescription, image: &'a DecodedImage) -> Self {
         Self {
+            image,
             transfer: &color.transfer,
             weights: color.luminance_weights(),
             to_scrgb: color.to_scrgb_matrix().to_f32_rows(),
@@ -123,10 +129,12 @@ impl<'a> Reader<'a> {
         is_finite: impl Fn(T) -> bool + Sync,
     ) -> Partial {
         let separable = self.transfer.is_separable();
+        let width = self.image.width.max(1) as usize;
         values
             .par_chunks(CHUNK_PIXELS * 4)
-            .fold(Partial::new, |mut partial, chunk| {
-                for pixel in chunk.as_chunks::<4>().0 {
+            .enumerate()
+            .fold(Partial::new, |mut partial, (chunk_index, chunk)| {
+                for (offset, pixel) in chunk.as_chunks::<4>().0.iter().enumerate() {
                     let stored = [pixel[0], pixel[1], pixel[2]];
                     let non_finite = stored.iter().filter(|value| !is_finite(**value)).count();
                     if non_finite > 0 {
@@ -138,6 +146,12 @@ impl<'a> Reader<'a> {
                         separate
                     } else {
                         self.transfer.combine(separate, self.weights)
+                    };
+                    let index = chunk_index * CHUNK_PIXELS + offset;
+                    let (x, y) = ((index % width) as u32, (index / width) as u32);
+                    let linear = match self.image.hdr_pixel_gain(x, y) {
+                        Some(gain) => gain.apply(linear),
+                        None => linear,
                     };
                     let scrgb = self.to_scrgb.map(|row| dot(row, linear));
                     if scrgb
@@ -333,6 +347,7 @@ mod tests {
             height,
             samples,
             color,
+            gain_map: None,
             source: SourceInfo::new(SourceFormat::JpegXr, 16),
         }
     }

@@ -1395,6 +1395,7 @@ mod tests {
                 height: size[1],
                 samples: Samples::U8([gray, gray, gray, 255].repeat(pixels)),
                 color: ColorDescription::srgb(ColorOrigin::FormatDefault),
+                gain_map: None,
                 source: SourceInfo::new(SourceFormat::Png, 8),
             }),
             file_bytes: 0,

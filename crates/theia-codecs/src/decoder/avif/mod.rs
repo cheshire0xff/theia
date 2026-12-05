@@ -133,6 +133,7 @@ fn decode(path: &Path, bytes: &[u8]) -> Result<DecodedImage> {
         height: base.height,
         samples,
         color,
+        gain_map: None,
         source: SourceInfo {
             has_alpha: alpha.is_some(),
             chroma: Some(base.chroma),

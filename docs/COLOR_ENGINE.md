@@ -412,3 +412,50 @@ when one is set. On an scRGB surface the output unit is 80 nits; on an SDR
 surface it is SDR white, so SDR white maps to the display's white and
 anything brighter clips. The pixel inspector reports source luminance without
 the exposure offset.
+
+## Gain maps
+
+An Ultra HDR or ISO 21496-1 JPEG holds a base image, normally the SDR one,
+and a gain map: 8-bit values $v$ that say, per pixel, how many stops
+brighter the other rendition is. The file's metadata gives, per channel,
+the least and most gain in stops, $G_{min}$ and $G_{max}$, the map's gamma
+$\gamma$, and two small offsets, $k_{base}$ and $k_{alt}$, so black needs no
+endless gain:
+
+$$
+G = G_{min} + (G_{max} - G_{min})\,v^{1/\gamma}
+$$
+
+$$
+HDR = (base + k_{base})\,2^{G \cdot w} - k_{alt}
+$$
+
+$base$ is the base image's linear light, after its own transfer (or its
+ICC profile's curves), in its own primaries, with 1.0 at SDR white. The
+gain applies there, before the matrix to scRGB. A result below 0 is
+clipped to 0. hdrshot's least gain is often a little below 0 stops, and
+where the map's lossy JPEG puts a black pixel at that least gain, the
+offsets leave a sliver of negative light, which the statistics would
+count as outside sRGB.
+
+The weight $w$ says how much of the map applies. The file names two
+headrooms in stops above SDR white: the base's, $H_{base}$ (0 for an SDR
+base), and the one the other rendition needs to show in full, $H_{alt}$.
+For a display with headroom $H = \log_2(peak / W_{SDR})$:
+
+$$
+w = \mathrm{clamp}\left(\frac{H - H_{base}}{H_{alt} - H_{base}},\ 0,\ 1\right)
+$$
+
+$w = 0$ gives back the base as stored. hdrshot sets $H_{alt}$ to the
+content's most gain, 5.6 stops on the test chart. A 1000-nit display at
+$W_{SDR} = 203$ has 2.3 stops, so $w = 0.41$, and the chart's 1000-nit word
+shows at about 391 nits. Viewing's Full gain map sets $w = 1$; SDR preview
+and an SDR output set $w = 0$, which shows the SDR image. The inspector,
+the statistics and the thumbnails always use the full HDR picture: $w = 1$
+over an SDR base, $w = 0$ over an HDR one.
+
+A map is often smaller than the image. Both the CPU and the GPU read it
+between its pixels, at each image pixel's center, so they agree.
+`GainMapParams::apply` in `theia-core` is the reference; the shader's
+`apply_gain` mirrors it.

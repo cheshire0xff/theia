@@ -3,7 +3,7 @@ use std::fmt::{Display, Formatter};
 
 use half::f16;
 
-use theia_codecs::{DecodedImage, Samples};
+use theia_codecs::{DecodedImage, GainMap, Samples};
 use theia_core::color::{ICC_TRANSFER_LUT_SIZE, Transfer};
 
 /// The device features the viewer asks for when the adapter has them.
@@ -65,6 +65,7 @@ impl GfxTexture {
                     count: None,
                 },
                 float_texture(2),
+                float_texture(3),
             ],
         })
     }
@@ -123,6 +124,10 @@ impl GfxTexture {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 
         let transfer_view = create_transfer_lut(device, queue, &image.color.transfer);
+        let gain_view = match &image.gain_map {
+            Some(map) => create_gain_map(device, queue, map),
+            None => create_no_gain_map(device, queue),
+        };
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("Image Sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -149,6 +154,10 @@ impl GfxTexture {
                     binding: 2,
                     resource: wgpu::BindingResource::TextureView(&transfer_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&gain_view),
+                },
             ],
         });
 
@@ -169,11 +178,12 @@ impl GfxTexture {
 
 /// Uploads packed RGB10A2 pixels, such as the library's thumbnails, as
 /// they are: four bytes a pixel, which the shader reads like any 10-bit
-/// image. The thumbnails share one sampler and one unused tone-curve
-/// table, so hundreds of them cost no more than their pixels.
+/// image. The thumbnails share one sampler, one unused tone-curve table and
+/// one unused gain map, so hundreds of them cost no more than their pixels.
 pub struct PackedUploader {
     sampler: wgpu::Sampler,
     transfer_view: wgpu::TextureView,
+    gain_view: wgpu::TextureView,
 }
 
 impl PackedUploader {
@@ -190,6 +200,7 @@ impl PackedUploader {
                 ..Default::default()
             }),
             transfer_view: create_transfer_lut(device, queue, &Transfer::Pq),
+            gain_view: create_no_gain_map(device, queue),
         }
     }
 
@@ -258,6 +269,10 @@ impl PackedUploader {
                     binding: 2,
                     resource: wgpu::BindingResource::TextureView(&self.transfer_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&self.gain_view),
+                },
             ],
         });
         Ok(GfxTexture {
@@ -297,6 +312,73 @@ fn upload_format(
             Cow::Borrowed(bytemuck::cast_slice(values)),
         ),
     }
+}
+
+/// A gain map as stored: one 8-bit channel, or RGBA for three. The image
+/// sampler's linear filter blends it where it is smaller than the image.
+fn create_gain_map(device: &wgpu::Device, queue: &wgpu::Queue, map: &GainMap) -> wgpu::TextureView {
+    let format = if map.channels == 1 {
+        wgpu::TextureFormat::R8Unorm
+    } else {
+        wgpu::TextureFormat::Rgba8Unorm
+    };
+    let size = wgpu::Extent3d {
+        width: map.width,
+        height: map.height,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Gain Map"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        &map.samples,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(map.width * map.bytes_per_pixel() as u32),
+            rows_per_image: Some(map.height),
+        },
+        size,
+    );
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// One texel in place of a gain map, for images without one; the shader
+/// never reads it.
+fn create_no_gain_map(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+    let size = wgpu::Extent3d {
+        width: 1,
+        height: 1,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("No Gain Map"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        &[0],
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(1),
+            rows_per_image: Some(1),
+        },
+        size,
+    );
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
 /// A one-row lookup texture with the image's ICC tone curves, or an identity

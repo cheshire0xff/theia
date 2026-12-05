@@ -3,8 +3,8 @@
 How the viewer looks and how it is laid out. Approved on 2026-12-03, before
 phase 1 step 3; the compare view was redesigned and approved on 2026-12-04,
 and the library and the top bar later the same day, before step 7. Go to
-folder was approved on 2026-12-05. The mockups are the "Theia UI mockups"
-design canvas:
+folder was approved on 2026-12-05, and gain maps (step 9) the same day. The
+mockups are the "Theia UI mockups" design canvas:
 - Start;
 - the image view, with details, and with images marked for comparing;
 - the compare view: grid, with details, split, side by side, the Images tab
@@ -12,7 +12,9 @@ design canvas:
 - the library: a game's folder, All folders, the NVIDIA folder, filtering,
   Names on, the right-click menu, thumbnails being made, no matches, and the
   narrowest window;
-- Go to folder: nothing typed, typing, and a pasted path.
+- Go to folder: nothing typed, typing, and a pasted path;
+- gain maps: an Ultra HDR image's Viewing tab with Full gain map, and its
+  Color section.
 
 Its sources are in [mockups/](mockups/) and need the canvas's runtime to
 render.
@@ -350,6 +352,9 @@ Redesigned and approved on 2026-12-04.
       scRGB, at the SDR white level for relative content); and the scRGB
       values and nits on screen after exposure and SDR preview. A note
       under it gives the linear scale (1.0 = 80 nits, or 1.0 = SDR white).
+      For a gain-map image the code row is Base, the SDR image as stored;
+      linear is the full HDR picture, with all of the map; and the note
+      says how much of the map is on screen (added on 2026-12-05).
     - **Histogram:** luminance and R, G and B over a log axis from 0.01 to
       10,000 nits, with a Linear or Log vertical scale. Marked: SDR white,
       the display's peak, and the range above the peak shaded. SDR and
@@ -378,7 +383,14 @@ Redesigned and approved on 2026-12-04.
       one starts a new set.
   - **Image:**
     - **Color:** a Tagged or Assumed badge, then primaries, transfer,
-      where they came from, light level and mastering display.
+      where they came from, light level and mastering display. A gain-map
+      image adds three rows (added on 2026-12-05): Gain map, its most gain
+      in stops and as a factor, and the metadata it came from, "Up to 5.6
+      stops (×49), ISO 21496-1"; HDR capacity, the headroom at which all
+      of it applies, in stops and in nits at the current SDR white, "5.6
+      stops (9,849 nits)"; and Applied, how much of it shows and why, "41%:
+      the display has 2.3 of the 5.6 stops". A map the file announces but
+      doesn't hold is one Gain map row saying so; the image shows as SDR.
     - **File:** format, size and bit depth, the full path, and Copy path.
     - **Chromaticity** (later): a CIE 1931 xy diagram with the image's
       gamut, the display's gamut, sRGB, D65 and the pixel under the
@@ -389,7 +401,11 @@ Redesigned and approved on 2026-12-04.
     the compositor's target peak, with Reset back to it; "unknown" until
     set when the system reports none; added on 2026-12-04, Linux wording
     on 2026-12-05); exposure
-    with Reset; the SDR preview switch; and Show as (the color override).
+    with Reset; the SDR preview switch; the Full gain map switch (added on
+    2026-12-05): on, gain-map images get all of their map, clipped at the
+    display's peak, as captured; off, the default, the map is fitted to the
+    display's headroom as ISO 21496-1 says and other viewers show it; and
+    Show as (the color override).
 
 ### Compare View (step 6)
 
@@ -465,7 +481,8 @@ comparison is a few chosen shots, not a folder.
     the image for the details. Under the list: Add from the folder, a list
     of the folder's other images; Choose a file; and dropped files add too.
     An image added here is marked.
-  - **Viewing:** the image view's controls, applied to every image.
+  - **Viewing:** the image view's controls, applied to every image, Full
+    gain map included.
 - **Saving a comparison** comes later: a JSON file listing the images'
   paths in order, which are candidates, their labels and alignment, and
   the layout. Everything a comparison holds is kept per image with this in

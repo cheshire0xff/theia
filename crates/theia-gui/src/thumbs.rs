@@ -29,8 +29,9 @@ use theia_core::color::Transfer;
 use tracing::{debug, warn};
 
 const MAGIC: &[u8; 8] = b"THEIATHB";
-/// Raised whenever the layout or the thumbnails' making changes.
-pub const VERSION: u16 = 1;
+/// Raised whenever the layout or the thumbnails' making changes. 2: gain-map
+/// JPEGs hold their HDR light and count as HDR files.
+pub const VERSION: u16 = 2;
 const RELATIVE: u16 = 1;
 const FAILED: u16 = 2;
 const HDR: u16 = 4;
@@ -72,8 +73,8 @@ pub struct Facts {
     /// Nits for absolute content, a share of SDR white for relative.
     pub peak: f32,
     pub relative: bool,
-    /// Whether the file is HDR: PQ, HLG or linear scRGB. A dim HDR capture
-    /// is still one.
+    /// Whether the file is HDR: PQ, HLG, linear scRGB or with a gain map. A
+    /// dim HDR capture is still one.
     pub hdr_file: bool,
 }
 
@@ -107,12 +108,14 @@ pub enum Entry {
     Failed(String),
 }
 
-/// Whether a transfer marks an HDR file.
-pub fn is_hdr_transfer(transfer: &Transfer) -> bool {
-    matches!(
-        transfer,
-        Transfer::Pq | Transfer::Hlg | Transfer::LinearScrgb
-    )
+/// Whether a file is HDR: its transfer is, or it has a gain map (FR-1.7),
+/// whose base is SDR but whose picture isn't.
+pub fn is_hdr_file(image: &DecodedImage) -> bool {
+    image.gain_map.is_some()
+        || matches!(
+            image.color.transfer,
+            Transfer::Pq | Transfer::Hlg | Transfer::LinearScrgb
+        )
 }
 
 pub struct Cache {
@@ -231,7 +234,7 @@ impl Cache {
         let entry = match decode(source) {
             Ok(image) => {
                 let thumbnail = make_thumbnail(&image, &image.color, THUMBNAIL_MAX);
-                entry_of(&thumbnail, is_hdr_transfer(&image.color.transfer))
+                entry_of(&thumbnail, is_hdr_file(&image))
             }
             Err(error) => Entry::Failed(error),
         };
@@ -559,6 +562,22 @@ mod tests {
         for width in [1, 2, 4] {
             assert_eq!(undo_difference(&difference(&pixels, width), width), pixels);
         }
+    }
+
+    /// The Ultra HDR chart's thumbnail holds its gain map's light: an HDR
+    /// file, relative to SDR white, peaking near 10,000 nits at 203.
+    #[test]
+    fn gain_map_thumbnail_is_hdr() {
+        let test = TestCache::new("gain-map");
+        let Made { entry, .. } =
+            test.cache
+                .get_or_make(&asset("hdr-chart-ultrahdr.jpg"), false, decode);
+        let Entry::Made { facts, .. } = entry else {
+            panic!("the chart makes a thumbnail: {entry:?}");
+        };
+        assert!(facts.hdr_file && facts.relative);
+        let peak = facts.peak_nits(203.0);
+        assert!((peak - 10_000.0).abs() < 200.0, "{peak}");
     }
 
     /// An entry is made once, read back the same, and made again when the

@@ -49,6 +49,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(icc) = &source.icc_profile {
                 println!("icc profile: {} bytes", icc.len());
             }
+            if let Some(map) = &image.gain_map {
+                let params = &map.params;
+                println!(
+                    "gain map: {}x{}, {} channel{}, {}",
+                    map.width,
+                    map.height,
+                    map.channels,
+                    if map.channels == 1 { "" } else { "s" },
+                    map.metadata.label()
+                );
+                println!("gain map gain: up to {:.2} stops", params.max_gain_stops());
+                println!(
+                    "gain map hdr capacity: {:.2} to {:.2} stops",
+                    params.base_headroom.min(params.alternate_headroom),
+                    params.base_headroom.max(params.alternate_headroom)
+                );
+            } else if let Some(problem) = &source.gain_map_problem {
+                println!("gain map: {problem}; shown as SDR");
+            }
 
             // Relative content has nits only once SDR white is chosen.
             let white = DEFAULT_SDR_WHITE_NITS;
@@ -57,6 +76,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let nits = |units: f32| units * unit;
             if image.color.luminance() == Luminance::Relative {
                 println!("nits below: with SDR white at {white} nits");
+            }
+            if image.gain_map.is_some() {
+                println!("measured below: the full HDR picture, with the whole gain map");
             }
             println!(
                 "luminance: min {:.2}, average {:.2}, max {:.1} nits",

@@ -225,10 +225,8 @@ impl Gpu {
         if self.mode != SurfaceMode::Pq || !self.hdr_metadata {
             return;
         }
-        // Rounded down: a compositor that rounds up would see content
-        // brighter than the display, and tone-map it.
-        let nits = nits.floor();
         let sent = hdr_metadata::send(&self.device, &self.surface, nits);
+        let nits = hdr_metadata::content_peak(nits);
         debug!(nits, sent, "content peak sent to the compositor");
     }
 

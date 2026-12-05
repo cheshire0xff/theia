@@ -32,6 +32,12 @@ Delete this file when phase 1 is done.
   on a KDE Plasma 6 Wayland session with an NVIDIA card, through a PQ
   surface, and the label follows the display under the window. Theia
   sends HDR metadata so KWin doesn't tone-map its window a second time.
+* Step 9 was done on 2026-12-05, before step 8, because step 8's hdrshot
+  Ultra HDR preset opens its outputs in the compare view, and checking
+  them there needs gain maps. It was done on Linux.
+* Step 10, a tone-curve SDR preview, was added on 2026-12-05 as the last
+  step, because clipping shows what an SDR screen loses but not what an
+  SDR copy looks like.
 * Next: step 8.
 
 ## Decisions
@@ -314,7 +320,7 @@ FR-7.1 to FR-7.4
 * Commands with argument templates, run without a shell on a worker thread,
   and the two hdrshot presets. Outputs open in the compare view.
 
-### 9. Ultra HDR Gain Maps
+### 9. Ultra HDR Gain Maps (Done)
 
 FR-1.7
 
@@ -326,6 +332,90 @@ FR-1.7
 * Tests: the chart's Ultra HDR file shows its 1000-nit word near 1000 nits
   when the headroom allows, and Zonerama's file `02c` decodes as well as
   hdrshot's own.
+* Result: the reader is in `theia-codecs/src/decoder/gain_map.rs`,
+  adapted from hdrshot 2.7.0's. The math is in
+  `theia-core/src/color/gain_map.rs`, and the shader mirrors it. On a
+  10,000-nit display the chart's 1000-nit word reads 994.5 nits on the GPU.
+  The chart's full HDR picture matches the PQ chart: half its pixels are
+  within 3% from 1 nit up, and within 1% from 250 nits up. Zonerama's
+  `02c`, whose base is Rec.2020 through an ICC profile, is within 3.4% of
+  the AVIF in half its pixels, and hdrshot's own file within 3.3%. That
+  test needs the files, so it is ignored; it runs with
+  `THEIA_ULTRA_HDR_SAMPLES` set to their folder. The Color section shows
+  the map's strength, its HDR capacity (the headroom at which all of it
+  applies) and how much of it is on screen; the Viewing tab has the Full
+  gain map switch. `theia-cli inspect` prints the map. Headless
+  screenshots of the chart are in `gain_map_screenshots`.
+* Choices made while building it:
+  * How much of the map applies follows ISO 21496-1, as other viewers do:
+    none at the base's headroom, all of it at the headroom the file names,
+    and in between in stops. hdrshot names the content's most gain, 5.6
+    stops on the chart, so on a 1000-nit display at SDR white 203 only 41%
+    applies, and the 1000-nit word shows at about 391 nits. The Full gain
+    map switch in Viewing applies all of it, clipped at the display's
+    peak, to see the picture as captured. It is off by default.
+  * SDR preview and an SDR output show the base, the SDR image the file
+    holds, rather than the HDR picture clipped. With Full gain map on, an
+    SDR output shows the HDR picture clipped at SDR white. With the
+    display's peak unknown, all of the map applies.
+  * The histogram, the statistics, the pixel table's linear row and the
+    library's thumbnails read the full HDR picture, whatever the display.
+    The pixel table's On screen row shows what is applied, and its code
+    row is called Base.
+  * The gain is applied in linear light in the base's primaries, before
+    the matrix to scRGB, as the standard asks.
+  * The map is kept as stored, one channel or RGBA at 8 bits, often
+    smaller than the image. The CPU and the GPU both read it between its
+    pixels at each image pixel's center, so they agree.
+  * ISO 21496-1 metadata wins over `hdrgm` XMP when a file has both.
+  * A file that announces a map it doesn't hold, as Zonerama's AVIF to
+    JPEG conversion makes, shows as SDR, and the Color section says so.
+  * The image cache counts the map's bytes with the image's.
+  * Gain-map files count as HDR files, so their tiles get the HDR badge
+    with their peak. The thumbnail cache went to version 2, so thumbnails
+    made before step 9, without the map's light, are made again.
+  * Light below 0 after the gain is clipped. hdrshot's least gain is a
+    little below 0 stops, and black pixels at it came out just below 0,
+    which the statistics counted as outside sRGB.
+  * A map larger than its image is refused, and the image shows as SDR;
+    otherwise it could exceed the GPU's texture limit, which the image
+    is checked against.
+  * Left out: Apple's own gain maps, gain-map AVIF (a later feature in
+    [requirements.md](../requirements.md)), and ISO maps meant for the
+    other rendition's primaries, which are applied in the base's. An
+    iPhone's XMP doesn't count as announcing a map, so its files show as
+    plain SDR JPEGs rather than broken ones.
+  * Maps over an HDR base are applied right, but the Color section's
+    Gain map and Applied rows are worded for an SDR base. JPEGs with an
+    HDR base are rare; fix the wording with gain-map AVIF, where they
+    are common.
+
+### 10. Tone-Curve SDR Preview
+
+FR-3.8
+
+* SDR preview clips at SDR white (FR-3.5). That shows which highlights an
+  SDR screen loses, but not how an SDR copy of the capture looks: hdrshot's
+  sRGB JPEG and its Ultra HDR base roll highlights off toward white.
+* Add a choice to SDR preview: Clip or Tone curve. Tone curve uses
+  hdrshot's SDR curve (`ToneCurve` and `tone_map_sdr` in hdrshot-core's
+  `color.rs`): the identity up to 75% of SDR white, then an extended
+  Reinhard curve that brings the image's 99.9th percentile to white. It is
+  driven by each pixel's brightest channel, so hue is kept, with the
+  viewer's SDR white as hdrshot's `--sdr-white`.
+* That percentile, of each pixel's brightest channel, is new to the
+  statistics, which run in the background. Until they are ready the
+  preview clips.
+* Mockup first: where the choice sits in the Viewing tab and on the image
+  view's SDR preview control, and how the compare view shows it.
+* Decide in the mockup whether gain-map files keep showing their base, the
+  SDR image the file holds, or the tone-mapped HDR picture.
+* The curve lives in `theia-core` as the CPU reference, and the shader
+  mirrors it. Tests: a parity test against the CPU, and the chart's PQ
+  file previewed with Tone curve matches the base of its Ultra HDR file,
+  which is hdrshot's SDR output of it.
+* It can't show how a game looks with HDR off. The game renders that image
+  itself, with its own curve and often its own grade.
 
 ## Linux
 
@@ -379,6 +469,12 @@ RTX 5090 with NVIDIA's 620 driver, a 4K HDR display and two SDR ones.
   no room above white, so KWin tone-maps any window that declares HDR
   content, Theia's included, while SDR windows come out right. A capture
   shows Theia's white at about half; the screen doesn't.
+* **The window broke with the display peak at 4000.** The peak sent to
+  KWin is in PQ nits, and with SDR white at 81 nits a 4000-nit peak is
+  10,024 of them, past PQ's 10,000. The protocol lets a compositor refuse
+  a mastering range beyond the surface's own, and the window stopped
+  showing right between 3990 and 4000 (2026-12-05). Theia now sends no
+  more than 10,000.
 * Still to check: other compositors' handling of the PQ reference white
   (the protocol says to anchor it, but only KWin was tried), and Mesa's
   drivers. The Ultra HDR chart waits for gain maps (step 9), as on Windows.

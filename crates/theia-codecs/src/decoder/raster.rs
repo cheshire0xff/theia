@@ -2,7 +2,7 @@
 //! from the file.
 
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Cursor};
 use std::path::Path;
 
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
@@ -15,7 +15,8 @@ use super::{
 };
 
 pub fn load(path: &Path) -> Result<DecodedImage, EngineError> {
-    let reader = ImageReader::open(path)?.with_guessed_format()?;
+    let bytes = std::fs::read(path)?;
+    let reader = ImageReader::new(Cursor::new(&bytes)).with_guessed_format()?;
     let format = match reader.format() {
         Some(ImageFormat::Png) => SourceFormat::Png,
         Some(ImageFormat::Jpeg) => SourceFormat::Jpeg,
@@ -54,12 +55,22 @@ pub fn load(path: &Path) -> Result<DecodedImage, EngineError> {
         .unwrap_or(decoded_depth as u8);
     let (color, color_evidence) =
         describe_color(format, png_chunks.as_ref(), icc_profile.as_deref());
+    // The base decodes as any JPEG, through its ICC profile; the map is
+    // applied to its linear light.
+    let (gain_map, gain_map_problem) = match format {
+        SourceFormat::Jpeg => match super::gain_map::read(&bytes, width, height) {
+            Ok(map) => (map, None),
+            Err(problem) => (None, Some(problem)),
+        },
+        _ => (None, None),
+    };
     Ok(DecodedImage {
         path: path.to_owned(),
         width,
         height,
         samples,
         color,
+        gain_map,
         source: SourceInfo {
             has_alpha,
             cicp: png_chunks.and_then(|chunks| chunks.cicp),
@@ -67,6 +78,7 @@ pub fn load(path: &Path) -> Result<DecodedImage, EngineError> {
             content_light_level: png_chunks.and_then(|chunks| chunks.content_light_level),
             mastering_display: png_chunks.and_then(|chunks| chunks.mastering_display),
             color_evidence,
+            gain_map_problem,
             ..SourceInfo::new(format, bit_depth)
         },
     })
