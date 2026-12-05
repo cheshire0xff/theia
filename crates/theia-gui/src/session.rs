@@ -68,6 +68,9 @@ pub const MAX_PINS: usize = 9;
 
 pub struct Session {
     pub page: Page,
+    /// The page the compare view was opened from, which leaving it goes
+    /// back to: the library or the image view.
+    pub compare_from: Page,
     /// The folder being stepped through.
     pub folder: Option<PathBuf>,
     /// Its images in name order, or the one file opened.
@@ -109,6 +112,7 @@ impl Session {
     pub fn new(viewing: Viewing) -> Self {
         Self {
             page: Page::Library,
+            compare_from: Page::Image,
             folder: None,
             files: Vec::new(),
             index: 0,
@@ -324,8 +328,21 @@ impl Session {
     pub fn clear_marks(&mut self) {
         self.comparison = None;
         if self.page == Page::Compare {
-            self.page = Page::Image;
+            self.leave_compare();
         }
+    }
+
+    /// Show the compare view, keeping the page it was opened from.
+    pub fn show_compare(&mut self) {
+        if self.page != Page::Compare {
+            self.compare_from = self.page;
+        }
+        self.page = Page::Compare;
+    }
+
+    /// Go back from the compare view to the page it was opened from.
+    pub fn leave_compare(&mut self) {
+        self.page = self.compare_from;
     }
 
     /// C: compare the marked images, or with nothing marked, mark the
@@ -361,7 +378,7 @@ impl Session {
         }
         let comparing = self.mark_count() >= 2;
         if comparing {
-            self.page = Page::Compare;
+            self.show_compare();
         }
         comparing
     }
