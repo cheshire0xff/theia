@@ -2,7 +2,9 @@
 //! colors. Only Windows reports these; elsewhere every reading is `None`
 //! and the viewer uses its defaults.
 
+#[cfg(windows)]
 use theia_core::color::SCRGB_WHITE_NITS;
+use winit::window::Window;
 
 /// The display under the window, as far as the system reports it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -18,10 +20,9 @@ pub struct DisplayInfo {
     pub peak_nits: Option<f32>,
 }
 
-/// Read the display a monitor handle names. `monitor_name` is the GDI
-/// device name winit gives, such as `\\.\DISPLAY1`.
-pub fn read(monitor_name: &str) -> DisplayInfo {
-    platform::read(monitor_name)
+/// Read the display showing `window`.
+pub fn read(window: &Window) -> DisplayInfo {
+    platform::read(window)
 }
 
 /// The system's accent color as sRGB, if it has one.
@@ -30,6 +31,7 @@ pub fn accent_color() -> Option<[u8; 3]> {
 }
 
 /// Windows reports SDR white in thousandths of scRGB's 80 nits.
+#[cfg(windows)]
 fn sdr_white_from_level(level: u32) -> f32 {
     level as f32 / 1000.0 * SCRGB_WHITE_NITS
 }
@@ -49,9 +51,21 @@ mod platform {
     use windows_sys::Win32::Foundation::ERROR_SUCCESS;
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 
+    use winit::platform::windows::MonitorHandleExtWindows;
+    use winit::window::Window;
+
     use super::{DisplayInfo, sdr_white_from_level};
 
-    pub fn read(monitor_name: &str) -> DisplayInfo {
+    pub fn read(window: &Window) -> DisplayInfo {
+        window
+            .current_monitor()
+            .map(|monitor| read_monitor(&monitor.native_id()))
+            .unwrap_or_default()
+    }
+
+    /// `monitor_name` is the GDI device name winit gives, such as
+    /// `\\.\DISPLAY1`.
+    fn read_monitor(monitor_name: &str) -> DisplayInfo {
         let Some(path) = find_path(monitor_name) else {
             return DisplayInfo::default();
         };
@@ -233,9 +247,11 @@ mod platform {
 
 #[cfg(not(windows))]
 mod platform {
+    use winit::window::Window;
+
     use super::DisplayInfo;
 
-    pub fn read(_monitor_name: &str) -> DisplayInfo {
+    pub fn read(_window: &Window) -> DisplayInfo {
         DisplayInfo::default()
     }
 
@@ -244,7 +260,7 @@ mod platform {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

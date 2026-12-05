@@ -24,7 +24,7 @@ use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::monitor::MonitorHandle;
-use winit::window::{Fullscreen, Window, WindowAttributes, WindowId};
+use winit::window::{Fullscreen, WindowAttributes, WindowId};
 
 use crate::display_info::{self, DisplayInfo};
 use crate::gpu::{FrameDraw, Gpu, ImageDraw};
@@ -193,7 +193,7 @@ impl ApplicationHandler<AppEvent> for App {
             window.theme(),
             None,
         );
-        let screen = read_display(&window);
+        let screen = display_info::read(&window);
         // SDR white starts where Windows puts it in HDR mode (FR-3.4).
         let sdr_white_nits = match (screen.hdr_enabled, screen.sdr_white_nits) {
             (Some(true), Some(nits)) => nits,
@@ -367,25 +367,13 @@ impl ApplicationHandler<AppEvent> for App {
     }
 }
 
-fn read_display(window: &Window) -> DisplayInfo {
-    #[cfg(windows)]
-    {
-        use winit::platform::windows::MonitorHandleExtWindows;
-        if let Some(monitor) = window.current_monitor() {
-            return display_info::read(&monitor.native_id());
-        }
-    }
-    let _ = window;
-    DisplayInfo::default()
-}
-
 impl Running {
     /// Read the display again, and pick the surface for it: after the
     /// window moves to another display, or comes back to the front.
     fn check_display(&mut self) {
         self.monitor = self.gpu.window.current_monitor();
         let reconfigured = self.gpu.reconfigure(self.gpu.window.inner_size());
-        let screen = read_display(&self.gpu.window);
+        let screen = display_info::read(&self.gpu.window);
         let changed = screen != self.display;
         if changed {
             info!(?screen, "display changed");
