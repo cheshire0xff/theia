@@ -1,14 +1,16 @@
 //! The UI layer's composite: the UI over the images, with the images held to
-//! the UI's white where the UI covers them. Each case fills the images and
-//! the UI with one color, composites them into a float target and reads a
-//! pixel back. Skipped when no GPU adapter is available.
+//! the UI's white where the UI covers them, and encoded to PQ on a PQ
+//! target. Each case fills the images and the UI with one color,
+//! composites them into a target and reads a pixel back. Skipped when no
+//! GPU adapter is available.
 
-use theia_render_wgpu::gfx::ui_layer::UiLayer;
+use theia_render_wgpu::gfx::ui_layer::{PQ_REFERENCE_WHITE_NITS, UiLayer};
 
-/// 64 RGBA32F pixels make a 1024-byte row, a multiple of the 256 bytes a
-/// texture-to-buffer copy needs.
+/// 64 pixels make a row of 1024 bytes in RGBA32F and 256 in 10-bit, both
+/// multiples of the 256 bytes a texture-to-buffer copy needs.
 const WIDTH: u32 = 64;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+const PQ_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 /// SDR white at 200 nits, in scRGB units.
 const WHITE: f32 = 2.5;
 
@@ -54,9 +56,22 @@ fn clear(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, color: wg
 /// The composite of images of linear light `image` under UI of `ui`,
 /// premultiplied and sRGB-encoded as egui draws it.
 fn composite(gpu: &Gpu, image: [f64; 3], ui: wgpu::Color) -> [f32; 3] {
+    composite_into(gpu, FORMAT, image, ui, 0.0)
+}
+
+/// The same into a `format` target, with output value 1.0 sent as
+/// `pq_unit_nits` on a PQ one. A 10-bit pixel is read as its three
+/// values, 0 to 1.
+fn composite_into(
+    gpu: &Gpu,
+    format: wgpu::TextureFormat,
+    image: [f64; 3],
+    ui: wgpu::Color,
+    pq_unit_nits: f32,
+) -> [f32; 3] {
     let Gpu { device, queue } = gpu;
-    let mut layer = UiLayer::new(device, FORMAT, [WIDTH, 1]);
-    layer.set_brightness(queue, WHITE);
+    let mut layer = UiLayer::new(device, format, [WIDTH, 1]);
+    layer.set_brightness(queue, WHITE, pq_unit_nits);
 
     let size = wgpu::Extent3d {
         width: WIDTH,
@@ -69,12 +84,12 @@ fn composite(gpu: &Gpu, image: [f64; 3], ui: wgpu::Color) -> [f32; 3] {
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: FORMAT,
+        format,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let row_bytes = WIDTH * 16;
+    let row_bytes = WIDTH * format.block_copy_size(None).expect("a color format");
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("Composite Readback"),
         size: u64::from(row_bytes),
@@ -131,8 +146,72 @@ fn composite(gpu: &Gpu, image: [f64; 3], ui: wgpu::Color) -> [f32; 3] {
         .poll(wgpu::PollType::wait_indefinitely())
         .expect("GPU finishes");
     let bytes = slice.get_mapped_range().expect("readback buffer is mapped");
+    if format == PQ_FORMAT {
+        let bits = bytemuck::cast_slice::<u8, u32>(&bytes)[0];
+        return [0, 10, 20].map(|shift| ((bits >> shift) & 0x3ff) as f32 / 1023.0);
+    }
     let pixel = bytemuck::cast_slice::<u8, f32>(&bytes).as_chunks::<4>().0[0];
     [pixel[0], pixel[1], pixel[2]]
+}
+
+/// SMPTE ST 2084: nits to a PQ value, 0 to 1.
+fn pq(nits: f32) -> f32 {
+    let y = (nits / 10_000.0).powf(0.159_301_76);
+    ((0.835_937_5 + 18.851_563 * y) / (1.0 + 18.6875 * y)).powf(78.843_75)
+}
+
+/// Within one 10-bit step: the GPU rounds its own way.
+fn assert_code(actual: [f32; 3], expected: [f32; 3]) {
+    for (actual, expected) in actual.into_iter().zip(expected) {
+        assert!(
+            (actual - expected).abs() <= 1.0 / 1023.0,
+            "got {actual}, expected {expected}"
+        );
+    }
+}
+
+#[test]
+fn pq_target_sends_white_at_the_reference_and_converts_primaries() {
+    let Some(gpu) = gpu() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    // White at 200 nits on a display whose SDR white is the PQ reference:
+    // output 1.0 is sent as 80 * 203 / 200 nits.
+    let unit = 80.0 * PQ_REFERENCE_WHITE_NITS / 200.0;
+    let white = f64::from(WHITE);
+    assert_code(
+        composite_into(&gpu, PQ_FORMAT, [white; 3], wgpu::Color::TRANSPARENT, unit),
+        [pq(PQ_REFERENCE_WHITE_NITS); 3],
+    );
+    // Opaque white UI lands at the same place.
+    assert_code(
+        composite_into(&gpu, PQ_FORMAT, [0.0; 3], wgpu::Color::WHITE, unit),
+        [pq(PQ_REFERENCE_WHITE_NITS); 3],
+    );
+    // A highlight five times white keeps its ratio.
+    assert_code(
+        composite_into(
+            &gpu,
+            PQ_FORMAT,
+            [white * 5.0; 3],
+            wgpu::Color::TRANSPARENT,
+            unit,
+        ),
+        [pq(PQ_REFERENCE_WHITE_NITS * 5.0); 3],
+    );
+    // BT.709 red is inside BT.2020: its BT.2020 values, from BT.2087.
+    let red = [0.627_404, 0.069_097, 0.016_391];
+    assert_code(
+        composite_into(
+            &gpu,
+            PQ_FORMAT,
+            [white, 0.0, 0.0],
+            wgpu::Color::TRANSPARENT,
+            unit,
+        ),
+        red.map(|share| pq(PQ_REFERENCE_WHITE_NITS * share)),
+    );
 }
 
 /// Black at `alpha` out of 255, as the 8-bit UI layer stores it.

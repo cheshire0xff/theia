@@ -584,6 +584,7 @@ impl Shooter {
                     pixels_per_point: output.pixels_per_point,
                     images: draws,
                     ui_brightness: 1.0,
+                    pq_unit_nits: 0.0,
                     background,
                 },
             );

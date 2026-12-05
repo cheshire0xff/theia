@@ -16,8 +16,8 @@ use theia_core::color::{
     SCRGB_WHITE_NITS, Transfer, Viewing,
 };
 use theia_render_wgpu::gfx::pipeline::ImageUniform;
-use theia_render_wgpu::gfx::swapchain::SurfaceMode;
 use theia_render_wgpu::gfx::texture::GfxTexture;
+use theia_render_wgpu::gfx::ui_layer::{PQ_MAX_NITS, PQ_REFERENCE_WHITE_NITS};
 use tracing::{debug, info, warn};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
@@ -27,8 +27,8 @@ use winit::monitor::MonitorHandle;
 use winit::window::{Fullscreen, WindowAttributes, WindowId};
 
 use crate::app_icon;
-use crate::display_info::{self, DisplayInfo};
-use crate::gpu::{FrameDraw, Gpu, ImageDraw};
+use crate::display_info::{DisplayInfo, DisplayReader};
+use crate::gpu::{self, FrameDraw, Gpu, ImageDraw};
 use crate::indexer::Indexer;
 use crate::library::{Library, Place};
 use crate::loader::{Analyzer, LoadedImage, Loader, Measured, ThumbJob, Thumbed};
@@ -66,6 +66,8 @@ pub enum AppEvent {
     Listed,
     /// Go to folder's index was read.
     Indexed,
+    /// The system says the window's display changed (Linux).
+    DisplayChanged,
 }
 
 /// A decoded image, uploaded and ready to show, or why it can't be.
@@ -127,6 +129,9 @@ impl App {
 }
 
 struct Running {
+    /// First, so it's dropped before the window it reads for: fields drop
+    /// in order.
+    display_reader: DisplayReader,
     gpu: Gpu,
     egui: egui::Context,
     egui_state: EguiWinitState,
@@ -198,7 +203,14 @@ impl ApplicationHandler<AppEvent> for App {
                 .expect("failed to create the window"),
         );
         title_bar::tint(&window, tone::PAGE);
-        let gpu = pollster::block_on(Gpu::new(window.clone())).expect("GPU setup failed");
+        // The display first: it decides which surface to ask for.
+        let proxy = self.proxy.clone();
+        let mut display_reader = DisplayReader::new(&window, move || {
+            proxy.send_event(AppEvent::DisplayChanged).ok();
+        });
+        let screen = display_reader.read(&window);
+        let gpu = pollster::block_on(Gpu::new(window.clone(), gpu::hdr_encoding(&screen)))
+            .expect("GPU setup failed");
         let egui = egui::Context::default();
         egui_extras::install_image_loaders(&egui);
         egui.options_mut(|options| {
@@ -215,8 +227,7 @@ impl ApplicationHandler<AppEvent> for App {
             window.theme(),
             None,
         );
-        let screen = display_info::read(&window);
-        // SDR white starts where Windows puts it in HDR mode (FR-3.4).
+        // SDR white starts where the system puts it in HDR mode (FR-3.4).
         let sdr_white_nits = match (screen.hdr_enabled, screen.sdr_white_nits) {
             (Some(true), Some(nits)) => nits,
             _ => DEFAULT_SDR_WHITE_NITS,
@@ -268,6 +279,7 @@ impl ApplicationHandler<AppEvent> for App {
             shown_path: None,
             image_used: HashMap::new(),
             display: screen,
+            display_reader,
             monitor: window.current_monitor(),
             accent,
             fullscreen: false,
@@ -387,6 +399,7 @@ impl ApplicationHandler<AppEvent> for App {
                     running.redraw("indexed");
                 }
             }
+            AppEvent::DisplayChanged => running.check_display(),
         }
     }
 
@@ -407,6 +420,14 @@ impl ApplicationHandler<AppEvent> for App {
             None => event_loop.set_control_flow(ControlFlow::Wait),
         }
     }
+
+    /// Lets go of the window and everything tied to it while the event
+    /// loop still runs. On Wayland, egui's clipboard has a thread that
+    /// uses winit's display connection; dropped after `run_app` returns,
+    /// when that connection is closed, the thread crashes.
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.running = None;
+    }
 }
 
 impl Running {
@@ -414,8 +435,9 @@ impl Running {
     /// window moves to another display, or comes back to the front.
     fn check_display(&mut self) {
         self.monitor = self.gpu.window.current_monitor();
+        let screen = self.display_reader.read(&self.gpu.window);
+        self.gpu.set_hdr(gpu::hdr_encoding(&screen));
         let reconfigured = self.gpu.reconfigure(self.gpu.window.inner_size());
-        let screen = display_info::read(&self.gpu.window);
         let changed = screen != self.display;
         if changed {
             info!(?screen, "display changed");
@@ -435,18 +457,19 @@ impl Running {
         self.gpu.window.request_redraw();
     }
 
-    /// What the image pipeline's output means: HDR on an scRGB surface
-    /// while the display runs in HDR, otherwise SDR, where SDR white is the
-    /// display's white.
+    /// What the image pipeline's output means: HDR on an HDR surface (scRGB,
+    /// or PQ, which the composite pass converts to) while the display runs
+    /// in HDR, otherwise SDR, where SDR white is the display's white.
     fn output(&self) -> Output {
-        match (self.gpu.mode(), self.display.hdr_enabled) {
-            (SurfaceMode::ScRgb, Some(true) | None) => Output::ScRgb,
+        match (self.gpu.mode().output(), self.display.hdr_enabled) {
+            (Output::ScRgb, Some(true) | None) => Output::ScRgb,
             _ => Output::Sdr,
         }
     }
 
-    /// The nits of the UI's white: Windows' SDR white in HDR, as other
-    /// windows are shown.
+    /// The nits of the UI's white: the system's SDR white in HDR (Windows'
+    /// SDR content brightness, or the compositor's reference white on
+    /// Linux), as other windows are shown.
     fn ui_white_nits(&self) -> f32 {
         match self.output() {
             Output::ScRgb => self
@@ -1029,6 +1052,22 @@ impl Running {
             Output::ScRgb => ui_white_nits / SCRGB_WHITE_NITS,
             Output::Sdr => 1.0,
         };
+        // A PQ surface's white is sent at 203 nits, which the compositor
+        // shows at the display's SDR white, the UI's white here.
+        let pq_unit_nits = match output {
+            Output::ScRgb => SCRGB_WHITE_NITS * PQ_REFERENCE_WHITE_NITS / ui_white_nits,
+            Output::Sdr => PQ_REFERENCE_WHITE_NITS,
+        };
+        // The brightest Theia sends on a PQ surface: the peak it fits
+        // images to, or white in SDR.
+        // An unknown peak is PQ's limit, as if nothing were said. Never
+        // below white, which the UI always sends.
+        self.gpu.set_content_peak(match output {
+            Output::ScRgb => peak_nits.map_or(PQ_MAX_NITS, |peak| {
+                (peak * PQ_REFERENCE_WHITE_NITS / ui_white_nits).max(PQ_REFERENCE_WHITE_NITS)
+            }),
+            Output::Sdr => PQ_REFERENCE_WHITE_NITS,
+        });
         // The library's tiles sit on the page tone; the views' images on
         // the panel's.
         let background = if self.session.page == Page::Library {
@@ -1074,6 +1113,7 @@ impl Running {
             pixels_per_point,
             images,
             ui_brightness,
+            pq_unit_nits,
             background,
         });
         full_output.textures_delta.clear();

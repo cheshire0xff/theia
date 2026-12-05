@@ -13,9 +13,11 @@ struct UiUniform {
     // Linear UI values to output surface values: SDR white in scRGB units on
     // an HDR surface, 1 on an SDR one.
     brightness: f32,
+    // On a PQ surface, the nits output value 1.0 is sent as: the result is
+    // encoded to BT.2100 PQ. 0 on other surfaces.
+    pq_unit_nits: f32,
     _padding0: u32,
     _padding1: u32,
-    _padding2: u32,
 };
 
 @group(0) @binding(0)
@@ -60,15 +62,37 @@ fn held(light: vec3<f32>, cover: f32) -> vec3<f32> {
     return mix(light, at_white, min(cover / FULL_COVER, 1.0));
 }
 
-@fragment
-fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    let pixel = vec2<i32>(position.xy);
+// Linear output values (BT.709 primaries) to BT.2100 PQ: BT.2020
+// primaries, 1.0 sent as `unit_nits`, and the PQ curve over 0 to 10000 nits.
+fn to_pq(linear: vec3<f32>, unit_nits: f32) -> vec3<f32> {
+    // BT.709 to BT.2020, from ITU-R BT.2087. WGSL matrices are column-major.
+    let to_bt2020 = mat3x3<f32>(
+        vec3<f32>(0.627404, 0.069097, 0.016391),
+        vec3<f32>(0.329283, 0.919540, 0.088013),
+        vec3<f32>(0.043313, 0.011362, 0.895595),
+    );
+    let nits = max(to_bt2020 * linear, vec3<f32>(0.0)) * unit_nits;
+    let y = pow(min(nits / 10000.0, vec3<f32>(1.0)), vec3<f32>(0.1593017578125));
+    return pow((0.8359375 + 18.8515625 * y) / (1.0 + 18.6875 * y), vec3<f32>(78.84375));
+}
+
+// The pixel in linear output values: the images with the UI over them.
+fn composited(pixel: vec2<i32>) -> vec3<f32> {
     let image = textureLoad(image_texture, pixel, 0).rgb;
     let ui_pixel = textureLoad(ui_texture, pixel, 0);
     if ui_pixel.a <= 0.0 {
-        return vec4<f32>(image, 1.0);
+        return image;
     }
     let light = srgb_eotf(ui_pixel.rgb / ui_pixel.a) * ui.brightness;
     let under = held(image, ui_pixel.a) * (1.0 - ui_pixel.a);
-    return vec4<f32>(light * ui_pixel.a + under, 1.0);
+    return light * ui_pixel.a + under;
+}
+
+@fragment
+fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    let rgb = composited(vec2<i32>(position.xy));
+    if ui.pq_unit_nits > 0.0 {
+        return vec4<f32>(to_pq(rgb, ui.pq_unit_nits), 1.0);
+    }
+    return vec4<f32>(rgb, 1.0);
 }

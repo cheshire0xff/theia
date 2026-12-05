@@ -8,15 +8,18 @@ use std::time::{Duration, Instant};
 
 use egui_wgpu::wgpu;
 use theia_codecs::DecodedImage;
+use theia_render_wgpu::gfx::hdr_metadata;
 use theia_render_wgpu::gfx::pipeline::{HdrPipeline, ImageUniform};
-use theia_render_wgpu::gfx::swapchain::{self, SurfaceMode};
+use theia_render_wgpu::gfx::swapchain::{self, HdrEncoding, SurfaceMode};
 use theia_render_wgpu::gfx::texture::{
     GfxTexture, PackedUploader, TooLargeForGpu, optional_features,
 };
-use theia_render_wgpu::gfx::ui_layer::{UI_LAYER_FORMAT, UiLayer};
+use theia_render_wgpu::gfx::ui_layer::{UI_LAYER_FORMAT, UiLayer, image_layer_format};
 use tracing::{debug, info, warn};
 use winit::dpi::PhysicalSize;
 use winit::window::Window;
+
+use crate::display_info::DisplayInfo;
 
 /// An image to draw this frame.
 pub struct ImageDraw<'a> {
@@ -36,8 +39,27 @@ pub struct FrameDraw<'a> {
     pub images: Vec<ImageDraw<'a>>,
     /// Linear UI light to output values.
     pub ui_brightness: f32,
+    /// On a PQ surface, the nits output value 1.0 is sent as.
+    pub pq_unit_nits: f32,
     /// The color behind everything, in output values.
     pub background: [f64; 3],
+}
+
+/// The HDR surface to ask for on a display.
+///
+/// On Windows, scRGB, whose 1.0 Windows shows at 80 nits relative to its
+/// SDR white. On Linux, PQ: the NVIDIA driver describes an scRGB surface to
+/// the compositor as reaching only 80 nits, below its own 203-nit white,
+/// and KWin then shows everything above SDR white as one tone. PQ is
+/// described plainly. Where the compositor says the display has no room
+/// above SDR white, none: a plain SDR surface rather than HDR it would
+/// tone map.
+pub fn hdr_encoding(display: &DisplayInfo) -> Option<HdrEncoding> {
+    if cfg!(target_os = "linux") {
+        (display.hdr_enabled != Some(false)).then_some(HdrEncoding::Pq)
+    } else {
+        Some(HdrEncoding::ScRgb)
+    }
 }
 
 pub struct Gpu {
@@ -49,6 +71,14 @@ pub struct Gpu {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     mode: SurfaceMode,
+    /// The HDR surface to ask for, if any.
+    hdr: Option<HdrEncoding>,
+    /// Whether the device can tell the compositor how bright the content
+    /// gets (Vulkan's HDR metadata).
+    hdr_metadata: bool,
+    /// The brightest the content gets, in PQ nits, as last set. Sent again
+    /// with each new swapchain.
+    content_peak: Option<f32>,
     renderer: Renderer,
     /// Where the last frame's time went.
     pub last_frame: FrameTimes,
@@ -76,7 +106,10 @@ pub struct Renderer {
 }
 
 impl Gpu {
-    pub async fn new(window: Arc<Window>) -> Result<Self, Box<dyn std::error::Error>> {
+    pub async fn new(
+        window: Arc<Window>,
+        hdr: Option<HdrEncoding>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let size = window.inner_size();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(window.clone())?;
@@ -88,18 +121,21 @@ impl Gpu {
                 apply_limit_buckets: false,
             })
             .await?;
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
+        let (device, queue, hdr_metadata) = hdr_metadata::request_device(
+            &adapter,
+            &wgpu::DeviceDescriptor {
                 label: Some("Theia Device"),
                 required_features: adapter.features() & optional_features(),
                 required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
                 memory_hints: wgpu::MemoryHints::Performance,
                 trace: wgpu::Trace::Off,
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
-            })
-            .await?;
+            },
+        )
+        .await?;
+        debug!(hdr_metadata, "device created");
 
-        let selection = swapchain::select_surface(&surface, &adapter, size.width, size.height)
+        let selection = swapchain::select_surface(&surface, &adapter, size.width, size.height, hdr)
             .ok_or_else(|| {
                 std::io::Error::new(
                     std::io::ErrorKind::Unsupported,
@@ -134,6 +170,9 @@ impl Gpu {
             queue,
             config,
             mode: selection.mode,
+            hdr,
+            hdr_metadata,
+            content_peak: None,
             renderer,
             last_frame: FrameTimes::default(),
         })
@@ -162,6 +201,37 @@ impl Gpu {
             .upload_thumbnail(&self.device, &self.queue, size, pixels)
     }
 
+    /// Ask for another HDR surface, or none. Takes effect at the next
+    /// `reconfigure`.
+    pub fn set_hdr(&mut self, hdr: Option<HdrEncoding>) {
+        self.hdr = hdr;
+    }
+
+    /// Tell the compositor the brightest the content gets, in PQ nits, so
+    /// it doesn't tone-map the window again. Without it KWin assumes PQ's
+    /// 10,000 nits and dims everything, SDR white included. Only a PQ
+    /// surface sends it.
+    pub fn set_content_peak(&mut self, nits: f32) {
+        if self.content_peak != Some(nits) {
+            self.content_peak = Some(nits);
+            self.send_content_peak();
+        }
+    }
+
+    fn send_content_peak(&self) {
+        let Some(nits) = self.content_peak else {
+            return;
+        };
+        if self.mode != SurfaceMode::Pq || !self.hdr_metadata {
+            return;
+        }
+        // Rounded down: a compositor that rounds up would see content
+        // brighter than the display, and tone-map it.
+        let nits = nits.floor();
+        let sent = hdr_metadata::send(&self.device, &self.surface, nits);
+        debug!(nits, sent, "content peak sent to the compositor");
+    }
+
     /// Pick the surface again: after a resize, or when the window moves to
     /// a display that supports a different format. Returns whether it
     /// changed.
@@ -169,9 +239,13 @@ impl Gpu {
         if size.width == 0 || size.height == 0 {
             return false;
         }
-        let Some(selection) =
-            swapchain::select_surface(&self.surface, &self.adapter, size.width, size.height)
-        else {
+        let Some(selection) = swapchain::select_surface(
+            &self.surface,
+            &self.adapter,
+            size.width,
+            size.height,
+            self.hdr,
+        ) else {
             warn!(
                 width = size.width,
                 height = size.height,
@@ -202,6 +276,7 @@ impl Gpu {
         self.config = next;
         self.mode = selection.mode;
         self.surface.configure(&self.device, &self.config);
+        self.send_content_peak();
         self.renderer
             .resize(&self.device, [self.config.width, self.config.height]);
         if format_changed {
@@ -268,7 +343,7 @@ impl Renderer {
         let texture_layout = GfxTexture::create_bind_group_layout(device);
         Self {
             thumbnails: PackedUploader::new(device, queue),
-            image_pipeline: HdrPipeline::new(device, format, &texture_layout),
+            image_pipeline: HdrPipeline::new(device, image_layer_format(format), &texture_layout),
             ui_layer: UiLayer::new(device, format, size),
             egui_renderer: egui_wgpu::Renderer::new(
                 device,
@@ -304,7 +379,8 @@ impl Renderer {
     }
 
     pub fn set_format(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
-        self.image_pipeline = HdrPipeline::new(device, format, &self.texture_layout);
+        self.image_pipeline =
+            HdrPipeline::new(device, image_layer_format(format), &self.texture_layout);
         self.ui_layer.set_target_format(device, format);
     }
 
@@ -345,7 +421,8 @@ impl Renderer {
         let uniforms: Vec<_> = frame.images.iter().map(|image| image.uniform).collect();
         self.image_pipeline
             .update_uniforms(device, queue, &uniforms);
-        self.ui_layer.set_brightness(queue, frame.ui_brightness);
+        self.ui_layer
+            .set_brightness(queue, frame.ui_brightness, frame.pq_unit_nits);
 
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("Theia Frame"),

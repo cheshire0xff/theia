@@ -74,8 +74,11 @@ cargo test --workspace
   title bars come out right. A capture can show a seam or a tone that
   isn't on screen. On 2026-12-05 the page tone, #0b0b0b, came out as
   #131313 under a title bar of the same tone that came out right. Captures
-  made with the NVIDIA app match the screen. To know what the screen
-  shows, ask the user; don't judge tones from your own capture.
+  made with the NVIDIA app match the screen. On KDE, Spectacle renders
+  into SDR and tone-maps windows that declare HDR content, so Theia's
+  white comes out at about half while other windows' white is right.
+  To know what the screen shows, ask the user; don't judge tones from
+  a capture.
 
 ## Platforms
 

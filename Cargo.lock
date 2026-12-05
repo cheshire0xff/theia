@@ -3334,6 +3334,9 @@ dependencies = [
  "theia-render-wgpu",
  "tracing",
  "tracing-subscriber",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "windows",
  "windows-sys 0.61.2",
  "winit",
@@ -3344,6 +3347,7 @@ dependencies = [
 name = "theia-render-wgpu"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "bytemuck",
  "half",
  "naga",

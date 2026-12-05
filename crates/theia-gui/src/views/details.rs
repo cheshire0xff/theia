@@ -658,10 +658,25 @@ fn image_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
     });
 }
 
+/// What reports the display's values: Windows' display settings, or on
+/// Linux the compositor (KWin on KDE).
+const SYSTEM: &str = if cfg!(windows) {
+    "Windows"
+} else {
+    "The system"
+};
+
+/// Where SDR white starts when the system reports it.
+const SYSTEM_WHITE_NOTE: &str = if cfg!(windows) {
+    "Starts at Windows' SDR content brightness"
+} else {
+    "Starts at the system's SDR brightness"
+};
+
 /// Where the display's peak comes from, and when it doesn't apply.
 fn peak_note(system_peak: Option<f32>, output: Output) -> String {
     let source = match system_peak {
-        Some(nits) => format!("Windows reports {nits:.0} nits"),
+        Some(nits) => format!("{SYSTEM} reports {nits:.0} nits"),
         None => "The system doesn't report it".to_owned(),
     };
     match output {
@@ -731,7 +746,7 @@ pub(super) fn viewing_tab(ui: &mut Ui, frame: &mut Frame<'_>, with_show_as: bool
         muted_note(
             ui,
             if system_white {
-                "Starts at Windows' SDR content brightness".to_owned()
+                SYSTEM_WHITE_NOTE.to_owned()
             } else {
                 format!("Starts at {DEFAULT_SDR_WHITE_NITS:.0} nits, the BT.2408 reference")
             },

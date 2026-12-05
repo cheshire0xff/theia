@@ -43,3 +43,11 @@ windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics
 # The display's settings, the title bar's color (DWM), and Shell and COM to
 # show files selected in Explorer.
 windows-sys = { version = "0.61", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The display's HDR state, SDR white and peak, from the Wayland compositor's
+# color management (display_info.rs). winit already builds these crates;
+# client_system lets Theia share winit's connection.
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }

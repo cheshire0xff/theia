@@ -9,7 +9,36 @@ pub const UI_LAYER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm
 pub struct UiUniform {
     /// Linear UI values to output surface values.
     pub brightness: f32,
-    pub _padding: [u32; 3],
+    /// On a PQ target, the nits output value 1.0 is sent as; the pass
+    /// encodes to BT.2100 PQ. 0 when the target takes the values as they
+    /// are.
+    pub pq_unit_nits: f32,
+    pub _padding: [u32; 2],
+}
+
+/// The nits a PQ window's SDR white is sent at. A Wayland compositor shows
+/// a PQ surface's reference white, 203 nits unless the surface says
+/// otherwise, at the display's SDR white (`wp_color_management_v1`), and
+/// neither the driver nor Theia's HDR metadata changes it.
+pub const PQ_REFERENCE_WHITE_NITS: f32 = 203.0;
+
+/// The brightest PQ can say.
+pub const PQ_MAX_NITS: f32 = 10_000.0;
+
+/// The format of the texture the images are drawn into. The image pipeline
+/// draws linear scRGB, so a PQ target gets a float layer and the last pass
+/// encodes; other targets take the images as they are.
+pub fn image_layer_format(target_format: wgpu::TextureFormat) -> wgpu::TextureFormat {
+    if is_pq_target(target_format) {
+        wgpu::TextureFormat::Rgba16Float
+    } else {
+        target_format
+    }
+}
+
+/// Theia uses a 10-bit surface only for PQ.
+fn is_pq_target(target_format: wgpu::TextureFormat) -> bool {
+    target_format == wgpu::TextureFormat::Rgb10a2Unorm
 }
 
 /// Two offscreen textures, one the UI is drawn into and one the images are,
@@ -29,7 +58,7 @@ pub struct UiLayer {
     bind_group: wgpu::BindGroup,
     format: wgpu::TextureFormat,
     size: [u32; 2],
-    brightness: Option<f32>,
+    brightness: Option<(f32, f32)>,
 }
 
 impl UiLayer {
@@ -69,7 +98,12 @@ impl UiLayer {
         });
         let pipeline = create_pipeline(device, target_format, &bind_group_layout);
         let ui_view = create_texture(device, "UI Layer", UI_LAYER_FORMAT, size);
-        let image_view = create_texture(device, "Image Layer", target_format, size);
+        let image_view = create_texture(
+            device,
+            "Image Layer",
+            image_layer_format(target_format),
+            size,
+        );
         let bind_group = create_bind_group(
             device,
             &bind_group_layout,
@@ -95,8 +129,8 @@ impl UiLayer {
         &self.ui_view
     }
 
-    /// The texture the images are drawn into. It has the target's size and
-    /// format.
+    /// The texture the images are drawn into. It has the target's size, in
+    /// [`image_layer_format`].
     pub fn image_view(&self) -> &wgpu::TextureView {
         &self.image_view
     }
@@ -117,11 +151,18 @@ impl UiLayer {
         self.format = format;
         self.pipeline = create_pipeline(device, format, &self.bind_group_layout);
         self.recreate_textures(device);
+        // Whether the uniform's PQ scale applies follows the format.
+        self.brightness = None;
     }
 
     fn recreate_textures(&mut self, device: &wgpu::Device) {
         self.ui_view = create_texture(device, "UI Layer", UI_LAYER_FORMAT, self.size);
-        self.image_view = create_texture(device, "Image Layer", self.format, self.size);
+        self.image_view = create_texture(
+            device,
+            "Image Layer",
+            image_layer_format(self.format),
+            self.size,
+        );
         self.bind_group = create_bind_group(
             device,
             &self.bind_group_layout,
@@ -131,15 +172,22 @@ impl UiLayer {
         );
     }
 
-    /// Set the factor from linear UI light to output values.
-    pub fn set_brightness(&mut self, queue: &wgpu::Queue, brightness: f32) {
-        if self.brightness != Some(brightness) {
+    /// Set the factor from linear UI light to output values, and on a PQ
+    /// target the nits output value 1.0 is sent as.
+    pub fn set_brightness(&mut self, queue: &wgpu::Queue, brightness: f32, pq_unit_nits: f32) {
+        let pq_unit_nits = if is_pq_target(self.format) {
+            pq_unit_nits
+        } else {
+            0.0
+        };
+        if self.brightness != Some((brightness, pq_unit_nits)) {
             let uniform = UiUniform {
                 brightness,
-                _padding: [0; 3],
+                pq_unit_nits,
+                _padding: [0; 2],
             };
             queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
-            self.brightness = Some(brightness);
+            self.brightness = Some((brightness, pq_unit_nits));
         }
     }
 
@@ -276,9 +324,12 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 ("brightness".to_owned(), offset_of!(UiUniform, brightness)),
+                (
+                    "pq_unit_nits".to_owned(),
+                    offset_of!(UiUniform, pq_unit_nits)
+                ),
                 ("_padding0".to_owned(), padding),
                 ("_padding1".to_owned(), padding + 4),
-                ("_padding2".to_owned(), padding + 8),
             ]
         );
     }
