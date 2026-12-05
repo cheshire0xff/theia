@@ -19,6 +19,11 @@ const WIDTH: u32 = 64;
 struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
+    /// What the tolerances are multiplied by. Software adapters, such as
+    /// Mesa's lavapipe in CI, approximate `pow` more loosely than GPUs: the
+    /// PQ curve is off by about 1.5e-3 there, against 2e-6 on a GPU. A
+    /// shader bug is far larger than either.
+    slack: f32,
 }
 
 fn gpu() -> Option<Gpu> {
@@ -30,12 +35,23 @@ fn gpu() -> Option<Gpu> {
         apply_limit_buckets: false,
     }))
     .ok()?;
+    let info = adapter.get_info();
+    println!("adapter: {} ({:?})", info.name, info.device_type);
+    let slack = if info.device_type == wgpu::DeviceType::Cpu {
+        10.0
+    } else {
+        1.0
+    };
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_features: adapter.features() & optional_features(),
         ..Default::default()
     }))
     .expect("the GPU adapter starts a device");
-    Some(Gpu { device, queue })
+    Some(Gpu {
+        device,
+        queue,
+        slack,
+    })
 }
 
 /// Render into a one-row float target `width` pixels wide.
@@ -55,7 +71,7 @@ fn render_texture(
     uniform: &ImageUniform,
     width: u32,
 ) -> Vec<[f32; 4]> {
-    let Gpu { device, queue } = gpu;
+    let Gpu { device, queue, .. } = gpu;
     let mut pipeline = HdrPipeline::new(device, wgpu::TextureFormat::Rgba32Float, layout);
     pipeline.update_uniforms(device, queue, std::slice::from_ref(uniform));
 
@@ -201,7 +217,7 @@ fn check(
                 / expected[channel].abs().max(1.0e-2);
             worst = worst.max(error);
             assert!(
-                error <= tolerance,
+                error <= tolerance * gpu.slack,
                 "{name}, pixel {pixel} channel {channel}: GPU {} vs CPU {}",
                 gpu_value[channel],
                 expected[channel]
@@ -357,7 +373,7 @@ fn shrinking_averages_linear_light() {
             };
             let error = (gpu_value[channel] - expected).abs() / expected.abs().max(1.0e-2);
             assert!(
-                error <= 1.0e-3,
+                error <= 1.0e-3 * gpu.slack,
                 "pixel {pixel} channel {channel}: GPU {} vs CPU {expected}",
                 gpu_value[channel]
             );
@@ -418,7 +434,7 @@ fn packed_thumbnails_match_cpu_reference() {
                     let error = (gpu_value[channel] - expected[channel]).abs()
                         / expected[channel].abs().max(1.0e-2);
                     assert!(
-                        error <= 2.0e-3,
+                        error <= 2.0e-3 * gpu.slack,
                         "pixel {pixel} channel {channel}: GPU {} vs CPU {}",
                         gpu_value[channel],
                         expected[channel]
