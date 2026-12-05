@@ -31,6 +31,7 @@ use crate::display_info::{self, DisplayInfo};
 use crate::gpu::{FrameDraw, Gpu, ImageDraw};
 use crate::library::{Library, Place};
 use crate::loader::{Analyzer, LoadedImage, Loader, Measured, ThumbJob, Thumbed};
+use crate::repaint_loop::{self, RepaintLoop};
 use crate::session::{Page, Session};
 use crate::theme::{self, Accent, tone};
 use crate::thumbs::{self, Cache, Entry, Facts, Stamp};
@@ -159,6 +160,8 @@ struct Running {
     /// Frames drawn, for the thumbnails' last use.
     frames: u64,
     timings: Option<Timings>,
+    /// Warns of frames egui keeps asking for while nothing happens.
+    repaint_loop: RepaintLoop,
 }
 
 impl ApplicationHandler<AppEvent> for App {
@@ -255,6 +258,7 @@ impl ApplicationHandler<AppEvent> for App {
             thumbs_requested: Vec::new(),
             frames: 0,
             timings: self.options.timings.then(Timings::default),
+            repaint_loop: RepaintLoop::default(),
         };
         if let Some(path) = self.options.open_at_start.take() {
             running.open(&path);
@@ -358,7 +362,7 @@ impl ApplicationHandler<AppEvent> for App {
         match running.repaint_at {
             Some(at) if at <= Instant::now() => {
                 running.repaint_at = None;
-                running.redraw("egui later");
+                running.redraw(repaint_loop::EGUI_LATER);
                 event_loop.set_control_flow(ControlFlow::Wait);
             }
             Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
@@ -389,6 +393,7 @@ impl Running {
         if let Some(timings) = self.timings.as_mut() {
             timings.asked(why);
         }
+        self.repaint_loop.asked(why);
         self.gpu.window.request_redraw();
     }
 
@@ -873,6 +878,11 @@ impl Running {
             thumbs_wanted: Vec::new(),
         };
         let mut full_output = self.egui.run_ui(raw_input, |ui| views::show(ui, &mut view));
+        let causes = self.egui.repaint_causes();
+        // Before this frame's actions ask for the next.
+        if let Some(warning) = self.repaint_loop.frame(Instant::now(), &causes) {
+            warn!("{warning}");
+        }
         let actions = std::mem::take(&mut view.actions);
         let image_area = view.image_area;
         let panes = std::mem::take(&mut view.panes);
@@ -899,7 +909,7 @@ impl Running {
 
         let ui = started.elapsed();
         if let Some(timings) = self.timings.as_mut() {
-            timings.egui_causes(&self.egui.repaint_causes());
+            timings.egui_causes(&causes);
         }
         let pixels_per_point = full_output.pixels_per_point;
         let paint_jobs = self.egui.tessellate(full_output.shapes, pixels_per_point);
@@ -981,7 +991,7 @@ impl Running {
             .map(|viewport| viewport.repaint_delay)
             .unwrap_or(Duration::MAX);
         if delay.is_zero() {
-            self.redraw("egui");
+            self.redraw(repaint_loop::EGUI_NOW);
         } else if let Some(at) = Instant::now().checked_add(delay) {
             self.repaint_at = Some(self.repaint_at.map_or(at, |earlier| earlier.min(at)));
         }

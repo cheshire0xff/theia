@@ -9,6 +9,7 @@ mod icons;
 mod inspect;
 mod library;
 mod loader;
+mod repaint_loop;
 mod reveal;
 #[cfg(test)]
 mod screenshots;
