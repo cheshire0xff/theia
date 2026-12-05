@@ -1069,7 +1069,7 @@ fn menu_row(
     let name = comparison.name(index);
     let galley = ui
         .painter()
-        .layout_no_wrap(name, theme::text(theme::BODY), tone::TEXT);
+        .layout_no_wrap(name, theme::text(theme::BODY), Color32::PLACEHOLDER);
     let width = ui.available_width().max(galley.size().x + 44.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
     let fill = if current {

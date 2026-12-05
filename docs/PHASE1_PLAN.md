@@ -190,7 +190,7 @@ The compare view of [design/README.md](design/README.md).
   window, into `target/screenshots`:
   `cargo test -p theia-gui screenshots -- --ignored`.
 
-### 7. Library View
+### 7. Library View (Done)
 
 FR-4.1, FR-4.2, FR-6.1, NFR-2.1
 
