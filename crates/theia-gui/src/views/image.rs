@@ -36,6 +36,10 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
 
 /// The image view's keys (docs/design/README.md, Keyboard and Mouse).
 fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
+    // Go to folder takes the keys while it is open: its letters are typed.
+    if frame.library.go_to.open {
+        return;
+    }
     // While a control has keyboard focus, the arrows and Esc are egui's:
     // they move the focus and let go of it.
     let focused = frame.control_focused || ctx.egui_wants_keyboard_input();
@@ -347,10 +351,13 @@ fn image_area(ui: &mut Ui, frame: &mut Frame<'_>) {
     let size = [loaded.image.width, loaded.image.height];
     let session = &mut *frame.session;
 
-    // Keys that zoom.
+    // Keys that zoom, unless they are being typed into Go to folder.
+    let typing = frame.library.go_to.open;
     let zoom_key = |key: Key| {
-        ui.ctx()
-            .input_mut(|input| input.consume_key(Modifiers::NONE, key))
+        !typing
+            && ui
+                .ctx()
+                .input_mut(|input| input.consume_key(Modifiers::NONE, key))
     };
     if zoom_key(Key::F) {
         session.viewport = crate::viewport::Viewport::Fit;

@@ -118,7 +118,8 @@ the pixels on screen cannot disagree about what an image means.
   seconds. Opening an image switches to the image view, which steps through
   the folder in the library's order, and marking images adds them to the
   comparison. Tabs at the top, Library, Image and Compare, switch between
-  the three views.
+  the three views. Go to folder (Ctrl+P) finds any folder with images under
+  the opened folders by name or path, from any view.
 * **Image view:** one image with fit-to-window, 1:1, zoom and pan, and a
   details sidebar with the pixel inspector, a histogram, statistics, pinned
   pixels, and the image's color and file facts.
@@ -131,7 +132,7 @@ the pixels on screen cannot disagree about what an image means.
 
 ### Threading
 
-Built in steps 3 and 7.
+Built in steps 3, 7 and 7b.
 
 * **UI thread.** It runs the event loop, egui and GPU submission, and it never
   decodes or reads files.
@@ -147,6 +148,10 @@ Built in steps 3 and 7.
   last, so an unchanged folder never wakes the window. It polls rather than
   using file system notifications: one folder every two seconds costs
   nothing, and it needs no new dependency.
+* **Index thread.** It reads Go to folder's index, every folder with images
+  under the opened folders at any depth, at start, when the opened folders
+  change and each time Go to folder opens. It skips hidden folders and
+  doesn't follow links or junctions.
 * **Statistics threads.** Once an image is decoded, a thread measures its
   histograms and statistics in one parallel pass, so they never hold the
   image back; a 4K capture takes about 12 ms. Show as measures again in the
@@ -195,9 +200,13 @@ Built in steps 3 and 7.
     recently used entries go first.
   * **On the GPU:** about 256 MB of thumbnail textures beyond those on
     screen, the longest unseen let go first.
-* **Library.** The folders opened, the place, the sort, Names and the tile
-  size are kept in `%APPDATA%\Theia\library.txt`, plain `key=value`
-  lines.
+  * **Go to folder's covers** are small SDR pictures made from the
+    thumbnails, clipped at SDR white: its list floats over the library,
+    where thumbnails drawn beneath the UI can't show. 64 are kept beyond
+    those shown.
+* **Library.** The folders opened, the last 50 folders visited, the place,
+  the sort, Names and the tile size are kept in
+  `%APPDATA%\Theia\library.txt`, plain `key=value` lines.
 
 ### Rendering
 

@@ -287,6 +287,10 @@ fn follow_the_image_view(frame: &mut Frame<'_>) {
 
 /// The library's keys (docs/design/README.md, Keyboard and Mouse).
 fn keys(ctx: &egui::Context, frame: &mut Frame<'_>, tiles: &Tiles) {
+    // Go to folder takes the keys while it is open.
+    if frame.library.go_to.open {
+        return;
+    }
     let back = ctx.input(|input| input.pointer.button_pressed(PointerButton::Extra1));
     if back {
         frame.library.go_up();
@@ -421,7 +425,7 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
         marks,
         true,
         |_, _| (),
-        |ui, frame, _| {
+        |ui, frame, narrow| {
             // Laid out right to left.
             if frame.library.current_listing().is_some() || frame.library.place == Place::Home {
                 sort_menu(
@@ -436,7 +440,7 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
             }
             if let Some([done, total]) = making {
                 widgets::bar_separator(ui);
-                progress(ui, accent, done, total);
+                progress(ui, accent, done, total, narrow);
             }
         },
     );
@@ -471,8 +475,9 @@ fn count_text(frame: &Frame<'_>, tiles: &Tiles) -> Option<String> {
     Some(format!("{images} · {hdr} HDR"))
 }
 
-/// "Making thumbnails · 9 of 312" and a bar. Laid out right to left.
-fn progress(ui: &mut Ui, accent: Accent, done: usize, total: usize) {
+/// "Making thumbnails · 9 of 312" and a bar, or in the narrowest window,
+/// "9 of 312" and the bar. Laid out right to left.
+fn progress(ui: &mut Ui, accent: Accent, done: usize, total: usize, narrow: bool) {
     let (bar, _) = ui.allocate_exact_size(vec2(96.0, 20.0), Sense::hover());
     let track = Rect::from_center_size(bar.center(), vec2(96.0, 4.0));
     ui.painter()
@@ -483,12 +488,13 @@ fn progress(ui: &mut Ui, accent: Accent, done: usize, total: usize) {
         CornerRadius::same(2),
         accent.color,
     );
-    widgets::label(
-        ui,
-        format!("Making thumbnails · {done} of {total}"),
-        theme::text(theme::BODY),
-        tone::MUTED,
-    );
+    let label = if narrow {
+        format!("{done} of {total}")
+    } else {
+        format!("Making thumbnails · {done} of {total}")
+    };
+    widgets::label(ui, label, theme::text(theme::BODY), tone::MUTED)
+        .on_hover_text("Making thumbnails");
 }
 
 /// The sort, a flat drop-down. At All folders, folders stay in the order
@@ -881,13 +887,13 @@ fn chevron(ui: &mut Ui) {
     );
 }
 
-/// Filter by name: a 40 px field `width` wide with a search icon, and ✕
-/// to clear it.
+/// Filter by name: a 40 px field `width` wide with a funnel, so it doesn't
+/// look like Go to folder, and ✕ to clear it.
 fn filter_field(ui: &mut Ui, accent: Accent, filter: &mut String, width: f32) {
     let (rect, _) = ui.allocate_exact_size(vec2(width, 40.0), Sense::hover());
     ui.painter()
         .rect_filled(rect, CornerRadius::same(4), tone::FIELD);
-    Icon::Search.paint(
+    Icon::Filter.paint(
         ui,
         Rect::from_center_size(pos2(rect.left() + 21.0, rect.center().y), Vec2::splat(18.0)),
         tone::MUTED,
@@ -1033,7 +1039,8 @@ fn body(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
             ui,
             "Can't read this folder",
             &widgets_capitalized(error),
-            None,
+            accent,
+            &[],
         );
         return;
     }
@@ -1047,21 +1054,33 @@ fn body(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
             } else {
                 format!("No names contain “{filter}”")
             };
-            if message(
+            let find = format!("Find folders named “{filter}”");
+            let mut buttons = vec!["Clear the filter"];
+            if !filter.is_empty() {
+                buttons.push(&find);
+            }
+            match message(
                 ui,
                 &title,
                 "The filter looks at file names in this folder, not in its subfolders.",
-                Some((accent, "Clear the filter")),
+                accent,
+                &buttons,
             ) {
-                frame.library.filter.clear();
-                frame.library.kind = Kind::All;
+                Some(0) => {
+                    frame.library.filter.clear();
+                    frame.library.kind = Kind::All;
+                }
+                // Go to folder, with the name typed in.
+                Some(_) => frame.library.go_to.show(&filter, false),
+                None => {}
             }
         } else {
             message(
                 ui,
                 "No images here",
                 "This folder has no images Theia can open, and no folders with any.",
-                None,
+                accent,
+                &[],
             );
         }
         return;
@@ -1078,18 +1097,39 @@ fn widgets_capitalized(text: &str) -> String {
     }
 }
 
-/// A centered message with an optional accent button. Returns whether the
-/// button was clicked.
-fn message(ui: &mut Ui, title: &str, text: &str, button: Option<(Accent, &str)>) -> bool {
-    let mut clicked = false;
+/// A centered message with accent buttons side by side. Returns the
+/// button clicked.
+fn message(
+    ui: &mut Ui,
+    title: &str,
+    text: &str,
+    accent: Accent,
+    buttons: &[&str],
+) -> Option<usize> {
+    let mut clicked = None;
     ui.add_space(96.0);
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = 12.0;
         widgets::label(ui, title, theme::strong(15.0), tone::TEXT);
         widgets::label(ui, text, theme::text(theme::BODY), tone::MUTED);
-        if let Some((accent, label)) = button {
-            clicked = widgets::text_button(ui, accent, label, None).clicked();
+        if buttons.is_empty() {
+            return;
         }
+        const GAP: f32 = 24.0;
+        let width: f32 = buttons
+            .iter()
+            .map(|label| text_width(ui, label, &theme::text(theme::BODY)))
+            .sum::<f32>()
+            + GAP * (buttons.len() - 1) as f32;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = GAP;
+            ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
+            for (index, label) in buttons.iter().enumerate() {
+                if widgets::text_button(ui, accent, label, None).clicked() {
+                    clicked = Some(index);
+                }
+            }
+        });
     });
     clicked
 }

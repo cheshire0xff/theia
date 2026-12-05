@@ -23,7 +23,10 @@ Delete this file when phase 1 is done.
 * Step 7 was done on 2026-12-05, after a try in a real window. It found a
   flickering mark circle, HDR highlights outshining badges and names, and
   the window lagging while dragged, all fixed.
-* Next: step 8.
+* Go to folder was designed and approved on 2026-12-05, because reaching a
+  folder took several clicks, and built the same day (step 7b). It waits
+  for a try in a real window.
+* Next: that try, then step 8.
 
 ## Decisions
 
@@ -90,6 +93,8 @@ pins. The library and a top bar were redesigned and approved later the same
 day, before step 7: tabs (Library, Image, Compare) replace the navigation
 sidebar and Back, folders open as tiles with a path to climb back up,
 images are marked as in Microsoft Photos, and the marks are the comparison.
+Go to folder (Ctrl+P, and a field after the tabs) was approved on
+2026-12-05, after step 7.
 
 ### 3. A Usable Viewer (Done)
 
@@ -242,6 +247,59 @@ The library and top bar of [design/README.md](design/README.md).
   * An opened folder's tile at All folders has "Remove from All folders" in
     its menu; its files stay.
   * Opening a single image adds its folder to All folders.
+
+### 7b. Go to Folder
+
+FR-4.1, FR-4.4
+
+Go to Folder in [design/README.md](design/README.md).
+
+* **Folder index:** every folder with images under the opened folders, at
+  any depth, read on a worker at start and again whenever Go to folder
+  opens. It skips the folders the library hides and doesn't follow links
+  or junctions. Each entry keeps its path, image and folder counts and
+  cover.
+* **Recent folders:** the last visits at any depth, saved in the library
+  file with the opened folders.
+* **Matching and order** as the design describes, in `library.rs`, away
+  from the UI so it can be tested.
+* **Labels for opened folders with the same name,** used by Go to folder
+  and the library's path.
+* **The field and its list** in the library's top bar, the icon in the
+  image and compare views, Ctrl+P everywhere, and a pasted path that opens
+  a new folder. The filter's icon becomes a funnel, and the no-matches
+  state gets Find folders named "…".
+* Icons: Lucide's folder-search, folder-plus and funnel, with their
+  license.
+* Tests: matching in the name, in the path and spread out ("tlou"); the
+  order; labels for two opened NVIDIA folders; a pasted path inside the
+  library and outside it; recent folders kept between runs and the current
+  one left out; and an index that skips hidden folders and doesn't loop on
+  a junction.
+* Result: the index and matching are in `theia-gui/src/library.rs`, its
+  thread in `indexer.rs`, and the field, icon and list in
+  `views/go_to.rs`. Headless screenshots of it are in
+  `library_screenshots`: `library-go-to*.png` and `image-go-to.png`.
+* Choices made while building it:
+  * The list's covers are SDR pictures of the thumbnails, clipped at SDR
+    white. Thumbnails are drawn beneath the UI, so they can't show in a
+    list that floats over the library.
+  * Where the bar has no room for the field, as in the narrowest window
+    while thumbnails are being made, the library shows the icon instead,
+    and "Making thumbnails · 268 of 312" shortens to "268 of 312". In the
+    narrowest compare view, the zoom percent hides to make room for the
+    icon.
+  * An opened folder is also found by its parent on disk, so "nvidia old"
+    finds the old PC's NVIDIA itself, not only its games.
+  * Quotes around a pasted path, as Explorer's Copy as path adds them, are
+    dropped.
+  * Accented Latin letters, Polish ł included, match their base letter.
+  * With nothing typed and nothing visited yet, the list shows the opened
+    folders under "All folders".
+  * Clicking a row goes there, as Enter does, and a click outside the list
+    closes it.
+  * In full screen, where the top bar hides, the list hangs from the top of
+    the window and has its own field.
 
 ### 8. External Tools
 

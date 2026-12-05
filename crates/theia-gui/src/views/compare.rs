@@ -71,6 +71,10 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
 
 /// The compare view's keys (docs/design/README.md, Keyboard and Mouse).
 fn keys(ctx: &Context, frame: &mut Frame<'_>, comparison: &mut Comparison) {
+    // Go to folder takes the keys while it is open.
+    if frame.library.go_to.open {
+        return;
+    }
     let back_button = ctx.input(|input| input.pointer.button_pressed(PointerButton::Extra1));
     // While a control has keyboard focus, such as the label field, the
     // keys are its own.
@@ -161,7 +165,7 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
                     .on_hover_text("The images in this comparison")
                     .clicked()
         },
-        |ui, frame, _| {
+        |ui, frame, narrow| {
             // Laid out right to left.
             let session = &mut *frame.session;
             if widgets::icon_button(
@@ -176,7 +180,7 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
                 session.compare_details_open = !session.compare_details_open;
             }
             widgets::bar_separator(ui);
-            zoom_controls(ui, accent, comparison);
+            zoom_controls(ui, accent, comparison, narrow);
             widgets::bar_separator(ui);
             let flip_hint = if comparison.flipping {
                 "Back to the layout (Esc)"
@@ -231,8 +235,9 @@ fn layout_choice(ui: &mut Ui, accent: Accent, comparison: &mut Comparison) {
     }
 }
 
-/// Fit and 1:1, and the zoom in percent. Laid out right to left.
-fn zoom_controls(ui: &mut Ui, accent: Accent, comparison: &mut Comparison) {
+/// Fit and 1:1, and the zoom in percent, which the narrowest window leaves
+/// out to make room for Go to folder's icon. Laid out right to left.
+fn zoom_controls(ui: &mut Ui, accent: Accent, comparison: &mut Comparison, narrow: bool) {
     let placed = comparison.placed_canvas().zip(comparison.last_pane);
     let (percent, chosen) = match placed {
         Some((canvas, pane)) => {
@@ -251,14 +256,16 @@ fn zoom_controls(ui: &mut Ui, accent: Accent, comparison: &mut Comparison) {
         }
         None => (String::new(), None),
     };
-    let (rect, _) = ui.allocate_exact_size(vec2(48.0, 34.0), Sense::hover());
-    ui.painter().text(
-        pos2(rect.right(), rect.center().y),
-        Align2::RIGHT_CENTER,
-        percent,
-        theme::numbers(),
-        tone::MUTED,
-    );
+    if !narrow {
+        let (rect, _) = ui.allocate_exact_size(vec2(48.0, 34.0), Sense::hover());
+        ui.painter().text(
+            pos2(rect.right(), rect.center().y),
+            Align2::RIGHT_CENTER,
+            percent,
+            theme::numbers(),
+            tone::MUTED,
+        );
+    }
     // Right to left: 1:1 is added before Fit so Fit shows first.
     if let Some(clicked) = widgets::segmented(
         ui,
@@ -590,7 +597,7 @@ fn zoom_keys(
     area: Area,
     canvas: [u32; 2],
 ) {
-    if frame.control_focused || ctx.egui_wants_keyboard_input() {
+    if frame.control_focused || ctx.egui_wants_keyboard_input() || frame.library.go_to.open {
         return;
     }
     let pressed = |key: Key| ctx.input_mut(|input| input.consume_key(Modifiers::NONE, key));

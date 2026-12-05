@@ -277,6 +277,58 @@ pub fn entry_of(thumbnail: &Thumbnail, hdr_file: bool) -> Entry {
     }
 }
 
+/// A thumbnail as an SDR picture for egui, shrunk by a whole factor to no
+/// narrower than `width`: its light over SDR white, clipped at white, in
+/// sRGB. Go to folder's covers float over the library, where the image
+/// pipeline, which draws beneath the UI, can't show them.
+pub fn sdr_picture(
+    facts: &Facts,
+    pixels: &[u32],
+    sdr_white_nits: f32,
+    width: usize,
+) -> egui::ColorImage {
+    let [source_width, source_height] = facts.size.map(|side| side as usize);
+    if source_width == 0 || pixels.len() < source_width * source_height {
+        return egui::ColorImage::filled([1, 1], egui::Color32::BLACK);
+    }
+    let step = (source_width / width.max(1)).max(1);
+    let size = [(source_width / step).max(1), (source_height / step).max(1)];
+    let white = if facts.relative {
+        theia_codecs::RELATIVE_WHITE_NITS
+    } else {
+        sdr_white_nits
+    };
+    // A PQ code to light over SDR white.
+    let light: Vec<f32> = (0..1024)
+        .map(|code| theia_core::color::pq_eotf(code as f32 / 1023.0) * 10_000.0 / white)
+        .collect();
+    let to_srgb = theia_core::color::Primaries::REC2020
+        .to_scrgb_matrix()
+        .to_f32_rows();
+    let mut out = Vec::with_capacity(size[0] * size[1]);
+    for y in 0..size[1] {
+        for x in 0..size[0] {
+            let mut sum = [0.0f32; 3];
+            for row in y * step..(y + 1) * step {
+                for column in x * step..(x + 1) * step {
+                    let codes = unpack(pixels[row * source_width + column]);
+                    for (channel, total) in sum.iter_mut().enumerate() {
+                        *total += light[usize::from(codes[channel])];
+                    }
+                }
+            }
+            let count = (step * step) as f32;
+            let rec2020 = sum.map(|total| total / count);
+            let [red, green, blue] = to_srgb.map(|row| {
+                let linear: f32 = row.iter().zip(rec2020).map(|(a, b)| a * b).sum();
+                crate::theme::srgb_from_linear(linear)
+            });
+            out.push(egui::Color32::from_rgb(red, green, blue));
+        }
+    }
+    egui::ColorImage::new(size, out)
+}
+
 fn encode(source: &Path, stamp: Stamp, entry: &Entry) -> Vec<u8> {
     let (flags, size, peak, payload) = match entry {
         Entry::Made { facts, pixels } => {
@@ -430,6 +482,37 @@ mod tests {
 
     use super::*;
     use crate::loader;
+
+    #[test]
+    fn covers_show_sdr_white_as_white() {
+        let code = |nits: f32| {
+            (theia_core::color::pq_inverse_eotf(nits / 10_000.0) * 1023.0).round() as u16
+        };
+        let gray = |nits: f32| pack([code(nits), code(nits), code(nits), 3]);
+        // A 4 × 2 thumbnail: SDR white, brighter, a fifth of white, black.
+        let pixels = [
+            [gray(203.0), gray(1000.0), gray(40.6), gray(0.0)],
+            [gray(203.0), gray(1000.0), gray(40.6), gray(0.0)],
+        ]
+        .concat();
+        let facts = Facts {
+            size: [4, 2],
+            peak: 1000.0,
+            relative: false,
+            hdr_file: true,
+        };
+        let picture = sdr_picture(&facts, &pixels, 203.0, 4);
+        assert_eq!(picture.size, [4, 2]);
+        let reds: Vec<u8> = picture.pixels[..4].iter().map(|pixel| pixel.r()).collect();
+        // White, clipped, about 49% in sRGB for a fifth of the light, and
+        // black.
+        assert_eq!(reds[..2], [255, 255]);
+        assert!((122..=126).contains(&reds[2]), "{reds:?}");
+        assert_eq!(reds[3], 0);
+        // Shrunk by whole steps, never narrower than asked.
+        assert_eq!(sdr_picture(&facts, &pixels, 203.0, 2).size, [2, 1]);
+        assert_eq!(sdr_picture(&facts, &pixels, 203.0, 3).size, [4, 2]);
+    }
 
     fn asset(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -2,15 +2,17 @@
 
 How the viewer looks and how it is laid out. Approved on 2026-12-03, before
 phase 1 step 3; the compare view was redesigned and approved on 2026-12-04,
-and the library and the top bar later the same day, before step 7. The
-mockups are the "Theia UI mockups" design canvas:
+and the library and the top bar later the same day, before step 7. Go to
+folder was approved on 2026-12-05. The mockups are the "Theia UI mockups"
+design canvas:
 - Start;
 - the image view, with details, and with images marked for comparing;
 - the compare view: grid, with details, split, side by side, the Images tab
   and an image's options;
 - the library: a game's folder, All folders, the NVIDIA folder, filtering,
   Names on, the right-click menu, thumbnails being made, no matches, and the
-  narrowest window.
+  narrowest window;
+- Go to folder: nothing typed, typing, and a pasted path.
 
 Its sources are in [mockups/](mockups/) and need the canvas's runtime to
 render.
@@ -45,6 +47,11 @@ Photos. Dark only.
    comparison, and unmarking removes it. They are one list, kept when the
    folder changes (changed on 2026-12-04 from marks that each comparison
    was built from).
+9. **Go to folder:** Ctrl+P, or the field after the tabs, finds any folder
+   in the library by typing part of its name or path, at any depth, from
+   any view (added on 2026-12-05). A folder tree in a sidebar was
+   considered and dropped: with dozens of game folders it would need a
+   filter too.
 
 ## The Look
 
@@ -134,7 +141,10 @@ buttons.
     With nothing marked, it compares the current image with its other
     format or the next image, as C does.
   - Image and Compare are faint until an image has been opened.
-- **After the tabs comes what the view shows:**
+- **Go to folder follows the tabs** (since 2026-12-05): a field in the
+  library, a 40 px icon in the image and compare views. See Go to Folder
+  below.
+- **Then what the view shows:**
   - in the image view, the file name;
   - in compare, the image count.
   - In the library it is the folder's path, on the row below.
@@ -143,9 +153,67 @@ buttons.
     with the SDR white level in its tooltip;
   - then Settings, a gear. Settings arrives with external tools in step 8.
 - **In the narrowest window,** the tabs show only their icons (the library
-  stack, an image, a split square), and the output only its dot.
+  stack, an image, a split square), Go to folder's field narrows, becoming
+  its icon where there is no room for it, and the output shows only its
+  dot.
 - **Esc and mouse back still step back:** from compare to the image, and
   from the image to the library.
+
+### Go to Folder
+
+Approved on 2026-12-05.
+
+- **Opening it:** Ctrl+P in any view; the field after the tabs in the
+  library, in the field tone, with Lucide's folder-search icon, "Go to
+  folder…" and a Ctrl+P hint; or the icon after the tabs in the image and
+  compare views. Opened, the field takes the text, with the focus ring
+  when Ctrl+P opened it.
+- **The list** drops from the field, or from the icon, 560 px wide (less
+  in a narrow window), in the field tone with the floating bars' border,
+  shadow and 8 px radius.
+- **What it searches:** every folder with images, at any depth, under
+  every opened folder. It skips the folders the library hides and doesn't
+  follow links or junctions. The list is read in the background at start
+  and read again each time it opens.
+- **Rows,** 52 px:
+  - the folder's cover, its newest capture, 64 × 36, in SDR: thumbnails
+    are drawn beneath the UI, so the list shows SDR pictures of them;
+  - its name, with the match in bold;
+  - under it, where it is, muted: its opened folder and any folders
+    between, such as "Converted"; for an opened folder, its parent on
+    disk, such as "D:\Pictures";
+  - on the right, its count ("88 images", "2 folders · 40 images"), or
+    "Current folder" for the one open now;
+  - the full path on hover. The row picked by the arrows or the pointer
+    has the accent fill.
+- **Nothing typed:** "Recent", the last 8 folders visited at any depth,
+  newest first, without the one open now. The library keeps them between
+  runs. Before any visit, "All folders": the opened folders.
+- **Matching:**
+  - Case and accents don't count. Each word typed must be in the folder's
+    name, or else in its path within the library (for an opened folder,
+    its parent on disk), so "conv cyb" finds Converted › Cyberpunk 2077.
+  - A word matches as a run of letters or spread out, so "tlou" finds The
+    Last of Us Part II.
+  - Order: the whole name, then a match at the name's start, at a word's
+    start, inside a word, spread out, and in the path only. Recent visits
+    break ties, then the name.
+- **Folders with the same name** are told apart by where they are: a
+  folder is found by its path, never its name. When two opened folders
+  share a name, each shows the nearest part of its path where they
+  differ, "NVIDIA (D:)" and "NVIDIA (Old PC)", here and in the library's
+  path.
+- **A pasted path:** on Windows, text that starts with a drive (`D:` alone
+  or followed by a separator) or `\\` is a path; on Linux, text that
+  starts with `/`. Any quotes around it are dropped. A folder in the
+  library is the one row. A folder outside it is "Open folder", which
+  opens it and adds it to All folders.
+- **Keys:** ↑ and ↓ move, Enter goes there, Esc closes. Enter shows the
+  folder in the library, from any view, and the marks stay. Nothing on
+  screen spells these keys out; they work as in any such list.
+- **No match:** "No folder matches “zzz”" and a note that it looks at
+  folder names and their paths, not file names. With nothing in the
+  library: "Paste a folder's path to open it."
 
 ### Library (step 7)
 
@@ -167,7 +235,7 @@ Redesigned and approved on 2026-12-04.
     can be dropped anywhere in the window.
 - **Top bar, on the right:**
   - "Making thumbnails · 9 of 312" with a progress bar, while thumbnails
-    are being made;
+    are being made, "9 of 312" in the narrowest window;
   - the count ("312 images · 268 HDR", "5 folders");
   - the sort, a flat drop-down: Name A–Z, Name Z–A, Newest first, Oldest
     first. In a folder of folders, the newest first is the game captured
@@ -176,8 +244,11 @@ Redesigned and approved on 2026-12-04.
   - **The path first,** a house then "NVIDIA › Cyberpunk 2077". The house
     goes to All folders, each name opens its folder, and the full disk path
     shows on hover. In the narrowest window, the names between the house
-    and the current folder become "…".
-  - **Filter by name,** with ✕ to clear it (Esc).
+    and the current folder become "…". An opened folder whose name another
+    shares gets the part of its path that differs, "NVIDIA (D:)", as in Go
+    to folder.
+  - **Filter by name,** with a funnel icon, so it doesn't look like Go to
+    folder, and ✕ to clear it (Esc).
   - **All, HDR or SDR:** HDR keeps images brighter than SDR white
     somewhere.
   - **The Names switch,** off by default.
@@ -241,14 +312,16 @@ Redesigned and approved on 2026-12-04.
   that can't be read gets a tile saying why, such as "Can't read this file:
   it ends early".
 - **No matches:** "No names contain “forza”", a note that the filter looks
-  at this folder only, and Clear the filter.
+  at this folder only, Clear the filter, and Find folders named “forza”,
+  which opens Go to folder with the name typed in.
 - **Watching:** the open folder is watched, so new captures appear without
   reopening it.
 
 ### Image View (step 3)
 
 - **Top bar** on the page tone:
-  - the tabs, then the file name and muted "format · size · 9 of 312";
+  - the tabs and Go to folder's icon, then the file name and muted
+    "format · size · 9 of 312";
   - an accent chip with the exposure when it isn't 0 EV, which resets it on
     click (FR-3.4);
   - an "SDR preview" chip while the preview is on;
@@ -334,10 +407,12 @@ comparison is a few chosen shots, not a folder.
   the ones being compared: up to 4, at least 1. The others stay in the
   comparison, left out for now.
 - **Top bar:**
-  - the tabs, then the count ("3 of 4 images"), which opens the Images tab;
+  - the tabs and Go to folder's icon, then the count ("3 of 4 images"),
+    which opens the Images tab;
   - the layouts: Split, Side by side and Grid; a layout needing more
     candidates than there are is disabled;
-  - Flip; Fit and 1:1 with the zoom in percent; Details;
+  - Flip; Fit and 1:1 with the zoom in percent, which the narrowest window
+    leaves out; Details;
   - the output and Settings at the right end.
 - **Layouts:**
   - **Split:** two candidates with a divider. Drag the divider to move it;
@@ -417,9 +492,12 @@ comparison is a few chosen shots, not a folder.
 | Esc, mouse back | back to the library | back to where compare was opened: the image or the library | Esc clears the filter |
 | F11 | full screen | full screen | |
 | Ctrl+O / Ctrl+Shift+O | open an image, a folder | same | same |
+| Ctrl+P | go to folder | same | same |
 | Drop files | open | add to the comparison | open |
 
-Esc leaves full screen, and in compare it leaves flip, before it goes back.
+Esc closes Go to folder and leaves full screen, and in compare it leaves
+flip, before it goes back. In the library it closes Go to folder before it
+clears the filter.
 
 ## Step 3 Builds
 

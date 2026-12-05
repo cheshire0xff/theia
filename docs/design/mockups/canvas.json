@@ -6,7 +6,7 @@
       "expand": "fill",
       "h": 900,
       "is_interactive": true,
-      "title": "Compare: 3 of 4 images are candidates, in a grid (details hidden, the default); the Compare tab counts the images",
+      "title": "Compare: 3 of 4 images are candidates, in a grid (details hidden, the default); the Compare tab counts the images; the folder icon after the tabs is Go to folder (Ctrl+P)",
       "w": 1440,
       "x": 0,
       "y": 1020
@@ -60,7 +60,7 @@
       "expand": "fill",
       "h": 900,
       "is_interactive": true,
-      "title": "Image view (details hidden, the default): the tabs replace Back; the output and Settings sit at the right end",
+      "title": "Image view (details hidden, the default): the tabs replace Back; the output and Settings sit at the right end; the folder icon after the tabs is Go to folder (Ctrl+P)",
       "w": 1440,
       "x": 1520,
       "y": 0
@@ -87,7 +87,7 @@
       "expand": "fill",
       "h": 900,
       "is_interactive": true,
-      "title": "Library, a game folder: tabs at the top, no sidebar. A and B are marked (shrunk, lettered) and the bar at the bottom compares them; the ring is the last image viewed; the pointer shows the full name",
+      "title": "Library, a game folder: tabs at the top, no sidebar. A and B are marked (shrunk, lettered) and the bar at the bottom compares them; the ring is the last image viewed; the pointer shows the full name; Go to folder follows the tabs",
       "w": 1440,
       "x": 0,
       "y": 12
@@ -150,7 +150,7 @@
       "expand": "fill",
       "h": 900,
       "is_interactive": true,
-      "title": "Library, no names match the filter",
+      "title": "Library, no names match the filter: clear it, or look for folders with that name anywhere in the library",
       "w": 1440,
       "x": 0,
       "y": 4380
@@ -159,7 +159,7 @@
       "expand": "fill",
       "h": 480,
       "is_interactive": true,
-      "title": "Library at the narrowest window (720 × 480): the tabs become icons, the toolbar wraps",
+      "title": "Library at the narrowest window (720 × 480): the tabs become icons, Go to folder narrows, the toolbar wraps",
       "w": 720,
       "x": 1520,
       "y": 4380
@@ -172,6 +172,33 @@
       "w": 1440,
       "x": 2320,
       "y": 4380
+    },
+    "LibraryGoTo.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Go to folder (Ctrl+P, or the field after the tabs), nothing typed yet: the folders visited last, at any depth, without the one open now",
+      "w": 1440,
+      "x": 0,
+      "y": 5700
+    },
+    "LibraryGoToSearch.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Go to folder, typing “forza”: three folders named Forza Horizon 5, told apart by where they are. A second NVIDIA folder, an old PC’s, is open too, so each NVIDIA shows the part of its path that differs, in the path above as well",
+      "w": 1440,
+      "x": 1520,
+      "y": 5700
+    },
+    "LibraryGoToPath.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Go to folder, a pasted path outside the library: Enter opens it and adds it to All folders",
+      "w": 1440,
+      "x": 3040,
+      "y": 5700
     }
   },
   "createdOnFiles": {
@@ -197,6 +224,13 @@
       "text": "Library, redesigned for step 7: tabs at the top, no sidebar",
       "x": 0,
       "y": 3060
+    },
+    "goto": {
+      "kind": "title1",
+      "maxW": 4480,
+      "text": "Go to folder, approved on 2026-12-05",
+      "x": 0,
+      "y": 5400
     }
   },
   "order": [
@@ -218,7 +252,10 @@
     "LibraryMenu.dc.html",
     "LibraryLoading.dc.html",
     "LibraryEmpty.dc.html",
-    "LibraryNarrow.dc.html"
+    "LibraryNarrow.dc.html",
+    "LibraryGoTo.dc.html",
+    "LibraryGoToSearch.dc.html",
+    "LibraryGoToPath.dc.html"
   ],
   "pages": [],
   "title": "Theia UI mockups"
