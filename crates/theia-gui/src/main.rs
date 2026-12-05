@@ -1,4 +1,5 @@
 mod app;
+mod app_icon;
 mod compare;
 mod dirs;
 mod display_info;

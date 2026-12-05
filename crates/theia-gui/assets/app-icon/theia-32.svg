@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <defs><radialGradient id="plate" cx="0.5" cy="0.5" r="0.7"><stop offset="0" stop-color="#0f1b2e"/><stop offset="1" stop-color="#06080c"/></radialGradient><radialGradient id="bloom" cx="16" cy="16" r="13" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/><stop offset="0.27" stop-color="#bfe2ff" stop-opacity="0.5"/><stop offset="0.6" stop-color="#40acff" stop-opacity="0.14"/><stop offset="1" stop-color="#40acff" stop-opacity="0"/></radialGradient><linearGradient id="streak" x1="1" y1="0" x2="31" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#40acff" stop-opacity="0"/><stop offset="0.26" stop-color="#7cc4ff" stop-opacity="0.85"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="0.74" stop-color="#7cc4ff" stop-opacity="0.85"/><stop offset="1" stop-color="#40acff" stop-opacity="0"/></linearGradient><clipPath id="clip"><rect x="1" y="1" width="30" height="30" rx="7"/></clipPath></defs>
+  <rect x="1" y="1" width="30" height="30" rx="7" fill="url(#plate)"/>
+  <g clip-path="url(#clip)">
+    <rect x="3" y="3" width="8" height="8" rx="1" fill="#142238"/><rect x="12" y="3" width="8" height="8" rx="1" fill="#1b3252"/><rect x="21" y="3" width="8" height="8" rx="1" fill="#12203a"/><rect x="3" y="12" width="8" height="8" rx="1" fill="#1e3a60"/><rect x="21" y="12" width="8" height="8" rx="1" fill="#1b3456"/><rect x="3" y="21" width="8" height="8" rx="1" fill="#101a2c"/><rect x="12" y="21" width="8" height="8" rx="1" fill="#182a46"/><rect x="21" y="21" width="8" height="8" rx="1" fill="#132238"/>
+    <circle cx="16" cy="16" r="13" fill="url(#bloom)"/>
+    <rect x="1" y="15" width="30" height="2" fill="url(#streak)" opacity="0.75"/>
+    <rect x="12" y="12" width="8" height="8" rx="1" fill="#ffffff"/>
+  </g>
+  <rect x="1.5" y="1.5" width="29" height="29" rx="6.5" fill="none" stroke="#ffffff" stroke-opacity="0.13"/>
+</svg>

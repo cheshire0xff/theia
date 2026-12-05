@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="plate" cx="0.5" cy="0.5" r="0.7">
+      <stop offset="0" stop-color="#0f1b2e"/>
+      <stop offset="1" stop-color="#06080c"/>
+    </radialGradient>
+    <radialGradient id="bloom" cx="128" cy="128" r="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="0.27" stop-color="#bfe2ff" stop-opacity="0.5"/>
+      <stop offset="0.6" stop-color="#40acff" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#40acff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="streak" x1="16" y1="0" x2="240" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#40acff" stop-opacity="0"/>
+      <stop offset="0.26" stop-color="#7cc4ff" stop-opacity="0.85"/>
+      <stop offset="0.5" stop-color="#ffffff"/>
+      <stop offset="0.74" stop-color="#7cc4ff" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#40acff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="clip"><rect x="16" y="16" width="224" height="224" rx="52"/></clipPath>
+  </defs>
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#plate)"/>
+  <g clip-path="url(#clip)">
+    <!-- 3x3 pixels, 56 px with 6 px seams, from 38 to 218 -->
+    <rect x="38" y="38" width="56" height="56" rx="6" fill="#142238"/>
+    <rect x="100" y="38" width="56" height="56" rx="6" fill="#1b3252"/>
+    <rect x="162" y="38" width="56" height="56" rx="6" fill="#12203a"/>
+    <rect x="38" y="100" width="56" height="56" rx="6" fill="#1e3a60"/>
+    <rect x="162" y="100" width="56" height="56" rx="6" fill="#1b3456"/>
+    <rect x="38" y="162" width="56" height="56" rx="6" fill="#101a2c"/>
+    <rect x="100" y="162" width="56" height="56" rx="6" fill="#182a46"/>
+    <rect x="162" y="162" width="56" height="56" rx="6" fill="#132238"/>
+    <circle cx="128" cy="128" r="104" fill="url(#bloom)"/>
+    <ellipse cx="128" cy="128" rx="112" ry="4" fill="url(#streak)"/>
+    <rect x="100" y="100" width="56" height="56" rx="6" fill="#ffffff"/>
+  </g>
+  <rect x="17" y="17" width="222" height="222" rx="51" fill="none" stroke="#ffffff" stroke-opacity="0.13" stroke-width="2"/>
+</svg>

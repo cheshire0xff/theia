@@ -33,6 +33,10 @@ half = "2.6"
 image = { version = "0.25", default-features = false, features = ["hdr", "jpeg"] }
 png = "0.18"
 
+[build-dependencies]
+# The icon and name in theia.exe's resources (build.rs).
+winresource = { version = "0.1", default-features = false }
+
 [target.'cfg(windows)'.dependencies]
 # DXGI, for the display's peak luminance; wgpu already builds this crate.
 windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }

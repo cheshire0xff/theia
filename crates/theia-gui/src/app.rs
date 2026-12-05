@@ -26,6 +26,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::monitor::MonitorHandle;
 use winit::window::{Fullscreen, WindowAttributes, WindowId};
 
+use crate::app_icon;
 use crate::display_info::{self, DisplayInfo};
 use crate::gpu::{FrameDraw, Gpu, ImageDraw};
 use crate::library::{Library, Place};
@@ -165,15 +166,14 @@ impl ApplicationHandler<AppEvent> for App {
         if self.running.is_some() {
             return;
         }
+        let attributes = WindowAttributes::default()
+            .with_title("Theia")
+            .with_inner_size(INITIAL_SIZE)
+            // Room for the top bar's controls and a short name.
+            .with_min_inner_size(LogicalSize::new(720.0, 480.0));
         let window = Arc::new(
             event_loop
-                .create_window(
-                    WindowAttributes::default()
-                        .with_title("Theia")
-                        .with_inner_size(INITIAL_SIZE)
-                        // Room for the top bar's controls and a short name.
-                        .with_min_inner_size(LogicalSize::new(720.0, 480.0)),
-                )
+                .create_window(app_icon::with_icon(attributes))
                 .expect("failed to create the window"),
         );
         let gpu = pollster::block_on(Gpu::new(window.clone())).expect("GPU setup failed");

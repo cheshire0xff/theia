@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <defs><radialGradient id="plate" cx="0.5" cy="0.5" r="0.7"><stop offset="0" stop-color="#0f1b2e"/><stop offset="1" stop-color="#06080c"/></radialGradient><radialGradient id="bloom" cx="8" cy="8" r="6.5" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/><stop offset="0.27" stop-color="#bfe2ff" stop-opacity="0.5"/><stop offset="0.6" stop-color="#40acff" stop-opacity="0.14"/><stop offset="1" stop-color="#40acff" stop-opacity="0"/></radialGradient><linearGradient id="streak" x1="1" y1="0" x2="15" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#40acff" stop-opacity="0"/><stop offset="0.26" stop-color="#7cc4ff" stop-opacity="0.85"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="0.74" stop-color="#7cc4ff" stop-opacity="0.85"/><stop offset="1" stop-color="#40acff" stop-opacity="0"/></linearGradient><clipPath id="clip"><rect x="1" y="1" width="14" height="14" rx="3.5"/></clipPath></defs>
+  <rect x="1" y="1" width="14" height="14" rx="3.5" fill="url(#plate)"/>
+  <g clip-path="url(#clip)">
+    <rect x="1" y="1" width="14" height="14" fill="#162a44" opacity="0.7"/>
+    <circle cx="8" cy="8" r="6.5" fill="url(#bloom)"/>
+    <rect x="1" y="7" width="14" height="2" fill="url(#streak)" opacity="0.6"/>
+    <rect x="6" y="6" width="4" height="4" fill="#ffffff"/>
+  </g>
+  <rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="none" stroke="#ffffff" stroke-opacity="0.13"/>
+</svg>
