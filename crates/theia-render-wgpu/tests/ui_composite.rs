@@ -4,6 +4,8 @@
 //! composites them into a target and reads a pixel back. Skipped when no
 //! GPU adapter is available.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
 use theia_render_wgpu::gfx::ui_layer::{PQ_REFERENCE_WHITE_NITS, UiLayer};
 
 /// 64 pixels make a row of 1024 bytes in RGBA32F and 256 in 10-bit, both
@@ -17,9 +19,22 @@ const WHITE: f32 = 2.5;
 struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
+    /// Held until the test ends; declared last, so the device goes first.
+    _turn: MutexGuard<'static, ()>,
+}
+
+/// One GPU test at a time. Mesa's software driver (lavapipe), which CI
+/// uses, sometimes crashed with several tests at work on their own devices
+/// at once (seen 2026-12-05).
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// Wait for this test's turn. A test that panicked still hands it on.
+fn turn() -> MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn gpu() -> Option<Gpu> {
+    let turn = turn();
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
@@ -31,7 +46,11 @@ fn gpu() -> Option<Gpu> {
     let (device, queue) =
         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
             .expect("the GPU adapter starts a device");
-    Some(Gpu { device, queue })
+    Some(Gpu {
+        device,
+        queue,
+        _turn: turn,
+    })
 }
 
 fn clear(encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, color: wgpu::Color) {
@@ -69,7 +88,7 @@ fn composite_into(
     ui: wgpu::Color,
     pq_unit_nits: f32,
 ) -> [f32; 3] {
-    let Gpu { device, queue } = gpu;
+    let Gpu { device, queue, .. } = gpu;
     let mut layer = UiLayer::new(device, format, [WIDTH, 1]);
     layer.set_brightness(queue, WHITE, pq_unit_nits);
 
