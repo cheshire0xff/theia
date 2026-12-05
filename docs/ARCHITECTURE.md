@@ -39,7 +39,8 @@ an external tool (see Conversion below).
 
 * `theia-core` depends on no image, GPU, windowing or UI crates.
 * `theia-codecs` depends on `theia-core` and codec libraries only.
-* `theia-render-wgpu` adds `wgpu`, and never windowing or UI crates.
+* `theia-render-wgpu` adds `wgpu`, and on Linux `ash` (the Vulkan bindings
+  wgpu itself uses) for HDR metadata. Never windowing or UI crates.
 * `theia-gui` is the only crate that uses `winit` and `egui`.
 * `theia-cli` never depends on `theia-render-wgpu` or `theia-gui`, so the
   inspector runs without a GPU or display.
@@ -152,6 +153,12 @@ Built in steps 3, 7 and 7b.
   under the opened folders at any depth, at start, when the opened folders
   change and each time Go to folder opens. It skips hidden folders and
   doesn't follow links or junctions.
+* **Display thread (Linux).** It waits for the Wayland compositor's color
+  management messages, on a queue of Theia's over winit's connection, and
+  wakes the UI thread when the window's display changes. winit can't do
+  it: when it reads only messages for other queues, it goes back to sleep
+  without waking the app. The thread stops when the window closes, before
+  winit closes the connection.
 * **Statistics threads.** Once an image is decoded, a thread measures its
   histograms and statistics in one parallel pass, so they never hold the
   image back; a 4K capture takes about 12 ms. Show as measures again in the
@@ -235,16 +242,42 @@ Surface selection is the only behavior allowed to differ between platforms.
 
 * **Windows** uses DirectX 12 with a 16-bit float surface in linear scRGB when
   the display is in HDR mode.
-* **Linux** uses Vulkan. It gets the same scRGB surface when the driver and
-  compositor offer it, for example a Wayland session on KDE Plasma 6.
+* **Linux** uses Vulkan with a 10-bit BT.2100 PQ surface when the driver and
+  compositor offer it, for example a Wayland session on KDE Plasma 6. Not
+  scRGB: the NVIDIA driver describes an scRGB surface to the compositor as
+  reaching only 80 nits, below its own 203-nit white, and KWin then shows
+  everything above SDR white as one tone. The images are still drawn in
+  linear scRGB, into a 16-bit float layer, and the composite pass converts
+  to BT.2020 and PQ. It sends Theia's SDR white at 203 nits, the PQ
+  reference white, which the compositor shows at the display's SDR white.
+  Where the compositor says the display has no room above SDR white, Linux
+  gets an SDR surface instead. Where the driver offers scRGB but not PQ,
+  Linux takes scRGB rather than SDR. With PQ, Theia also sends HDR
+  metadata saying its content peaks at the display's peak; without it
+  KWin assumes 10,000 nits and tone-maps the whole window, dimming SDR
+  white by about half. wgpu doesn't send it, so `gfx::hdr_metadata`
+  turns on `VK_EXT_hdr_metadata` when it creates the device and calls it
+  on wgpu's swapchain, through wgpu's `as_hal`.
 * **Elsewhere** the viewer falls back to an SDR surface and shows the active
   mode in the UI.
 
 Selection is renegotiated when the window is resized or moves to another
 monitor. Then the viewer also reads the display's SDR white level, whether it
-runs in HDR and, through DXGI, its peak luminance, which Windows' HDR
-calibration sets. A known Windows issue with dragging between monitors that use
-different scaling is documented in the [README](../README.md).
+runs in HDR and its peak luminance:
+
+* **Windows** gives them through its display settings, and the peak through
+  DXGI, which Windows' HDR calibration sets.
+* **Linux** gives them through the Wayland color management protocol
+  (`wp_color_management_v1`), where the compositor offers it: the window's
+  preferred image description, with the reference white as SDR white and
+  the target peak. Any room above SDR white counts as HDR, such as an SDR
+  display that KWin dims, keeping the rest for highlights. The compositor
+  says when the window's display changes, and the display thread (see
+  Threading) wakes the viewer. Without the protocol the readings are
+  unknown and the surface alone decides.
+
+A known Windows issue with dragging between monitors that use different
+scaling is documented in the [README](../README.md).
 
 ### External Tools
 

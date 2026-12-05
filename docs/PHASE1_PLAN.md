@@ -28,6 +28,10 @@ Delete this file when phase 1 is done.
   real window found its field running into the title bar, because the top
   bar's contents sat at its top. They are now centered, and on Windows 11
   the title bar takes the page tone.
+* HDR was first tried on Linux on 2026-12-05 (see Linux below). It works
+  on a KDE Plasma 6 Wayland session with an NVIDIA card, through a PQ
+  surface, and the label follows the display under the window. Theia
+  sends HDR metadata so KWin doesn't tone-map its window a second time.
 * Next: step 8.
 
 ## Decisions
@@ -328,3 +332,53 @@ FR-1.7
 NFR-4.2 asks for Linux testing early. Build and run the tests on Linux (WSL
 works for that) after step 2. Try the HDR surface on a KDE Plasma 6 Wayland
 session once a Linux machine with an HDR display is available.
+
+Tried on 2026-12-05: Arch Linux, KDE Plasma 6.8 (KWin 6.8.3) on Wayland, an
+RTX 5090 with NVIDIA's 620 driver, a 4K HDR display and two SDR ones.
+
+* **Closing crashed.** On Wayland egui's clipboard has a thread that uses
+  winit's display connection. The app was dropped after `run_app` returned,
+  when the connection was closed, and the thread crashed. The app now
+  drops its window and everything tied to it in winit's `exiting`.
+* **scRGB clipped.** The PQ PNG chart showed neither word nor circles. The
+  driver describes an scRGB surface to KWin as reaching 80 nits, below its
+  own 203-nit white, and KWin showed everything above SDR white as one
+  tone. Linux now uses a 10-bit PQ surface, which the driver describes
+  plainly. The composite pass converts to it, so the image pipeline is
+  unchanged. Windows keeps scRGB.
+* **"HDR on" everywhere.** Nothing was read about the display on Linux, so
+  any HDR-capable surface counted as HDR, and the driver offers one on
+  every display. Theia now reads the display through Wayland's color
+  management (`wp_color_management_v1`), a standard protocol KWin and other
+  compositors offer: SDR white from the reference white, the peak from the
+  target, and HDR when the peak is above SDR white. Where the compositor
+  says there is no room, Linux gets an SDR surface. Without the protocol,
+  the readings are unknown and Theia asks for PQ as on any HDR display.
+  Where the driver offers scRGB but not PQ, it takes scRGB.
+* **A dimmed SDR display counts as HDR.** KWin reported an SDR display at
+  half brightness as 102 nits white with a 200-nit peak: it keeps the rest
+  for highlights, and shows them. The user saw the chart's circles there.
+  So Theia counts any room above SDR white as HDR, as with Apple's EDR.
+* **Moving the window changed nothing until hovered.** KWin said at once
+  that the window's display changed, but winit doesn't wake the app for
+  messages on another queue, so Theia saw it only at the next input. A
+  thread of its own now waits on Theia's queue and wakes the app.
+* **KWin tone-mapped the whole window.** The driver described the PQ
+  surface without HDR metadata, so KWin 6.8 took PQ's 10,000-nit limit as
+  the content's peak and ran its tone curve over everything, SDR white
+  included: a white SDR image showed at about half a browser's white, and
+  a 500-nit highlight would have shown near 116 nits. Theia now sends HDR
+  metadata (`vkSetHdrMetadataEXT`) saying its content peaks at the
+  display's peak, in PQ nits (peak x 203 / SDR white), and KWin leaves
+  the window alone. wgpu doesn't send it, but its `as_hal` escape hatch
+  turns the extension on and reaches the swapchain, so no patch was
+  needed. A throwaway probe showed first that the NVIDIA driver passes the
+  values on to KWin (`set_max_cll`, `set_mastering_luminance`). The user
+  confirmed the whites match.
+* **KDE's screenshots dim Theia.** Spectacle renders into plain sRGB with
+  no room above white, so KWin tone-maps any window that declares HDR
+  content, Theia's included, while SDR windows come out right. A capture
+  shows Theia's white at about half; the screen doesn't.
+* Still to check: other compositors' handling of the PQ reference white
+  (the protocol says to anchor it, but only KWin was tried), and Mesa's
+  drivers. The Ultra HDR chart waits for gain maps (step 9), as on Windows.

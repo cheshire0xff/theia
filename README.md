@@ -116,7 +116,8 @@ native window after the event can itself break cursor alignment.
 
 Until a compatible stable winit release is available, treat mixed-DPI
 cross-monitor dragging as a known platform limitation. The HDR surface can
-still renegotiate between SDR and scRGB modes when the monitor changes.
+still renegotiate between SDR and HDR (scRGB on Windows, PQ on Linux) when
+the monitor changes.
 
 For diagnostics, run:
 

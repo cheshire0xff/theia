@@ -38,6 +38,10 @@ white as this screen's white". The screen decides:
 * An SDR monitor shows white at whatever its brightness setting gives.
 * Windows in HDR mode shows SDR white at the "SDR content brightness" slider,
   80 to about 480 nits. (Stored per monitor as `SDRWhiteLevel`; 1000 = 80 nits.)
+* KDE Plasma in HDR mode shows it at the display's "SDR brightness". Through
+  Wayland's color management, the compositor tells apps this as the
+  display's reference white. On 2026-12-05 KWin reported 81 nits for a
+  display set to 100: apps should use what the compositor reports.
 
 Turning the brightness up multiplies **every** pixel by the same factor:
 mid-tones, shadows and highlights together. The ratio between a highlight and
@@ -96,7 +100,13 @@ Displaying an SDR file on an HDR surface is the reverse:
    `linear x X / 80`.
 
 Windows does this for every SDR app, with X from the slider. Theia's viewer
-will do it with its own SDR white setting.
+does it with its own SDR white setting.
+
+On Linux the compositor anchors SDR white instead of taking nits as they
+are. A PQ surface's 203 nits, the reference white, shows at the display's
+SDR white, whatever that is. So Theia's PQ output sends the display's SDR
+white D at 203 nits, and every other level in the same ratio: X nits of
+the image are sent as `X x 203 / D`.
 
 ## 6. The Round Trip, or "SDR That Looks Like HDR"
 

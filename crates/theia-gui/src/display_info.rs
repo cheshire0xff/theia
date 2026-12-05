@@ -1,6 +1,8 @@
 //! What the system says about the display showing the window and about its
-//! colors. Only Windows reports these; elsewhere every reading is `None`
-//! and the viewer uses its defaults.
+//! colors. Windows reports them through its display settings and DXGI.
+//! On Linux, a Wayland compositor with color management
+//! (`wp_color_management_v1`) reports them for the window; without it, and
+//! elsewhere, every reading is `None` and the viewer uses its defaults.
 
 #[cfg(windows)]
 use theia_core::color::SCRGB_WHITE_NITS;
@@ -9,20 +11,35 @@ use winit::window::Window;
 /// The display under the window, as far as the system reports it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DisplayInfo {
-    /// Windows' "SDR content brightness": where SDR white lands in HDR mode.
+    /// Where SDR white lands in HDR mode: Windows' "SDR content
+    /// brightness", or the compositor's reference white on Linux.
     pub sdr_white_nits: Option<f32>,
     /// Whether the display runs in HDR. Advanced color on an SDR display
-    /// (Auto Color Management) does not count.
+    /// (Auto Color Management) does not count. On Linux, any room above SDR
+    /// white counts, such as an SDR display whose brightness the compositor
+    /// turned down.
     pub hdr_enabled: Option<bool>,
     /// The brightest the display shows a small highlight, in nits: what
     /// Windows' HDR calibration measured, or what the display itself
-    /// reports (FR-3.7).
+    /// reports (FR-3.7). On Linux, the compositor's target peak.
     pub peak_nits: Option<f32>,
 }
 
-/// Read the display showing `window`.
-pub fn read(window: &Window) -> DisplayInfo {
-    platform::read(window)
+/// Reads the display showing the window. On Linux it keeps a line to the
+/// compositor, and calls `wake` when the window's display changes; then
+/// read again. Elsewhere `wake` isn't called: read again when the window
+/// moves to another monitor or gains focus.
+pub struct DisplayReader(platform::Reader);
+
+impl DisplayReader {
+    pub fn new(window: &Window, wake: impl Fn() + Send + 'static) -> Self {
+        Self(platform::Reader::new(window, wake))
+    }
+
+    /// The display showing `window`, as the system reports it now.
+    pub fn read(&mut self, window: &Window) -> DisplayInfo {
+        self.0.read(window)
+    }
 }
 
 /// The system's accent color as sRGB, if it has one.
@@ -56,7 +73,21 @@ mod platform {
 
     use super::{DisplayInfo, sdr_white_from_level};
 
-    pub fn read(window: &Window) -> DisplayInfo {
+    /// Windows is asked afresh on each read; Theia reads again when the
+    /// window moves to another monitor or gains focus.
+    pub struct Reader;
+
+    impl Reader {
+        pub fn new(_window: &Window, _wake: impl Fn() + Send + 'static) -> Self {
+            Self
+        }
+
+        pub fn read(&mut self, window: &Window) -> DisplayInfo {
+            read(window)
+        }
+    }
+
+    fn read(window: &Window) -> DisplayInfo {
         window
             .current_monitor()
             .map(|monitor| read_monitor(&monitor.native_id()))
@@ -245,14 +276,26 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+#[path = "display_info/wayland.rs"]
+mod platform;
+
+#[cfg(not(any(windows, target_os = "linux")))]
 mod platform {
     use winit::window::Window;
 
     use super::DisplayInfo;
 
-    pub fn read(_window: &Window) -> DisplayInfo {
-        DisplayInfo::default()
+    pub struct Reader;
+
+    impl Reader {
+        pub fn new(_window: &Window, _wake: impl Fn() + Send + 'static) -> Self {
+            Self
+        }
+
+        pub fn read(&mut self, _window: &Window) -> DisplayInfo {
+            DisplayInfo::default()
+        }
     }
 
     pub fn accent_color() -> Option<[u8; 3]> {

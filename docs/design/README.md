@@ -383,10 +383,12 @@ Redesigned and approved on 2026-12-04.
     - **Chromaticity** (later): a CIE 1931 xy diagram with the image's
       gamut, the display's gamut, sRGB, D65 and the pixel under the
       cursor.
-  - **Viewing:** SDR white (starts at Windows' SDR content brightness);
-    the display's peak (starts at what Windows reports, from its HDR
-    calibration, with Reset back to it; "unknown" until set when Windows
-    reports none; added on 2026-12-04); exposure
+  - **Viewing:** SDR white (starts at Windows' SDR content brightness,
+    or on Linux the compositor's SDR brightness); the display's peak
+    (starts at what Windows reports, from its HDR calibration, or on Linux
+    the compositor's target peak, with Reset back to it; "unknown" until
+    set when the system reports none; added on 2026-12-04, Linux wording
+    on 2026-12-05); exposure
     with Reset; the SDR preview switch; and Show as (the color override).
 
 ### Compare View (step 6)
