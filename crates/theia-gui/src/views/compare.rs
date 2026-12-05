@@ -14,7 +14,7 @@ use super::{Action, Current, Frame, PaneDraw, compare_details, details};
 use crate::compare::{Alignment, Comparison, Layout, letter};
 use crate::folder;
 use crate::icons::Icon;
-use crate::session::{CompareTab, Page};
+use crate::session::CompareTab;
 use crate::theme::{self, Accent, tone};
 use crate::viewport::{Area, KEY_STEP, Viewport, WHEEL_STEP};
 use crate::widgets;
@@ -34,7 +34,7 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
     // Out of the session while the frame works on it, so the comparison
     // and the rest of the frame can be borrowed apart.
     let Some(mut comparison) = frame.session.comparison.take() else {
-        frame.session.page = Page::Image;
+        frame.session.leave_compare();
         return;
     };
     keys(ui.ctx(), frame, &mut comparison);
@@ -114,7 +114,7 @@ fn keys(ctx: &Context, frame: &mut Frame<'_>, comparison: &mut Comparison) {
 }
 
 /// Esc: close the options box, then leave flipping, then full screen,
-/// then go back to the image view.
+/// then go back to the library or the image view, whichever opened compare.
 fn go_back(frame: &mut Frame<'_>, comparison: &mut Comparison) {
     if comparison.options.is_some() {
         comparison.options = None;
@@ -123,7 +123,7 @@ fn go_back(frame: &mut Frame<'_>, comparison: &mut Comparison) {
     } else if frame.fullscreen {
         frame.actions.push(Action::SetFullscreen(false));
     } else {
-        frame.session.page = Page::Image;
+        frame.session.leave_compare();
     }
 }
 
@@ -1375,7 +1375,7 @@ mod tests {
     use super::*;
     use crate::library::Library;
     use crate::loader::LoadedImage;
-    use crate::session::Session;
+    use crate::session::{Page, Session};
     use crate::views::{Compared, Stats};
 
     /// A small gray image of a size, named `name`.

@@ -2251,6 +2251,12 @@ mod tests {
         compare(&mut Frame::test(&mut session, &mut library, &thumbs));
         assert_eq!(session.page, Page::Compare);
         assert_eq!(session.marks(), [images[0].as_path(), images[2].as_path()]);
+        // Going back returns to the library, and so does unmarking all.
+        session.leave_compare();
+        assert_eq!(session.page, Page::Library);
+        session.show_compare();
+        session.clear_marks();
+        assert_eq!(session.page, Page::Library);
     }
 
     #[test]

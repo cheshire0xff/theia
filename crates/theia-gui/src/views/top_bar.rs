@@ -251,7 +251,7 @@ pub fn show<L>(
         Some(Tab::Image) => frame.session.page = Page::Image,
         Some(Tab::Compare) => {
             if marks >= 2 {
-                frame.session.page = Page::Compare;
+                frame.session.show_compare();
             } else if current == Tab::Library {
                 super::library::compare(frame);
             } else {

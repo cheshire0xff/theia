@@ -410,7 +410,7 @@ comparison is a few chosen shots, not a folder.
 | Space | | flip: the next image | |
 | Shift+Space | | flip: the previous image | |
 | Enter | | | open |
-| Esc, mouse back | back to the library | back to the image | Esc clears the filter |
+| Esc, mouse back | back to the library | back to where compare was opened: the image or the library | Esc clears the filter |
 | F11 | full screen | full screen | |
 | Ctrl+O / Ctrl+Shift+O | open an image, a folder | same | same |
 | Drop files | open | add to the comparison | open |
