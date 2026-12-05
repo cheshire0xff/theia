@@ -18,6 +18,7 @@ mod session;
 mod theme;
 mod thumbs;
 mod timings;
+mod title_bar;
 mod viewport;
 mod views;
 mod watcher;

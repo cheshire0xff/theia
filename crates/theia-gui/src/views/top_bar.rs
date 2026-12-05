@@ -157,8 +157,8 @@ impl Tabs {
                 if on {
                     ui.painter().rect_filled(
                         Rect::from_min_max(
-                            pos2(rect.left(), rect.bottom() - 2.0),
-                            pos2(rect.right(), rect.bottom() + 1.0),
+                            pos2(rect.left(), rect.bottom() - 3.0),
+                            rect.right_bottom(),
                         ),
                         CornerRadius::same(2),
                         self.accent.color,
@@ -232,26 +232,33 @@ pub fn show<L>(
                 );
             }
             let narrow = ui.available_width() < NARROW;
-            let ((clicked, left), ()) = egui::Sides::new().shrink_left().truncate().show(
-                ui,
-                |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let clicked = tabs.show(ui, narrow);
-                    if current == Tab::Library {
-                        go_to::field(ui, accent, &mut go_to);
-                    } else {
-                        go_to::icon(ui, accent, &mut go_to);
-                    }
-                    (clicked, left(ui, narrow))
-                },
-                |ui| {
-                    // Laid out right to left.
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    output_status(ui, output, sdr_white, narrow);
-                    widgets::bar_separator(ui);
-                    right(ui, frame, narrow);
-                },
-            );
+            // The bar's full height: the tabs reach its bottom line and the
+            // rest is centered in it. Sides alone is one control tall.
+            let height = ui.available_height();
+            let ((clicked, left), ()) = egui::Sides::new()
+                .height(height)
+                .shrink_left()
+                .truncate()
+                .show(
+                    ui,
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let clicked = tabs.show(ui, narrow);
+                        if current == Tab::Library {
+                            go_to::field(ui, accent, &mut go_to);
+                        } else {
+                            go_to::icon(ui, accent, &mut go_to);
+                        }
+                        (clicked, left(ui, narrow))
+                    },
+                    |ui| {
+                        // Laid out right to left.
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        output_status(ui, output, sdr_white, narrow);
+                        widgets::bar_separator(ui);
+                        right(ui, frame, narrow);
+                    },
+                );
             (clicked, left)
         })
         .inner;
