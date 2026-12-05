@@ -6,6 +6,7 @@ mod display_info;
 mod folder;
 mod gpu;
 mod icons;
+mod indexer;
 mod inspect;
 mod library;
 mod loader;

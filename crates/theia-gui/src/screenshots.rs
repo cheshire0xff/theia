@@ -95,6 +95,8 @@ struct Shooter {
     textures: Vec<GfxTexture>,
     /// Each test picture's thumbnail and what it measured.
     thumbnails: Vec<(GfxTexture, Facts)>,
+    /// Each test picture as Go to folder's SDR cover.
+    covers: Vec<egui::ColorImage>,
     renderer: Renderer,
     folder: PathBuf,
     /// The library the next shots show.
@@ -155,6 +157,7 @@ impl Shooter {
                     .expect("fits")
             })
             .collect();
+        let mut covers = Vec::new();
         let thumbnails = images
             .iter()
             .map(|loaded| {
@@ -169,6 +172,7 @@ impl Shooter {
                 let texture = renderer
                     .upload_thumbnail(&device, &queue, facts.size, &pixels)
                     .expect("fits");
+                covers.push(crate::thumbs::sdr_picture(&facts, &pixels, 203.0, 128));
                 (texture, facts)
             })
             .collect();
@@ -180,6 +184,7 @@ impl Shooter {
             analyses,
             textures,
             thumbnails,
+            covers,
             renderer,
             folder,
             library: Library::default(),
@@ -262,6 +267,31 @@ impl Shooter {
             images: images.clone(),
             error: None,
         });
+        // Go to folder's index: the opened folders, their subfolders, and
+        // an old PC's Cyberpunk 2077 opened too, so two share a name.
+        let old = PathBuf::from(r"E:\Old PC\Captures\Cyberpunk 2077");
+        let cover = |index: usize| Some(images[index].path.clone());
+        library.opened.push(old.clone());
+        library.index = Some(crate::library::FolderIndex {
+            opened: library.opened.clone(),
+            folders: subfolders
+                .iter()
+                .cloned()
+                .chain([
+                    folder_tile(opened[0].clone(), 14, 2, cover(13)),
+                    folder_tile(opened[1].clone(), 230, 0, cover(1)),
+                    folder_tile(opened[2].clone(), 88, 0, cover(2)),
+                    folder_tile(old.join("Photo mode"), 95, 0, cover(6)),
+                    folder_tile(old.clone(), 31, 1, cover(7)),
+                ])
+                .collect(),
+        });
+        library.recent = vec![
+            opened[2].clone(),
+            cyberpunk.join("Photo mode"),
+            opened[1].clone(),
+            old.join("Photo mode"),
+        ];
         self.library = library;
         self.home_listing = Some(Listing {
             place: Place::Home,
@@ -380,6 +410,19 @@ impl Shooter {
             view_formats: &[],
         });
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        // Go to folder's covers, as the app makes them.
+        let covers: HashMap<PathBuf, egui::TextureHandle> = self
+            .pictures
+            .iter()
+            .map(|(path, picture)| {
+                let texture = ctx.load_texture(
+                    path.display().to_string(),
+                    self.covers[*picture].clone(),
+                    egui::TextureOptions::LINEAR,
+                );
+                (path.clone(), texture)
+            })
+            .collect();
         // Icons load in the first frames; then the given ones.
         let mut all = vec![Vec::new(), Vec::new()];
         all.extend(frames);
@@ -404,6 +447,7 @@ impl Shooter {
             let analyses = &self.analyses;
             let library = &mut self.library;
             let thumbs = &self.thumbs;
+            let covers = &covers;
             let making = self.making;
             let mut panes = Vec::new();
             let mut thumb_draws = Vec::new();
@@ -439,6 +483,7 @@ impl Shooter {
                     system_sdr_white: true,
                     compared,
                     making,
+                    covers,
                     ..Frame::test(&mut *session, &mut *library, thumbs)
                 };
                 views::show(ui, &mut frame);
@@ -687,6 +732,81 @@ fn library_screenshots() {
     // Nothing matches.
     shooter.library.filter = "benchmark 4".to_owned();
     shooter.shoot("library-filter-none", &mut session, size, 1.0, Vec::new());
+
+    // Go to folder from Ctrl+P: the recent folders.
+    shooter.fill_library();
+    let mut session = shooter.library_session(&[]);
+    let ctrl_p = vec![Event::Key {
+        key: Key::P,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    }];
+    shooter.shoot(
+        "library-go-to",
+        &mut session,
+        size,
+        1.0,
+        vec![ctrl_p.clone(), Vec::new()],
+    );
+    // A name typed: both opened Cyberpunk 2077 folders have labels.
+    shooter.library.go_to = Default::default();
+    shooter.shoot(
+        "library-go-to-search",
+        &mut session,
+        size,
+        1.0,
+        vec![
+            ctrl_p.clone(),
+            vec![Event::Text("photo".to_owned())],
+            key(Key::ArrowDown),
+        ],
+    );
+    // A pasted path outside the library, in the narrowest window.
+    shooter.library.go_to = Default::default();
+    shooter.shoot(
+        "library-go-to-path",
+        &mut session,
+        [720.0, 480.0],
+        1.0,
+        vec![
+            ctrl_p.clone(),
+            vec![Event::Paste(r#""F:\Exports\Benchmarks""#.to_owned())],
+        ],
+    );
+    // In the image view, from its icon: the list has its own field.
+    let mut image = shooter.library_session(&[]);
+    image.view(
+        Some(PathBuf::from(r"D:\Captures\Cyberpunk 2077")),
+        shooter
+            .images
+            .iter()
+            .map(|loaded| loaded.image.path.clone())
+            .collect(),
+        0,
+    );
+    shooter.library.go_to = Default::default();
+    shooter.shoot(
+        "image-go-to",
+        &mut image,
+        size,
+        1.0,
+        vec![
+            ctrl_p.clone(),
+            Vec::new(),
+            vec![Event::Text("cyb".to_owned())],
+        ],
+    );
+    // No match.
+    shooter.library.go_to = Default::default();
+    shooter.shoot(
+        "library-go-to-none",
+        &mut session,
+        size,
+        1.0,
+        vec![ctrl_p, vec![Event::Text("zzz".to_owned())]],
+    );
 
     // The narrowest window, at the largest tiles.
     shooter.fill_library();

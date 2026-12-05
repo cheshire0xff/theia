@@ -3,6 +3,7 @@
 mod compare;
 mod compare_details;
 mod details;
+mod go_to;
 mod histogram;
 mod image;
 mod library;
@@ -82,6 +83,9 @@ pub struct Frame<'a> {
     pub library: &'a mut Library,
     /// The thumbnails known, by path.
     pub thumbs: &'a HashMap<PathBuf, Thumb>,
+    /// Go to folder's covers in SDR, by path: its list floats over the
+    /// library, where thumbnails drawn beneath the UI can't show.
+    pub covers: &'a HashMap<PathBuf, egui::TextureHandle>,
     /// Thumbnails made of those the place needs: done and in all, while
     /// some are still being made.
     pub making: Option<[usize; 2]>,
@@ -118,6 +122,8 @@ pub struct Frame<'a> {
     pub thumb_draws: Vec<ThumbDraw>,
     /// Thumbnails the library wants soon: those on screen or near it.
     pub thumbs_wanted: Vec<PathBuf>,
+    /// The covers Go to folder shows this frame, made or not.
+    pub covers_shown: Vec<PathBuf>,
 }
 
 /// Things a view asks the app to do after the frame.
@@ -144,6 +150,7 @@ impl<'a> Frame<'a> {
             session,
             library,
             thumbs,
+            covers: Box::leak(Box::default()),
             making: None,
             current: Current::None,
             stats: Stats::Measuring,
@@ -162,6 +169,7 @@ impl<'a> Frame<'a> {
             panes: Vec::new(),
             thumb_draws: Vec::new(),
             thumbs_wanted: Vec::new(),
+            covers_shown: Vec::new(),
         }
     }
 }
@@ -178,11 +186,13 @@ impl Frame<'_> {
 
 pub fn show(ui: &mut egui::Ui, frame: &mut Frame<'_>) {
     shortcuts(ui.ctx(), frame);
+    go_to::keys(ui.ctx(), frame);
     match frame.session.page {
         Page::Library => library::show(ui, frame),
         Page::Image => image::show(ui, frame),
         Page::Compare => compare::show(ui, frame),
     }
+    go_to::panel(ui, frame);
 }
 
 /// Keys that work on every page.
@@ -190,6 +200,10 @@ fn shortcuts(ctx: &egui::Context, frame: &mut Frame<'_>) {
     use egui::{Key, KeyboardShortcut, Modifiers};
     let open_folder = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::O);
     let open_image = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
+    let go_to = KeyboardShortcut::new(Modifiers::COMMAND, Key::P);
+    if ctx.input_mut(|input| input.consume_shortcut(&go_to)) {
+        go_to::open_by_key(frame);
+    }
     ctx.input_mut(|input| {
         if input.consume_shortcut(&open_folder) {
             frame.actions.push(Action::OpenFolderDialog);

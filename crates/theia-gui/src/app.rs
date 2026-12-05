@@ -29,6 +29,7 @@ use winit::window::{Fullscreen, WindowAttributes, WindowId};
 use crate::app_icon;
 use crate::display_info::{self, DisplayInfo};
 use crate::gpu::{FrameDraw, Gpu, ImageDraw};
+use crate::indexer::Indexer;
 use crate::library::{Library, Place};
 use crate::loader::{Analyzer, LoadedImage, Loader, Measured, ThumbJob, Thumbed};
 use crate::repaint_loop::{self, RepaintLoop};
@@ -48,6 +49,10 @@ const THUMBNAIL_TEXTURES: usize = 256 << 20;
 /// Decoded images kept beyond those wanted, in bytes, once in RAM and once
 /// on the GPU (NFR-2.1): about 15 4K captures, so going back is instant.
 const IMAGE_MEMORY: usize = 1 << 30;
+/// Go to folder's covers kept beyond those it shows.
+const COVERS_KEPT: usize = 64;
+/// A cover's width in pixels at least: 64 points, at twice the scale.
+const COVER_WIDTH: usize = 128;
 
 /// Events sent to the event loop from other threads.
 #[derive(Clone, Copy, Debug)]
@@ -58,6 +63,8 @@ pub enum AppEvent {
     Measured,
     /// The library's place was read, and differs from before.
     Listed,
+    /// Go to folder's index was read.
+    Indexed,
 }
 
 /// A decoded image, uploaded and ready to show, or why it can't be.
@@ -149,6 +156,16 @@ struct Running {
     library_file: Option<PathBuf>,
     library_saved: String,
     watcher: Watcher,
+    indexer: Indexer,
+    /// The opened folders the index was last asked for.
+    index_asked: Vec<PathBuf>,
+    /// Go to folder's covers, in SDR, and the frame each was last wanted.
+    covers: HashMap<PathBuf, egui::TextureHandle>,
+    cover_used: HashMap<PathBuf, u64>,
+    /// The covers asked for in the last frame, made when they arrive.
+    covers_wanted: HashSet<PathBuf>,
+    /// The SDR white the covers were made at.
+    covers_white: f32,
     /// The thumbnails known, as the views see them.
     thumbs: HashMap<PathBuf, Thumb>,
     /// The version of each file its thumbnail is of.
@@ -221,12 +238,19 @@ impl ApplicationHandler<AppEvent> for App {
         let watcher = Watcher::new(move || {
             proxy.send_event(AppEvent::Listed).ok();
         });
+        let proxy = self.proxy.clone();
+        let indexer = Indexer::new(move || {
+            proxy.send_event(AppEvent::Indexed).ok();
+        });
         let library_file = dirs::config_dir().map(|dir| dir.join("library.txt"));
         let library = library_file
             .as_deref()
             .map(Library::load)
             .unwrap_or_default();
         let library_saved = library.to_text();
+        // Go to folder's index is read at start, so it is ready when asked.
+        indexer.read(&library.opened);
+        let index_asked = library.opened.clone();
         let mut running = Running {
             gpu,
             egui,
@@ -252,6 +276,12 @@ impl ApplicationHandler<AppEvent> for App {
             library_file,
             library_saved,
             watcher,
+            indexer,
+            index_asked,
+            covers: HashMap::new(),
+            cover_used: HashMap::new(),
+            covers_wanted: HashSet::new(),
+            covers_white: sdr_white_nits,
             thumbs: HashMap::new(),
             thumb_stamps: HashMap::new(),
             thumb_textures: HashMap::new(),
@@ -348,6 +378,12 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Measured => {
                 running.receive_measured();
                 running.redraw("measured");
+            }
+            AppEvent::Indexed => {
+                if let Some(index) = running.indexer.try_next() {
+                    running.library.index = Some(index);
+                    running.redraw("indexed");
+                }
             }
         }
     }
@@ -513,6 +549,8 @@ impl Running {
         self.thumbs.remove(path);
         self.thumb_stamps.remove(path);
         self.thumb_textures.remove(path);
+        self.covers.remove(path);
+        self.cover_used.remove(path);
     }
 
     fn receive_thumbnails(&mut self) {
@@ -539,6 +577,23 @@ impl Running {
             }
             let thumb = match made.entry {
                 Entry::Made { facts, pixels } => {
+                    if let Some(pixels) = &pixels
+                        && self.covers_wanted.contains(&path)
+                    {
+                        let picture = thumbs::sdr_picture(
+                            &facts,
+                            pixels,
+                            self.session.viewing.sdr_white_nits,
+                            COVER_WIDTH,
+                        );
+                        let texture = self.egui.load_texture(
+                            format!("cover {}", path.display()),
+                            picture,
+                            egui::TextureOptions::LINEAR,
+                        );
+                        self.covers.insert(path.clone(), texture);
+                        self.cover_used.insert(path.clone(), self.frames);
+                    }
                     if let Some(pixels) = pixels {
                         match self.gpu.upload_thumbnail(facts.size, &pixels) {
                             Ok(texture) => {
@@ -598,9 +653,10 @@ impl Running {
         }
     }
 
-    /// Ask the loader for the thumbnails the library shows or will soon,
-    /// with their pixels, then the facts of the rest of its place.
-    fn request_thumbnails(&mut self, wanted: &[PathBuf]) {
+    /// Ask the loader for the covers Go to folder shows and doesn't have
+    /// and the thumbnails the library shows or will soon, with their
+    /// pixels, then the facts of the rest of its place.
+    fn request_thumbnails(&mut self, wanted: &[PathBuf], covers: &[PathBuf]) {
         for path in wanted {
             if let Some(thumb) = self.thumb_textures.get_mut(path) {
                 thumb.used = self.frames;
@@ -608,6 +664,17 @@ impl Running {
         }
         let mut jobs = Vec::new();
         let mut asked = HashSet::new();
+        self.covers_wanted.clear();
+        for path in covers {
+            let failed = matches!(self.thumbs.get(path), Some(Thumb::Failed(_)));
+            if !self.covers.contains_key(path) && !failed && asked.insert(path) {
+                self.covers_wanted.insert(path.clone());
+                jobs.push(ThumbJob {
+                    path: path.clone(),
+                    pixels: true,
+                });
+            }
+        }
         for path in wanted {
             let ready = matches!(
                 self.thumbs.get(path),
@@ -636,6 +703,40 @@ impl Running {
         if jobs != self.thumbs_requested {
             self.loader.request_thumbnails(jobs.clone());
             self.thumbs_requested = jobs;
+        }
+    }
+
+    /// Go to folder's covers: made again when SDR white changes, and those
+    /// longest unwanted let go of past [`COVERS_KEPT`]. `shown` are the
+    /// covers it shows this frame.
+    fn keep_covers(&mut self, shown: &[PathBuf]) {
+        let white = self.session.viewing.sdr_white_nits;
+        if white != self.covers_white {
+            self.covers_white = white;
+            self.covers.clear();
+            self.cover_used.clear();
+        }
+        for path in shown {
+            if let Some(used) = self.cover_used.get_mut(path) {
+                *used = self.frames;
+            }
+        }
+        if self.covers.len() <= COVERS_KEPT {
+            return;
+        }
+        let mut unseen: Vec<(u64, PathBuf)> = self
+            .cover_used
+            .iter()
+            .filter(|(_, used)| **used < self.frames)
+            .map(|(path, used)| (*used, path.clone()))
+            .collect();
+        unseen.sort();
+        for (_, path) in unseen {
+            if self.covers.len() <= COVERS_KEPT {
+                break;
+            }
+            self.covers.remove(&path);
+            self.cover_used.remove(&path);
         }
     }
 
@@ -857,6 +958,7 @@ impl Running {
             session: &mut self.session,
             library: &mut self.library,
             thumbs: &self.thumbs,
+            covers: &self.covers,
             making,
             current,
             stats,
@@ -876,6 +978,7 @@ impl Running {
             panes: Vec::new(),
             thumb_draws: Vec::new(),
             thumbs_wanted: Vec::new(),
+            covers_shown: Vec::new(),
         };
         let mut full_output = self.egui.run_ui(raw_input, |ui| views::show(ui, &mut view));
         let causes = self.egui.repaint_causes();
@@ -888,6 +991,7 @@ impl Running {
         let panes = std::mem::take(&mut view.panes);
         let thumb_draws = std::mem::take(&mut view.thumb_draws);
         let thumbs_wanted = std::mem::take(&mut view.thumbs_wanted);
+        let covers_shown = std::mem::take(&mut view.covers_shown);
         drop(view);
 
         self.egui_state.handle_platform_output(
@@ -904,7 +1008,12 @@ impl Running {
         self.measure_shown();
         self.watcher
             .watch(&self.library.place, &self.library.opened);
-        self.request_thumbnails(&thumbs_wanted);
+        if self.library.go_to.take_reindex() || self.index_asked != self.library.opened {
+            self.indexer.read(&self.library.opened);
+            self.index_asked = self.library.opened.clone();
+        }
+        self.keep_covers(&covers_shown);
+        self.request_thumbnails(&thumbs_wanted, &covers_shown);
         self.save_library();
 
         let ui = started.elapsed();

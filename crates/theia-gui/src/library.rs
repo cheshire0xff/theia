@@ -1,12 +1,16 @@
 //! The library (FR-4.1): the folders opened, kept between runs, and the
 //! place being browsed, either All folders or a folder inside one of them,
-//! with how its tiles are sorted, filtered and sized. See
-//! docs/design/README.md, Library.
+//! with how its tiles are sorted, filtered and sized. Go to folder's index,
+//! recent folders and matching are here too, away from the UI. See
+//! docs/design/README.md, Library and Go to Folder.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::ops::Range;
+use std::path::{Component, Path, PathBuf};
+use std::sync::LazyLock;
 
 use crate::folder::{self, natural_order};
 use crate::thumbs::nanos;
@@ -304,6 +308,11 @@ pub struct Library {
     /// The grid's width in the last frame, for the size slider drawn
     /// before it.
     pub grid_width: f32,
+    /// The folders visited, at any depth, most recent first.
+    pub recent: Vec<PathBuf>,
+    /// Every folder with images under the opened folders, once read.
+    pub index: Option<FolderIndex>,
+    pub go_to: GoTo,
 }
 
 impl Default for Library {
@@ -323,6 +332,9 @@ impl Default for Library {
             seen: None,
             columns: 1,
             grid_width: 0.0,
+            recent: Vec::new(),
+            index: None,
+            go_to: GoTo::default(),
         }
     }
 }
@@ -354,10 +366,16 @@ impl Library {
         self.go(Place::Folder(path));
     }
 
-    /// Browse a place. The filter belongs to the folder it was typed in.
+    /// Browse a place. The filter belongs to the folder it was typed in. A
+    /// folder becomes the most recent visit.
     pub fn go(&mut self, place: Place) {
         if place != self.place {
             self.filter.clear();
+            if let Place::Folder(path) = &place {
+                self.recent.retain(|visited| visited != path);
+                self.recent.insert(0, path.clone());
+                self.recent.truncate(RECENT_KEPT);
+            }
             self.place = place;
         }
     }
@@ -378,6 +396,9 @@ impl Library {
     /// Take a folder off All folders. Its files stay.
     pub fn forget(&mut self, root: &Path) {
         self.opened.retain(|opened| opened != root);
+        let opened = &self.opened;
+        self.recent
+            .retain(|visited| opened.iter().any(|root| visited.starts_with(root)));
         if let Place::Folder(path) = &self.place
             && path.starts_with(root)
             && self.root_of(path).is_none()
@@ -387,7 +408,8 @@ impl Library {
     }
 
     /// The path from the opened folder to the place: each folder's name
-    /// and path, the opened folder first.
+    /// and path, the opened folder first, with its label when another
+    /// opened folder has the same name.
     pub fn trail(&self) -> Vec<(String, PathBuf)> {
         let Place::Folder(path) = &self.place else {
             return Vec::new();
@@ -395,7 +417,7 @@ impl Library {
         let Some(root) = self.root_of(path) else {
             return vec![(folder::file_name(path), path.clone())];
         };
-        let mut trail = vec![(folder::file_name(root), root.clone())];
+        let mut trail = vec![(root_label(&self.opened, root), root.clone())];
         let mut at = root.clone();
         if let Ok(inside) = path.strip_prefix(root) {
             for part in inside.components() {
@@ -465,10 +487,13 @@ impl Library {
     /// The library as saved between runs.
     pub fn to_text(&self) -> String {
         let mut text = String::from(
-            "# Theia's library: the folders opened, most recent first, and how it was left.\n",
+            "# Theia's library: the folders opened and those visited, most recent first, and how it was left.\n",
         );
         for folder in &self.opened {
             text.push_str(&format!("folder={}\n", folder.display()));
+        }
+        for folder in &self.recent {
+            text.push_str(&format!("recent={}\n", folder.display()));
         }
         if let Place::Folder(path) = &self.place {
             text.push_str(&format!("place={}\n", path.display()));
@@ -483,7 +508,8 @@ impl Library {
     }
 
     /// The library saved by [`Self::to_text`]. Lines it doesn't know are
-    /// skipped, and a place outside every opened folder is dropped.
+    /// skipped, and a place or visit outside every opened folder is
+    /// dropped.
     pub fn from_text(text: &str) -> Self {
         let mut library = Self::default();
         for line in text.lines() {
@@ -492,6 +518,9 @@ impl Library {
             };
             match key {
                 "folder" if !value.is_empty() => library.opened.push(PathBuf::from(value)),
+                "recent" if !value.is_empty() && library.recent.len() < RECENT_KEPT => {
+                    library.recent.push(PathBuf::from(value));
+                }
                 "place" if !value.is_empty() => library.place = Place::Folder(PathBuf::from(value)),
                 "sort" => {
                     if let Some(sort) = Sort::ALL.into_iter().find(|sort| sort.key() == value) {
@@ -512,6 +541,10 @@ impl Library {
         {
             library.place = Place::Home;
         }
+        let opened = &library.opened;
+        library
+            .recent
+            .retain(|visited| opened.iter().any(|root| visited.starts_with(root)));
         library
     }
 
@@ -522,6 +555,582 @@ impl Library {
             Err(_) => Self::default(),
         }
     }
+}
+
+/// The visits kept, for the recent rows and to break ties.
+const RECENT_KEPT: usize = 50;
+/// The recent rows Go to folder shows with nothing typed.
+pub const RECENT_SHOWN: usize = 8;
+/// Folders this deep aren't indexed: a guard against a loop the link
+/// checks miss.
+const INDEX_DEPTH: usize = 64;
+
+/// Every folder with images, at any depth, under the opened folders, for
+/// Go to folder. The opened folders are in it even when empty or gone.
+/// Hidden folders are skipped, and links and junctions aren't followed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FolderIndex {
+    /// The opened folders it was read for.
+    pub opened: Vec<PathBuf>,
+    /// Each folder's tile, with its cover from any depth.
+    pub folders: Vec<FolderTile>,
+}
+
+impl FolderIndex {
+    pub fn read(opened: &[PathBuf]) -> Self {
+        let mut folders = Vec::new();
+        for root in opened {
+            let tile = index_folder(root, 0, &mut folders).unwrap_or_else(|error| FolderTile {
+                path: root.clone(),
+                images: 0,
+                folders: 0,
+                cover: None,
+                newest: 0,
+                error: Some(error.to_string()),
+            });
+            folders.push(tile);
+        }
+        Self {
+            opened: opened.to_vec(),
+            folders,
+        }
+    }
+}
+
+/// A folder's tile, adding it and every folder with images under it to
+/// `index`, subfolders first.
+fn index_folder(path: &Path, depth: usize, index: &mut Vec<FolderTile>) -> io::Result<FolderTile> {
+    // read_folder doesn't follow links or junctions: a directory entry's
+    // own metadata calls them neither folders nor files.
+    let (folders, images) = read_folder(path)?;
+    let newest_image = images.iter().max_by_key(|image| image.modified);
+    let mut tile = FolderTile {
+        path: path.to_owned(),
+        images: images.len(),
+        folders: 0,
+        cover: newest_image.map(|image| image.path.clone()),
+        newest: newest_image.map_or(0, |image| image.modified),
+        error: None,
+    };
+    if depth >= INDEX_DEPTH {
+        return Ok(tile);
+    }
+    for folder in folders {
+        let Ok(sub) = index_folder(&folder, depth + 1, index) else {
+            continue;
+        };
+        if sub.images == 0 && sub.folders == 0 {
+            continue;
+        }
+        tile.folders += 1;
+        if sub.cover.is_some() && sub.newest >= tile.newest {
+            tile.newest = sub.newest;
+            tile.cover = sub.cover.clone();
+        }
+        index.push(sub);
+    }
+    Ok(tile)
+}
+
+/// Go to folder while it is open. See docs/design/README.md, Go to Folder.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GoTo {
+    pub open: bool,
+    pub query: String,
+    /// The row picked by the arrows or the pointer.
+    pub selected: usize,
+    /// Opened by Ctrl+P: the field shows the focus ring.
+    pub by_key: bool,
+    /// Why the folder chosen couldn't be opened.
+    pub error: Option<String>,
+    /// Scroll the row picked into view.
+    pub reveal: bool,
+    /// Read the index again; the app takes it.
+    pub reindex: bool,
+}
+
+impl GoTo {
+    /// Open it with `query` typed in.
+    pub fn show(&mut self, query: &str, by_key: bool) {
+        *self = Self {
+            open: true,
+            query: query.to_owned(),
+            by_key,
+            reindex: true,
+            ..Self::default()
+        };
+    }
+
+    pub fn close(&mut self) {
+        let reindex = self.reindex;
+        *self = Self {
+            reindex,
+            ..Self::default()
+        };
+    }
+
+    /// Whether the app should read the index again, once.
+    pub fn take_reindex(&mut self) -> bool {
+        std::mem::take(&mut self.reindex)
+    }
+}
+
+/// A row of Go to folder's list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GoToRow {
+    pub path: PathBuf,
+    /// Its name, or "Open folder".
+    pub name: String,
+    /// Where in the name the words typed are, as byte ranges.
+    pub name_hits: Vec<Range<usize>>,
+    /// Where it is: its opened folder and any folders between, or for an
+    /// opened folder, its parent on disk.
+    pub place: String,
+    pub place_hits: Vec<Range<usize>>,
+    /// "88 images", "Current folder", or what opening it does.
+    pub count: String,
+    pub cover: Option<PathBuf>,
+    /// A folder the index doesn't have, opened as Open folder… does.
+    pub opens: bool,
+}
+
+/// What Go to folder lists for the text typed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GoToList {
+    /// "Recent", or "All folders" before anything was visited, with
+    /// nothing typed.
+    pub heading: Option<&'static str>,
+    pub rows: Vec<GoToRow>,
+    /// The folders it looks through.
+    pub folders: usize,
+}
+
+/// A folder each word typed matched.
+struct Found<'a> {
+    points: u32,
+    /// Its place among the recent visits, `usize::MAX` if not visited.
+    rank: usize,
+    name: String,
+    tile: &'a FolderTile,
+    /// The bytes of its name and place matched.
+    in_name: Vec<usize>,
+    in_place: Vec<usize>,
+}
+
+/// A match's points: the whole name, then a match at the name's start, at
+/// a word's start, inside a word, spread out, and in the path only.
+const WHOLE_NAME: u32 = 100;
+const NAME_START: u32 = 60;
+const WORD_START: u32 = 50;
+const INSIDE_WORD: u32 = 40;
+const SPREAD_OUT: u32 = 20;
+const IN_PATH: u32 = 10;
+
+impl Library {
+    /// Go to folder's list for `query`: the recent folders with nothing
+    /// typed, the one folder of a pasted path, or every folder each word
+    /// matches, best first.
+    pub fn go_to_list(&self, query: &str) -> GoToList {
+        let folders: Vec<&FolderTile> = self
+            .index
+            .iter()
+            .flat_map(|index| &index.folders)
+            .filter(|tile| self.root_of(&tile.path).is_some())
+            .collect();
+        let mut list = GoToList {
+            folders: folders.len(),
+            ..GoToList::default()
+        };
+        let current = match &self.place {
+            Place::Folder(path) => Some(path.as_path()),
+            Place::Home => None,
+        };
+        let typed = query.trim();
+        if let Some(path) = pasted_path(typed) {
+            let known = folders.iter().find(|tile| same_path(&tile.path, &path));
+            list.rows.push(match known {
+                Some(tile) => self.go_to_row(tile, current, &[], &[]),
+                None => GoToRow {
+                    name: "Open folder".to_owned(),
+                    name_hits: Vec::new(),
+                    place: path.display().to_string(),
+                    place_hits: Vec::new(),
+                    count: if self.root_of(&path).is_none() {
+                        "Adds it to All folders".to_owned()
+                    } else {
+                        String::new()
+                    },
+                    cover: None,
+                    opens: true,
+                    path,
+                },
+            });
+            return list;
+        }
+        if typed.is_empty() {
+            let by_path: HashMap<&Path, &FolderTile> = folders
+                .iter()
+                .map(|tile| (tile.path.as_path(), *tile))
+                .collect();
+            list.rows = self
+                .recent
+                .iter()
+                .filter(|visited| Some(visited.as_path()) != current)
+                .filter_map(|visited| by_path.get(visited.as_path()))
+                .take(RECENT_SHOWN)
+                .map(|tile| self.go_to_row(tile, current, &[], &[]))
+                .collect();
+            if list.rows.is_empty() {
+                // Nothing visited yet: the opened folders.
+                list.rows = self
+                    .opened
+                    .iter()
+                    .filter_map(|root| by_path.get(root.as_path()))
+                    .map(|tile| self.go_to_row(tile, current, &[], &[]))
+                    .collect();
+                list.heading = (!list.rows.is_empty()).then_some("All folders");
+            } else {
+                list.heading = Some("Recent");
+            }
+            return list;
+        }
+        let terms: Vec<Vec<char>> = typed
+            .split_whitespace()
+            .map(|term| fold(term).chars)
+            .collect();
+        let joined: Vec<char> = fold(&terms_text(typed)).chars;
+        let recent: HashMap<&Path, usize> = self
+            .recent
+            .iter()
+            .enumerate()
+            .map(|(rank, path)| (path.as_path(), rank))
+            .collect();
+        let mut found: Vec<Found<'_>> = folders
+            .iter()
+            .filter_map(|tile| {
+                let name = tile.name();
+                let place = self.place_of(&tile.path);
+                let folded_name = fold(&name);
+                let folded_place = fold(&place);
+                let mut points = 0;
+                let mut in_name = Vec::new();
+                let mut in_place = Vec::new();
+                for term in &terms {
+                    if let Some((score, hits)) = find(&folded_name.chars, term) {
+                        points += score;
+                        in_name.extend(hits.into_iter().map(|hit| folded_name.at[hit].clone()));
+                    } else {
+                        let (_, hits) = find(&folded_place.chars, term)?;
+                        points += IN_PATH;
+                        in_place.extend(hits.into_iter().map(|hit| folded_place.at[hit].clone()));
+                    }
+                }
+                if folded_name.chars == joined {
+                    points += WHOLE_NAME;
+                }
+                let rank = recent
+                    .get(tile.path.as_path())
+                    .copied()
+                    .unwrap_or(usize::MAX);
+                Some(Found {
+                    points,
+                    rank,
+                    name,
+                    tile,
+                    in_name: in_name.into_iter().flatten().collect(),
+                    in_place: in_place.into_iter().flatten().collect(),
+                })
+            })
+            .collect();
+        found.sort_by(|a, b| {
+            b.points
+                .cmp(&a.points)
+                .then(a.rank.cmp(&b.rank))
+                .then_with(|| natural_order(&a.name, &b.name))
+                .then_with(|| a.tile.path.cmp(&b.tile.path))
+        });
+        list.rows = found
+            .into_iter()
+            .map(|found| self.go_to_row(found.tile, current, &found.in_name, &found.in_place))
+            .collect();
+        list
+    }
+
+    /// A folder's row, with the bytes of its name and place to show in
+    /// bold.
+    fn go_to_row(
+        &self,
+        tile: &FolderTile,
+        current: Option<&Path>,
+        in_name: &[usize],
+        in_place: &[usize],
+    ) -> GoToRow {
+        GoToRow {
+            path: tile.path.clone(),
+            name: tile.name(),
+            name_hits: byte_runs(in_name),
+            place: self.place_of(&tile.path),
+            place_hits: byte_runs(in_place),
+            count: if current == Some(tile.path.as_path()) {
+                "Current folder".to_owned()
+            } else if tile.error.is_some() {
+                "Can't be read".to_owned()
+            } else {
+                tile.count()
+            },
+            cover: tile.cover.clone(),
+            opens: false,
+        }
+    }
+
+    /// Where a folder is, as Go to folder shows it: an opened folder's
+    /// parent on disk, or for one inside, its opened folder's label and
+    /// the folders between, "NVIDIA (D:) › Cyberpunk 2077".
+    fn place_of(&self, path: &Path) -> String {
+        match self.root_of(path) {
+            Some(root) if root != path => {
+                let mut parts = vec![root_label(&self.opened, root)];
+                if let Some(between) = path
+                    .strip_prefix(root)
+                    .ok()
+                    .and_then(|inside| inside.parent())
+                {
+                    parts.extend(
+                        between
+                            .components()
+                            .map(|part| part.as_os_str().to_string_lossy().into_owned()),
+                    );
+                }
+                parts.join(" › ")
+            }
+            _ => path
+                .parent()
+                .map(|parent| parent.display().to_string())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Go to a row's folder: one in the library becomes the place; one
+    /// outside it is opened, joining All folders. Fails when there is no
+    /// folder there.
+    pub fn go_to_folder(&mut self, row: &GoToRow) -> Result<(), String> {
+        if row.opens {
+            if !row.path.is_dir() {
+                return Err(format!("There is no folder at “{}”.", row.path.display()));
+            }
+            self.open_folder(&row.path);
+        } else {
+            self.go(Place::Folder(row.path.clone()));
+        }
+        self.focus = None;
+        Ok(())
+    }
+}
+
+/// An opened folder's name, and when another opened folder has the same
+/// name, the nearest part of its path where the two differ: "NVIDIA (D:)"
+/// and "NVIDIA (Old PC)".
+pub fn root_label(opened: &[PathBuf], root: &Path) -> String {
+    let name = folder::file_name(root);
+    let others: Vec<Vec<String>> = opened
+        .iter()
+        .filter(|other| other.as_path() != root && same_name(&folder::file_name(other), &name))
+        .map(|other| path_parts(other))
+        .collect();
+    if others.is_empty() {
+        return name;
+    }
+    let own = path_parts(root);
+    for back in 2..=own.len() {
+        let part = &own[own.len() - back];
+        let differs = others
+            .iter()
+            .all(|other| other.len() < back || !same_name(&other[other.len() - back], part));
+        if differs {
+            return format!("{name} ({part})");
+        }
+    }
+    root.display().to_string()
+}
+
+/// A path's parts: its drive or share, such as "D:", then each folder.
+fn path_parts(path: &Path) -> Vec<String> {
+    path.components()
+        .filter(|part| *part != Component::RootDir)
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Folder names as Windows compares them: case ignored.
+fn same_name(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// Whether two paths are the same folder: case ignored on Windows, and
+/// either slash.
+fn same_path(a: &Path, b: &Path) -> bool {
+    let text = |path: &Path| {
+        let text = path.to_string_lossy();
+        if cfg!(windows) {
+            text.replace('/', "\\").to_lowercase()
+        } else {
+            text.into_owned()
+        }
+    };
+    text(a) == text(b)
+}
+
+/// The folder typed, when the text is a path: on Windows it starts with a
+/// drive or `\\`, elsewhere with `/`. Quotes around it, as Explorer's Copy
+/// as path adds, and separators at its end are dropped.
+pub fn pasted_path(typed: &str) -> Option<PathBuf> {
+    let typed = typed.trim();
+    let typed = typed
+        .strip_prefix('"')
+        .and_then(|inner| inner.strip_suffix('"'))
+        .unwrap_or(typed)
+        .trim();
+    let bytes = typed.as_bytes();
+    // "D:" alone or before a separator: "D:shots" would be relative to the
+    // drive's current folder, so it is a search.
+    let drive = cfg!(windows)
+        && bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && bytes
+            .get(2)
+            .is_none_or(|&next| next == b'\\' || next == b'/');
+    let share = cfg!(windows) && (typed.starts_with(r"\\") || typed.starts_with("//"));
+    let rooted = !cfg!(windows) && typed.starts_with('/');
+    if !(drive || share || rooted) {
+        return None;
+    }
+    let trimmed = typed.trim_end_matches(['\\', '/']);
+    // A drive keeps its separator: "D:" alone is the drive's current folder.
+    let path = if drive && trimmed.len() == 2 {
+        format!("{trimmed}{}", std::path::MAIN_SEPARATOR)
+    } else if trimmed.is_empty() {
+        typed.to_owned()
+    } else {
+        trimmed.to_owned()
+    };
+    Some(PathBuf::from(path))
+}
+
+/// The words typed joined by single spaces.
+fn terms_text(typed: &str) -> String {
+    typed.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Text for matching: each character lower case and without its accent,
+/// with the bytes it came from.
+struct Folded {
+    chars: Vec<char>,
+    at: Vec<Range<usize>>,
+}
+
+fn fold(text: &str) -> Folded {
+    let mut folded = Folded {
+        chars: Vec::with_capacity(text.len()),
+        at: Vec::with_capacity(text.len()),
+    };
+    for (at, c) in text.char_indices() {
+        let end = at + c.len_utf8();
+        // A combining accent goes with the letter before it.
+        if ('\u{300}'..='\u{36f}').contains(&c) {
+            if let Some(last) = folded.at.last_mut() {
+                last.end = end;
+            }
+            continue;
+        }
+        folded.chars.push(fold_char(c));
+        folded.at.push(at..end);
+    }
+    folded
+}
+
+/// The base letters of U+00C0 to U+017F, lower case: Latin-1's and Latin
+/// Extended-A's accented letters, Polish ł included. Letters without a
+/// base, such as æ, stay.
+static BASE_LETTERS: LazyLock<Vec<char>> = LazyLock::new(|| {
+    concat!(
+        "aaaaaaæceeeeiiiidnooooo×ouuuuyþß",
+        "aaaaaaæceeeeiiiidnooooo÷ouuuuyþy",
+        "aaaaaaccccccccdd",
+        "ddeeeeeeeeeegggg",
+        "gggghhhhiiiiiiii",
+        "iiĳĳjjkkĸlllllll",
+        "lllnnnnnnnŋŋoooo",
+        "ooœœrrrrrrssssss",
+        "ssttttttuuuuuuuu",
+        "uuuuwwyyyzzzzzzs",
+    )
+    .chars()
+    .collect()
+});
+
+fn fold_char(c: char) -> char {
+    let lower = c.to_lowercase().next().unwrap_or(c);
+    match (lower as usize).checked_sub(0xc0) {
+        Some(at) if at < BASE_LETTERS.len() => BASE_LETTERS[at],
+        _ => lower,
+    }
+}
+
+/// Where a word typed is in folded text: its points and the characters it
+/// covers. A run of letters counts more than letters spread out, and a run
+/// at a word's start more than one inside a word.
+fn find(text: &[char], term: &[char]) -> Option<(u32, Vec<usize>)> {
+    if term.is_empty() {
+        return Some((0, Vec::new()));
+    }
+    let mut best: Option<(u32, usize)> = None;
+    if term.len() <= text.len() {
+        for at in 0..=text.len() - term.len() {
+            if text[at..at + term.len()] != *term {
+                continue;
+            }
+            let points = if at == 0 {
+                NAME_START
+            } else if !text[at - 1].is_alphanumeric() {
+                WORD_START
+            } else {
+                INSIDE_WORD
+            };
+            if best.is_none_or(|(most, _)| points > most) {
+                best = Some((points, at));
+            }
+            if points == NAME_START {
+                break;
+            }
+        }
+    }
+    if let Some((points, at)) = best {
+        return Some((points, (at..at + term.len()).collect()));
+    }
+    let mut hits = Vec::with_capacity(term.len());
+    let mut from = 0;
+    for &letter in term {
+        let at = from + text[from..].iter().position(|&each| each == letter)?;
+        hits.push(at);
+        from = at + 1;
+    }
+    Some((SPREAD_OUT, hits))
+}
+
+/// Bytes as sorted runs, for the parts to show in bold.
+fn byte_runs(bytes: &[usize]) -> Vec<Range<usize>> {
+    let mut sorted = bytes.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let mut runs: Vec<Range<usize>> = Vec::new();
+    for byte in sorted {
+        match runs.last_mut() {
+            Some(run) if run.end == byte => run.end = byte + 1,
+            _ => runs.push(byte..byte + 1),
+        }
+    }
+    runs
 }
 
 /// Whether a name contains the filter, case ignored.
@@ -752,6 +1361,376 @@ mod tests {
         // times is 2.4 notches.
         let pinch: isize = (0..10).map(|_| library.zoom_steps(1.05)).sum();
         assert_eq!(pinch, 2);
+    }
+
+    /// A folder on a drive: "D:\Videos" on Windows, "/d/Videos" elsewhere.
+    fn on(drive: char, rest: &str) -> PathBuf {
+        let mut path = if cfg!(windows) {
+            PathBuf::from(format!("{drive}:\\"))
+        } else {
+            PathBuf::from(format!("/{}", drive.to_ascii_lowercase()))
+        };
+        for part in rest.split('/') {
+            path.push(part);
+        }
+        path
+    }
+
+    fn tile(path: PathBuf, images: usize, folders: usize) -> FolderTile {
+        FolderTile {
+            path,
+            images,
+            folders,
+            cover: None,
+            newest: 0,
+            error: None,
+        }
+    }
+
+    /// The design's library: NVIDIA's games, hdr-comparisons and
+    /// Converted, indexed.
+    fn sample() -> Library {
+        let nvidia = on('D', "Videos/NVIDIA");
+        let comparisons = on('D', "Projects/hdr-comparisons");
+        let converted = on('D', "Pictures/Converted");
+        let mut library = Library {
+            opened: vec![nvidia.clone(), comparisons.clone(), converted.clone()],
+            ..Library::default()
+        };
+        library.index = Some(FolderIndex {
+            opened: library.opened.clone(),
+            folders: vec![
+                tile(nvidia.join("Alan Wake 2"), 57, 0),
+                tile(nvidia.join("Cyberpunk 2077"), 312, 0),
+                tile(nvidia.join("Desktop"), 12, 0),
+                tile(nvidia.join("Forza Horizon 5"), 88, 0),
+                tile(nvidia.join("The Last of Us Part II"), 146, 0),
+                tile(nvidia, 0, 5),
+                tile(comparisons, 24, 0),
+                tile(converted.join("Cyberpunk 2077"), 24, 0),
+                tile(converted.join("Forza Horizon 5"), 16, 0),
+                tile(converted, 0, 2),
+            ],
+        });
+        library
+    }
+
+    /// Byte ranges as (start, end).
+    fn spans(ranges: &[Range<usize>]) -> Vec<(usize, usize)> {
+        ranges
+            .iter()
+            .map(|range| (range.start, range.end))
+            .collect()
+    }
+
+    /// Each row as "name | where it is".
+    fn rows(list: &GoToList) -> Vec<String> {
+        list.rows
+            .iter()
+            .map(|row| format!("{} | {}", row.name, row.place))
+            .collect()
+    }
+
+    #[test]
+    fn go_to_matches_names_paths_and_spread_letters() {
+        let library = sample();
+        let list = library.go_to_list("tlou");
+        assert_eq!(rows(&list), ["The Last of Us Part II | NVIDIA"]);
+        // T, L, o and U in bold.
+        assert_eq!(
+            spans(&list.rows[0].name_hits),
+            [(0, 1), (4, 5), (9, 10), (12, 13)]
+        );
+
+        // "conv" is only in the path, "cyb" in the name.
+        let list = library.go_to_list("conv cyb");
+        assert_eq!(rows(&list), ["Cyberpunk 2077 | Converted"]);
+        assert_eq!(spans(&list.rows[0].name_hits), [(0, 3)]);
+        assert_eq!(spans(&list.rows[0].place_hits), [(0, 4)]);
+        assert_eq!(list.rows[0].count, "24 images");
+
+        // Every word must match somewhere.
+        assert!(library.go_to_list("conv tlou").rows.is_empty());
+        assert!(library.go_to_list("zzz").rows.is_empty());
+        assert_eq!(library.go_to_list("zzz").folders, 10);
+        // File names aren't looked at, and neither is the disk path of a
+        // folder inside an opened one.
+        assert!(library.go_to_list("videos cyber").rows.is_empty());
+    }
+
+    #[test]
+    fn go_to_ignores_case_and_accents() {
+        let root = on('C', "Zdjęcia");
+        let mut library = Library {
+            opened: vec![root.clone()],
+            ..Library::default()
+        };
+        library.index = Some(FolderIndex {
+            opened: library.opened.clone(),
+            folders: vec![
+                tile(root.join("Łódź 2026"), 3, 0),
+                tile(root.join("Cafe\u{301} night"), 2, 0),
+                tile(root.clone(), 0, 2),
+            ],
+        });
+        let list = library.go_to_list("LODZ");
+        assert_eq!(rows(&list), ["Łódź 2026 | Zdjęcia"]);
+        // Ł, ó and ź take two bytes each.
+        assert_eq!(spans(&list.rows[0].name_hits), [(0, 7)]);
+        let list = library.go_to_list("café");
+        assert_eq!(rows(&list), ["Cafe\u{301} night | Zdjęcia"]);
+        // The combining accent is in bold with its letter.
+        assert_eq!(spans(&list.rows[0].name_hits), [(0, 6)]);
+        assert_eq!(rows(&library.go_to_list("zdjecia")).len(), 3);
+    }
+
+    #[test]
+    fn go_to_orders_by_how_well_it_matches_then_visits() {
+        let root = on('C', "Shots");
+        let mut library = Library {
+            opened: vec![root.clone()],
+            ..Library::default()
+        };
+        library.index = Some(FolderIndex {
+            opened: library.opened.clone(),
+            folders: [
+                "Underdesk",
+                "Dark Ends Sky",
+                "Desktops",
+                "Old desktop",
+                "Desktop",
+                "desk",
+                "desk/Photos",
+            ]
+            .iter()
+            .map(|name| {
+                let mut path = root.clone();
+                path.extend(name.split('/'));
+                tile(path, 1, 0)
+            })
+            .chain([tile(root.clone(), 0, 6)])
+            .collect(),
+        });
+        let names = |library: &Library| -> Vec<String> {
+            library
+                .go_to_list("desk")
+                .rows
+                .into_iter()
+                .map(|row| row.name)
+                .collect()
+        };
+        // The whole name, the name's start, a word's start, inside a word,
+        // spread out, and in the path only.
+        assert_eq!(
+            names(&library),
+            [
+                "desk",
+                "Desktop",
+                "Desktops",
+                "Old desktop",
+                "Underdesk",
+                "Dark Ends Sky",
+                "Photos"
+            ]
+        );
+        // A visit breaks the tie between Desktop and Desktops.
+        library.go(Place::Folder(root.join("Desktops")));
+        library.go(Place::Home);
+        assert_eq!(names(&library)[1..3], ["Desktops", "Desktop"]);
+        assert_eq!(
+            library.go_to_list("desk").rows[6].place,
+            "Shots › desk",
+            "the folders between show where it is"
+        );
+    }
+
+    #[test]
+    fn opened_folders_with_the_same_name_get_labels() {
+        let mut library = sample();
+        let nvidia = on('D', "Videos/NVIDIA");
+        let old = on('E', "Old PC/Videos/NVIDIA");
+        library.opened.push(old.clone());
+        let index = library.index.as_mut().unwrap();
+        index
+            .folders
+            .push(tile(old.join("Forza Horizon 5"), 203, 0));
+        index.folders.push(tile(old.clone(), 0, 4));
+
+        let drive = if cfg!(windows) { "D:" } else { "d" };
+        assert_eq!(
+            root_label(&library.opened, &nvidia),
+            format!("NVIDIA ({drive})")
+        );
+        assert_eq!(root_label(&library.opened, &old), "NVIDIA (Old PC)");
+        assert_eq!(
+            root_label(&library.opened, &on('D', "Pictures/Converted")),
+            "Converted"
+        );
+        // The nearest part that differs, case ignored.
+        let twins = [on('D', "A/Shots/nvidia"), on('D', "B/Shots/NVIDIA")];
+        assert_eq!(root_label(&twins, &twins[0]), "nvidia (A)");
+        assert_eq!(root_label(&twins, &twins[1]), "NVIDIA (B)");
+
+        assert_eq!(
+            rows(&library.go_to_list("forza")),
+            [
+                "Forza Horizon 5 | Converted".to_owned(),
+                format!("Forza Horizon 5 | NVIDIA ({drive})"),
+                "Forza Horizon 5 | NVIDIA (Old PC)".to_owned(),
+            ]
+        );
+        // The label is matched too: "old" narrows it to the old PC's.
+        assert_eq!(
+            rows(&library.go_to_list("old forza")),
+            ["Forza Horizon 5 | NVIDIA (Old PC)"]
+        );
+        // An opened folder shows its parent on disk.
+        let list = library.go_to_list("nvidia");
+        assert_eq!(list.rows[0].place, on('D', "Videos").display().to_string());
+        assert_eq!(list.rows[0].count, "5 folders");
+
+        library.go(Place::Folder(old.join("Forza Horizon 5")));
+        let trail: Vec<String> = library.trail().into_iter().map(|(name, _)| name).collect();
+        assert_eq!(trail, ["NVIDIA (Old PC)", "Forza Horizon 5"]);
+    }
+
+    #[test]
+    fn a_pasted_path_goes_to_its_folder_or_opens_it() {
+        let mut library = sample();
+        let cyberpunk = on('D', "Videos/NVIDIA/Cyberpunk 2077");
+        let typed = format!("{}{}", cyberpunk.display(), std::path::MAIN_SEPARATOR);
+        let list = library.go_to_list(&typed);
+        assert_eq!(rows(&list), ["Cyberpunk 2077 | NVIDIA"]);
+        assert!(!list.rows[0].opens);
+        if cfg!(windows) {
+            // As Explorer's Copy as path gives it, in any case.
+            let list = library.go_to_list(r#""d:\videos\nvidia\CYBERPUNK 2077""#);
+            assert_eq!(rows(&list), ["Cyberpunk 2077 | NVIDIA"]);
+            assert_eq!(pasted_path("D:"), Some(PathBuf::from("D:\\")));
+            assert_eq!(pasted_path("D:/Videos"), Some(PathBuf::from("D:/Videos")));
+            // Relative to the drive's current folder: a search.
+            assert_eq!(pasted_path("d:shots"), None);
+        } else {
+            // A name may hold a colon or a backslash here.
+            assert_eq!(pasted_path("re:zero"), None);
+            assert_eq!(pasted_path(r"D:\Videos"), None);
+            assert_eq!(pasted_path(r"\\server\share"), None);
+            assert_eq!(pasted_path("/"), Some(PathBuf::from("/")));
+        }
+        assert_eq!(pasted_path("forza"), None);
+
+        // A folder outside the library is opened, joining All folders.
+        let tree = Tree::new("pasted", &["Elsewhere/a.png"]);
+        let elsewhere = tree.0.join("Elsewhere");
+        let list = library.go_to_list(&elsewhere.display().to_string());
+        assert_eq!(list.rows.len(), 1);
+        let row = &list.rows[0];
+        assert!(row.opens);
+        assert_eq!(row.name, "Open folder");
+        assert_eq!(row.count, "Adds it to All folders");
+        library.go_to_folder(row).unwrap();
+        assert_eq!(library.opened[0], elsewhere);
+        assert_eq!(library.place, Place::Folder(elsewhere));
+
+        let gone = library.go_to_list(&tree.0.join("Gone").display().to_string());
+        assert!(library.go_to_folder(&gone.rows[0]).is_err());
+    }
+
+    #[test]
+    fn recent_folders_are_kept_and_the_current_one_left_out() {
+        let mut library = sample();
+        // Nothing visited yet: the opened folders.
+        let list = library.go_to_list("");
+        assert_eq!(list.heading, Some("All folders"));
+        assert_eq!(list.rows.len(), 3);
+
+        let nvidia = on('D', "Videos/NVIDIA");
+        let converted = on('D', "Pictures/Converted");
+        library.go(Place::Folder(nvidia.join("Forza Horizon 5")));
+        library.go(Place::Folder(nvidia.join("Alan Wake 2")));
+        library.go(Place::Folder(nvidia.join("Forza Horizon 5")));
+        library.go(Place::Folder(converted.join("Cyberpunk 2077")));
+        let list = library.go_to_list("  ");
+        assert_eq!(list.heading, Some("Recent"));
+        assert_eq!(
+            rows(&list),
+            ["Forza Horizon 5 | NVIDIA", "Alan Wake 2 | NVIDIA"],
+            "newest first, once each, without the one open now"
+        );
+        // Typed, the current folder is found and says so.
+        let list = library.go_to_list("cyberpunk");
+        assert_eq!(list.rows[0].place, "Converted");
+        assert_eq!(list.rows[0].count, "Current folder");
+
+        let mut text = library.to_text();
+        text.push_str(&format!("recent={}\n", on('Z', "Elsewhere").display()));
+        let again = Library::from_text(&text);
+        assert_eq!(again.recent, library.recent, "outside the library dropped");
+
+        library.forget(&nvidia);
+        assert_eq!(library.recent, [converted.join("Cyberpunk 2077")]);
+    }
+
+    #[test]
+    fn the_index_skips_hidden_folders_and_links() {
+        let tree = Tree::new(
+            "index",
+            &[
+                "NVIDIA/Cyberpunk 2077/a.jxr",
+                "NVIDIA/Cyberpunk 2077/Photo mode/b.png",
+                "NVIDIA/Cyberpunk 2077/Photo mode/c.png",
+                "NVIDIA/Forza Horizon 5/d.png",
+                "NVIDIA/.thumbs/e.png",
+                "NVIDIA/Empty/",
+            ],
+        );
+        let nvidia = tree.0.join("NVIDIA");
+        // A junction (a link elsewhere) back to NVIDIA: followed, it would
+        // never end.
+        let link = nvidia.join("Forza Horizon 5").join("Loop");
+        #[cfg(windows)]
+        let linked = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(&link)
+            .arg(&nvidia)
+            .output()
+            .is_ok_and(|output| output.status.success());
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&nvidia, &link).is_ok();
+        assert!(linked, "the link was made");
+
+        let index = FolderIndex::read(std::slice::from_ref(&nvidia));
+        let mut found: Vec<String> = index
+            .folders
+            .iter()
+            .map(|tile| {
+                let inside = tile.path.strip_prefix(&tree.0).unwrap();
+                format!("{} {}", inside.display(), tile.count())
+                    .replace(std::path::MAIN_SEPARATOR, "/")
+            })
+            .collect();
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                "NVIDIA 2 folders",
+                "NVIDIA/Cyberpunk 2077 1 folder · 1 image",
+                "NVIDIA/Cyberpunk 2077/Photo mode 2 images",
+                "NVIDIA/Forza Horizon 5 1 image",
+            ]
+        );
+        let root = index
+            .folders
+            .iter()
+            .find(|tile| tile.path == nvidia)
+            .unwrap();
+        assert!(root.cover.is_some(), "a cover from any depth");
+
+        // An opened folder that's gone is still listed, with why.
+        let gone = FolderIndex::read(&[tree.0.join("Gone")]);
+        assert!(gone.folders[0].error.is_some());
     }
 
     #[test]

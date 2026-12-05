@@ -25,7 +25,9 @@ pub enum Icon {
     Divider,
     Folder,
     Home,
-    Search,
+    Filter,
+    GoToFolder,
+    AddFolder,
     Warning,
 }
 
@@ -52,7 +54,9 @@ impl Icon {
             Self::Divider => include_image!("../assets/icons/chevrons-left-right.svg"),
             Self::Folder => include_image!("../assets/icons/folder.svg"),
             Self::Home => include_image!("../assets/icons/house.svg"),
-            Self::Search => include_image!("../assets/icons/search.svg"),
+            Self::Filter => include_image!("../assets/icons/funnel.svg"),
+            Self::GoToFolder => include_image!("../assets/icons/folder-search.svg"),
+            Self::AddFolder => include_image!("../assets/icons/folder-plus.svg"),
             Self::Warning => include_image!("../assets/icons/triangle-alert.svg"),
         }
     }

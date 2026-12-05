@@ -8,7 +8,7 @@ use egui::{
 };
 use theia_core::color::Output;
 
-use super::Frame;
+use super::{Frame, go_to};
 use crate::icons::Icon;
 use crate::session::Page;
 use crate::theme::{self, Accent, tone};
@@ -187,7 +187,8 @@ impl Tabs {
     }
 }
 
-/// The 56 px top bar on the page tone. `left` adds what follows the tabs,
+/// The 56 px top bar on the page tone. Go to folder follows the tabs: its
+/// field in the library, its icon elsewhere. `left` adds what follows,
 /// left to right; `right` adds the view's controls right to left, before
 /// the output. `marks` is the comparison's image count, and `line` draws
 /// the library's line under the bar.
@@ -200,6 +201,9 @@ pub fn show<L>(
     left: impl FnOnce(&mut Ui, bool) -> L,
     right: impl FnOnce(&mut Ui, &mut Frame<'_>, bool),
 ) -> L {
+    let accent = frame.accent;
+    // Out of the library while the bar's two sides both want the frame.
+    let mut go_to = std::mem::take(&mut frame.library.go_to);
     let tabs = Tabs {
         current,
         accent: frame.accent,
@@ -233,6 +237,11 @@ pub fn show<L>(
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let clicked = tabs.show(ui, narrow);
+                    if current == Tab::Library {
+                        go_to::field(ui, accent, &mut go_to);
+                    } else {
+                        go_to::icon(ui, accent, &mut go_to);
+                    }
                     (clicked, left(ui, narrow))
                 },
                 |ui| {
@@ -246,6 +255,7 @@ pub fn show<L>(
             (clicked, left)
         })
         .inner;
+    frame.library.go_to = go_to;
     match clicked {
         Some(Tab::Library) => frame.session.page = Page::Library,
         Some(Tab::Image) => frame.session.page = Page::Image,
