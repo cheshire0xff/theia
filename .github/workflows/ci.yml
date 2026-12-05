@@ -42,6 +42,10 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          # Keep the build when a test fails, so the fix doesn't rebuild
+          # every dependency from scratch.
+          cache-on-failure: true
       # Mesa's software Vulkan driver (lavapipe), so the GPU tests run on
       # Linux too. Windows runners have WARP. Without an adapter they skip.
       - name: Install a software GPU
