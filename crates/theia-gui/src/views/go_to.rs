@@ -760,7 +760,8 @@ mod tests {
         harness.key(Key::Backspace, Modifiers::NONE);
         harness.key(Key::Backspace, Modifiers::NONE);
         harness.key(Key::Enter, Modifiers::NONE);
-        let forza = PathBuf::from(r"D:\Videos\NVIDIA\Forza Horizon 5");
+        // Joined as the index joins it, so the test passes on Linux too.
+        let forza = PathBuf::from(r"D:\Videos\NVIDIA").join("Forza Horizon 5");
         assert_eq!(harness.library.place, Place::Folder(forza.clone()));
         assert_eq!(harness.session.page, Page::Library);
         assert!(!harness.library.go_to.open);
@@ -856,7 +857,7 @@ mod tests {
         assert_eq!(harness.session.page, Page::Library);
         assert_eq!(
             harness.library.place,
-            Place::Folder(PathBuf::from(r"D:\Videos\NVIDIA\Forza Horizon 5"))
+            Place::Folder(PathBuf::from(r"D:\Videos\NVIDIA").join("Forza Horizon 5"))
         );
     }
 }
