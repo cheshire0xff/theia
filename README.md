@@ -1,6 +1,92 @@
 # Theia
 
-Theia is a Rust/wgpu/egui HDR image viewer prototype.
+[![CI](https://github.com/cheshire0xff/theia/actions/workflows/ci.yml/badge.svg)](https://github.com/cheshire0xff/theia/actions/workflows/ci.yml)
+
+Theia is an HDR image viewer for browsing, comparing and inspecting HDR
+screenshots from PC games, built with Rust, wgpu and egui. It shows HDR
+images in HDR on an HDR display, and maps them to SDR elsewhere. It is a
+prototype in its first phase; [PHASE1_PLAN.md](docs/PHASE1_PLAN.md) tracks
+its progress.
+
+![The library: a folder of SDR and HDR photos, each HDR one with its peak brightness](docs/screenshots/library.png)
+
+| Image view | Compare view |
+| --- | --- |
+| ![An HDR sunset with its histogram reaching past SDR white](docs/screenshots/image.png) | ![A photo split against a strongly compressed JPEG copy](docs/screenshots/compare.png) |
+
+* **Library:** a thumbnail grid of folders, filtered by name or by HDR and
+  SDR, with each HDR image's peak brightness.
+* **Image view:** zoom and pan, pixel values in nits, a histogram on a nits
+  scale, statistics and pinned pixels.
+* **Compare view:** up to 8 images, up to 4 at once in a split, side by side
+  or a grid, or flipped between in place.
+* **Formats:** JPEG XR (NVIDIA and Windows HDR captures, scRGB), AVIF
+  including HDR PQ and HLG, PNG including HDR PQ, JPEG and WebP. Ultra HDR
+  JPEGs open as SDR until gain maps land (step 9 of the plan).
+
+## Building and Running
+
+Theia builds with stable Rust on Windows and Linux.
+
+```sh
+# The viewer, optionally with an image or folder to open.
+cargo run --release -p theia-gui -- [path]
+
+# The inspector: a file's metadata and color description.
+cargo run --release -p theia-cli -- inspect <file>
+```
+
+## Development
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets
+cargo test --workspace
+cargo deny check licenses   # Every dependency permissively licensed.
+```
+
+The GPU tests skip themselves when no GPU adapter is available. CI runs all
+of the above on Windows and Linux for every push to `main` and every pull
+request; on Linux it uses Mesa's software Vulkan driver, so the GPU tests run
+there too.
+
+The design notes are in [docs](docs): [ARCHITECTURE.md](docs/ARCHITECTURE.md),
+[COLOR_ENGINE.md](docs/COLOR_ENGINE.md), [HDR_AND_SDR.md](docs/HDR_AND_SDR.md)
+and the UI design in [docs/design](docs/design/README.md). The requirements
+are in [requirements.md](requirements.md).
+
+### Screenshots
+
+The screenshots above are drawn headlessly by the app's own renderer. To make
+them again, after a UI change, run:
+
+```sh
+python scripts/readme_screenshots.py
+```
+
+It downloads the samples into `target/readme-samples` (about 110 MB, once)
+and writes `docs/screenshots`. The HDR photos are cut from Poly Haven's HDRIs
+and saved as BT.2020 PQ PNGs. The screenshots themselves are SDR, so HDR
+shows in them as HDR badges, peaks and histograms rather than as brightness.
+
+The samples are all CC0:
+
+* Photos from [Wikimedia Commons](https://commons.wikimedia.org/wiki/Commons:Featured_pictures)
+  by Wilfredo Rodríguez:
+  [autumn house](https://commons.wikimedia.org/wiki/File:Autumnal_Retreat_in_Old_Quebec-_A_Canvas_of_Fading_Reds_and_Vibrant_Oranges.jpg),
+  [Budapest at night](https://commons.wikimedia.org/wiki/File:Sz%C3%A9chenyi_Chain_Bridge_in_Budapest_at_night.jpg),
+  [Hong Kong at night](https://commons.wikimedia.org/wiki/File:International_Commerce_Centre_on_Victoria_Harbour.jpg),
+  [peacock](https://commons.wikimedia.org/wiki/File:Pavo_Real_Venezolano.jpg),
+  [river rapids](https://commons.wikimedia.org/wiki/File:Jacques-Cartier_River_rapids_below_the_Montagne_de_la_Sautauriski.jpg),
+  [rose](https://commons.wikimedia.org/wiki/File:Rosa_hybrida_salmon-orange_in_Jardin_universitaire_Roger-Van_den_Hende,_Quebec,_Canada.jpg)
+  and [sunset boats](https://commons.wikimedia.org/wiki/File:Juan_Griego_Sunset.jpg);
+  and by Julian Lupyan:
+  [sailboats](https://commons.wikimedia.org/wiki/File:Sunset_Key_and_Sailboats,_Florida,_2025.jpg).
+* HDRIs from [Poly Haven](https://polyhaven.com/hdris):
+  [The Sky Is On Fire](https://polyhaven.com/a/the_sky_is_on_fire),
+  [Shanghai Bund](https://polyhaven.com/a/shanghai_bund),
+  [Spruit Sunrise](https://polyhaven.com/a/spruit_sunrise) and
+  [Cobblestone Street Night](https://polyhaven.com/a/cobblestone_street_night).
 
 ## Known limitation: mixed-DPI window dragging on Windows
 

@@ -27,7 +27,10 @@ winit = "0.30.12"
 
 [dev-dependencies]
 half = "2.6"
-# Headless screenshots of the views (src/screenshots.rs).
+# Headless screenshots of the views (src/screenshots.rs). The README's
+# samples: a compressed copy of a photo, and HDR photos cut from Radiance
+# HDRIs.
+image = { version = "0.25", default-features = false, features = ["hdr", "jpeg"] }
 png = "0.18"
 
 [target.'cfg(windows)'.dependencies]

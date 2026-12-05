@@ -22,10 +22,10 @@ use crate::app::thumbnail_uniform;
 use crate::compare::Layout;
 use crate::gpu::{FrameDraw, ImageDraw, Renderer};
 use crate::library::{FolderTile, ImageFile, Library, Listing, Place};
-use crate::loader::LoadedImage;
+use crate::loader::{LoadedImage, decode};
 use crate::session::{CompareTab, Page, Session};
 use crate::theme::{self, Accent, tone};
-use crate::thumbs::{Entry, Facts, entry_of};
+use crate::thumbs::{Entry, Facts, entry_of, is_hdr_transfer};
 use crate::views::{self, Compared, Current, Frame, Stats, Thumb};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -104,10 +104,31 @@ struct Shooter {
     thumbs: HashMap<PathBuf, Thumb>,
     /// The test picture each library image shows.
     pictures: HashMap<PathBuf, usize>,
+    /// Thumbnails made and in all, shown in a folder of images.
+    making: Option<[usize; 2]>,
 }
 
 impl Shooter {
+    /// The test pictures, shot into `target/screenshots`.
     fn new() -> Option<Self> {
+        let images = NAMES
+            .iter()
+            .zip(TINTS)
+            .enumerate()
+            .map(|(index, (name, tint))| {
+                // One smaller shot, as a 2560-wide capture beside 3840-wide ones.
+                let size = if index == 2 { [640, 360] } else { [960, 540] };
+                picture(name, size, tint)
+            })
+            .collect();
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/screenshots");
+        let mut shooter = Self::with(images, folder)?;
+        shooter.making = Some([268, 312]);
+        Some(shooter)
+    }
+
+    /// Shoots `images` into `folder`, or None without a GPU adapter.
+    fn with(images: Vec<LoadedImage>, folder: PathBuf) -> Option<Self> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
@@ -121,16 +142,6 @@ impl Shooter {
             ..Default::default()
         }))
         .expect("the GPU adapter starts a device");
-        let images: Vec<LoadedImage> = NAMES
-            .iter()
-            .zip(TINTS)
-            .enumerate()
-            .map(|(index, (name, tint))| {
-                // One smaller shot, as a 2560-wide capture beside 3840-wide ones.
-                let size = if index == 2 { [640, 360] } else { [960, 540] };
-                picture(name, size, tint)
-            })
-            .collect();
         let analyses = images
             .iter()
             .map(|loaded| analyze(&loaded.image, &loaded.image.color))
@@ -151,7 +162,7 @@ impl Shooter {
                 let Entry::Made {
                     facts,
                     pixels: Some(pixels),
-                } = entry_of(&thumbnail, false)
+                } = entry_of(&thumbnail, is_hdr_transfer(&loaded.image.color.transfer))
                 else {
                     unreachable!("a thumbnail has pixels");
                 };
@@ -161,7 +172,6 @@ impl Shooter {
                 (texture, facts)
             })
             .collect();
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/screenshots");
         std::fs::create_dir_all(&folder).ok()?;
         Some(Self {
             device,
@@ -176,6 +186,7 @@ impl Shooter {
             home_listing: None,
             thumbs: HashMap::new(),
             pictures: HashMap::new(),
+            making: None,
         })
     }
 
@@ -393,6 +404,7 @@ impl Shooter {
             let analyses = &self.analyses;
             let library = &mut self.library;
             let thumbs = &self.thumbs;
+            let making = self.making;
             let mut panes = Vec::new();
             let mut thumb_draws = Vec::new();
             let mut image_area = None;
@@ -412,10 +424,11 @@ impl Shooter {
                     .collect();
                 let index = session.index;
                 // Thumbnails being made, in a folder of images.
-                let making = library
-                    .current_listing()
-                    .is_some_and(|listing| !listing.images.is_empty())
-                    .then_some([268, 312]);
+                let making = making.filter(|_| {
+                    library
+                        .current_listing()
+                        .is_some_and(|listing| !listing.images.is_empty())
+                });
                 let mut frame = Frame {
                     current: Current::Ready(&images[index]),
                     stats: Stats::Ready(&analyses[index]),
@@ -822,4 +835,334 @@ fn screenshots() {
     );
     session.compare_tab = CompareTab::Viewing;
     shooter.shoot("compare-viewing", &mut session, size, 1.0, Vec::new());
+}
+
+/// `loaded`, named `path` instead of where it was read from.
+fn renamed(mut loaded: LoadedImage, path: PathBuf) -> LoadedImage {
+    let Ok(mut image) = Arc::try_unwrap(loaded.image) else {
+        panic!("a fresh image has one owner");
+    };
+    image.path = path;
+    loaded.image = Arc::new(image);
+    loaded
+}
+
+/// An HDR photo cut from one of Poly Haven's HDRIs.
+struct HdrView {
+    /// The HDRI's name; `scripts/readme_screenshots.py` downloads it as
+    /// `target/readme-samples/hdri/{hdri}_4k.hdr`.
+    hdri: &'static str,
+    /// The photo's file name.
+    name: &'static str,
+    /// Where the camera looks: the HDRI's column, 0 to 1 from its left
+    /// edge, and degrees above the horizon.
+    yaw: f32,
+    pitch: f32,
+    /// What the scene's log-average luminance becomes, in nits.
+    key_nits: f32,
+    /// The brightest the photo gets, in nits: the sun and lamps roll off
+    /// toward it, as in a capture graded for a display.
+    peak_nits: f32,
+}
+
+const HDR_VIEWS: [HdrView; 4] = [
+    HdrView {
+        hdri: "the_sky_is_on_fire",
+        name: "fiery-sunset.png",
+        yaw: 0.67,
+        pitch: 6.0,
+        key_nits: 30.0,
+        peak_nits: 1000.0,
+    },
+    HdrView {
+        hdri: "shanghai_bund",
+        name: "shanghai-night.png",
+        yaw: 0.52,
+        pitch: 4.0,
+        key_nits: 12.0,
+        peak_nits: 1500.0,
+    },
+    HdrView {
+        hdri: "spruit_sunrise",
+        name: "sunrise-field.png",
+        yaw: 0.68,
+        pitch: 2.0,
+        key_nits: 50.0,
+        peak_nits: 2000.0,
+    },
+    HdrView {
+        hdri: "cobblestone_street_night",
+        name: "street-night.png",
+        yaw: 0.2,
+        pitch: 0.0,
+        key_nits: 15.0,
+        peak_nits: 1200.0,
+    },
+];
+
+/// The HDR photo's size and horizontal field of view, in degrees.
+const HDR_SIZE: [u32; 2] = [1600, 900];
+const HDR_FOV: f32 = 80.0;
+
+/// Cuts `view` from its equirectangular HDRI, whose linear values have
+/// BT.709 primaries, and writes it to `out` as a 16-bit BT.2020 PQ PNG.
+fn write_hdr_photo(hdri: &Path, view: &HdrView, out: &Path) {
+    use theia_core::color::{Primaries, pq_inverse_eotf};
+
+    let source = image::open(hdri)
+        .unwrap_or_else(|error| panic!("{} reads: {error}", hdri.display()))
+        .into_rgb32f();
+    let (source_width, source_height) = source.dimensions();
+    // Bilinear, wrapping around left to right.
+    let sample = |u: f32, v: f32| -> [f32; 3] {
+        let x = u.rem_euclid(1.0) * source_width as f32 - 0.5;
+        let y = (v * source_height as f32 - 0.5).clamp(0.0, source_height as f32 - 1.0);
+        let (x0, y0) = (x.floor(), y.floor());
+        let (fx, fy) = (x - x0, y - y0);
+        let column = |x: f32| (x as i64).rem_euclid(i64::from(source_width)) as u32;
+        let row = |y: f32| (y as u32).min(source_height - 1);
+        let texel = |x: f32, y: f32| source.get_pixel(column(x), row(y)).0;
+        let [a, b, c, d] = [
+            texel(x0, y0),
+            texel(x0 + 1.0, y0),
+            texel(x0, y0 + 1.0),
+            texel(x0 + 1.0, y0 + 1.0),
+        ];
+        std::array::from_fn(|channel| {
+            let top = a[channel] + (b[channel] - a[channel]) * fx;
+            let bottom = c[channel] + (d[channel] - c[channel]) * fx;
+            top + (bottom - top) * fy
+        })
+    };
+
+    // A pinhole camera: each pixel's ray, pitched up, to longitude and
+    // latitude, then to the HDRI's column and row.
+    let [width, height] = HDR_SIZE;
+    let half = (HDR_FOV.to_radians() / 2.0).tan();
+    let (sin_pitch, cos_pitch) = view.pitch.to_radians().sin_cos();
+    let mut linear = Vec::with_capacity((width * height) as usize);
+    for j in 0..height {
+        for i in 0..width {
+            let x = (2.0 * (i as f32 + 0.5) / width as f32 - 1.0) * half;
+            let y = (1.0 - 2.0 * (j as f32 + 0.5) / height as f32) * half * height as f32
+                / width as f32;
+            let (y, z) = (y * cos_pitch + sin_pitch, cos_pitch - y * sin_pitch);
+            let longitude = x.atan2(z);
+            let latitude = y.atan2(x.hypot(z));
+            linear.push(sample(
+                view.yaw + longitude / std::f32::consts::TAU,
+                0.5 - latitude / std::f32::consts::PI,
+            ));
+        }
+    }
+
+    // Exposed so the log-average luminance is the view's key.
+    let luminance = |[r, g, b]: [f32; 3]| 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let log_average = (linear
+        .iter()
+        .map(|rgb| f64::from(luminance(*rgb).max(1e-6)).ln())
+        .sum::<f64>()
+        / linear.len() as f64)
+        .exp() as f32;
+    let scale = view.key_nits / log_average;
+    let to_rec2020 = Primaries::REC2020
+        .to_scrgb_matrix()
+        .inverse()
+        .expect("BT.2020 inverts");
+    // Above half the peak, light rolls off smoothly toward the peak.
+    let knee = view.peak_nits / 2.0;
+    let roll_off = |nits: f32| {
+        if nits <= knee {
+            nits
+        } else {
+            knee + (view.peak_nits - knee)
+                * (1.0 - (-(nits - knee) / (view.peak_nits - knee)).exp())
+        }
+    };
+    let mut bytes = Vec::with_capacity(linear.len() * 6);
+    for rgb in linear {
+        let rec2020 = to_rec2020.multiply_vector_f32(rgb.map(|channel| channel * scale));
+        for channel in rec2020 {
+            let code = pq_inverse_eotf(roll_off(channel.max(0.0)) / 10_000.0);
+            bytes.extend_from_slice(&((code * 65_535.0).round() as u16).to_be_bytes());
+        }
+    }
+
+    let file = std::fs::File::create(out).expect("the HDR photo is written");
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Sixteen);
+    let mut writer = encoder.write_header().expect("the PNG header is written");
+    // BT.2020 primaries, PQ, RGB, full range.
+    writer
+        .write_chunk(png::chunk::cICP, &[9, 16, 0, 1])
+        .expect("cICP is written");
+    writer.write_image_data(&bytes).expect("the PNG is written");
+}
+
+/// The photo the README shows in the image view.
+const README_VIEWED: &str = "fiery-sunset.png";
+/// The photo it compares with a strongly compressed copy.
+const README_COMPARED: &str = "sunset-boats.jpg";
+/// The copy's JPEG quality.
+const README_QUALITY: u8 = 8;
+
+/// The README's screenshots, of the stock photos that
+/// `scripts/readme_screenshots.py` downloads into `target/readme-samples`.
+/// They are written to `docs/screenshots`.
+#[test]
+#[ignore = "writes the README's screenshots; run scripts/readme_screenshots.py"]
+fn readme_screenshots() {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let samples = workspace.join("target/readme-samples");
+    for view in &HDR_VIEWS {
+        let hdri = samples.join("hdri").join(format!("{}_4k.hdr", view.hdri));
+        assert!(
+            hdri.is_file(),
+            "no {}: run scripts/readme_screenshots.py",
+            hdri.display()
+        );
+        write_hdr_photo(&hdri, view, &samples.join(view.name));
+    }
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&samples)
+        .unwrap_or_else(|_| {
+            panic!(
+                "no {}: run scripts/readme_screenshots.py",
+                samples.display()
+            )
+        })
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "jpg" || extension == "png")
+        })
+        .collect();
+    files.sort();
+    assert!(!files.is_empty(), "no samples in {}", samples.display());
+
+    // A made-up folder, so the screenshots don't show where the samples are.
+    let folder = if cfg!(windows) {
+        PathBuf::from(r"D:\Pictures\Wallpapers")
+    } else {
+        PathBuf::from("/home/me/Pictures/Wallpapers")
+    };
+    let mut images: Vec<LoadedImage> = files
+        .iter()
+        .map(|path| {
+            let loaded = decode(path).expect("a sample decodes");
+            renamed(loaded, folder.join(path.file_name().expect("a file")))
+        })
+        .collect();
+    let photos = images.len();
+
+    // The compared photo, compressed hard, beside it in the folder.
+    let original = samples.join(README_COMPARED);
+    let compressed_name = format!("sunset-boats q{README_QUALITY}.jpg");
+    let compressed = samples.join("compressed").join(&compressed_name);
+    std::fs::create_dir_all(compressed.parent().expect("a folder")).expect("folder made");
+    let pixels = image::open(&original)
+        .expect("the compared sample decodes")
+        .to_rgb8();
+    let file = std::fs::File::create(&compressed).expect("the copy is written");
+    image::codecs::jpeg::JpegEncoder::new_with_quality(
+        std::io::BufWriter::new(file),
+        README_QUALITY,
+    )
+    .encode_image(&pixels)
+    .expect("the copy encodes");
+    images.push(renamed(
+        decode(&compressed).expect("the copy decodes"),
+        folder.join(&compressed_name),
+    ));
+
+    let out = workspace.join("docs/screenshots");
+    let Some(mut shooter) = Shooter::with(images, out) else {
+        panic!("no GPU adapter: no screenshots");
+    };
+    let size = [1440.0, 900.0];
+    let paths: Vec<PathBuf> = shooter
+        .images
+        .iter()
+        .map(|loaded| loaded.image.path.clone())
+        .collect();
+    let index_of = |name: &str| {
+        paths
+            .iter()
+            .position(|path| path.file_name().is_some_and(|file| file == name))
+            .expect("a sample of that name")
+    };
+
+    // The library: the folder of photos, one hovered.
+    let listing_images: Vec<ImageFile> = shooter.images[..photos]
+        .iter()
+        .enumerate()
+        .map(|(index, loaded)| ImageFile {
+            path: loaded.image.path.clone(),
+            size: loaded.file_bytes,
+            modified: index as u64 * 1_000_000_000,
+        })
+        .collect();
+    for (index, image) in listing_images.iter().enumerate() {
+        let facts = shooter.thumbnails[index].1;
+        shooter.thumbs.insert(
+            image.path.clone(),
+            Thumb::Ready {
+                facts,
+                drawable: true,
+            },
+        );
+        shooter.pictures.insert(image.path.clone(), index);
+    }
+    let place = Place::Folder(folder.clone());
+    shooter.library = Library {
+        opened: vec![folder.clone()],
+        place: place.clone(),
+        listing: Some(Listing {
+            place,
+            folders: Vec::new(),
+            images: listing_images,
+            error: None,
+        }),
+        // Larger tiles, to fill the window with the few photos.
+        tile_width: 320.0,
+        ..Library::default()
+    };
+    let mut session = shooter.library_session(&[]);
+    shooter.shoot(
+        "library",
+        &mut session,
+        size,
+        1.0,
+        vec![hover(560.0, 420.0)],
+    );
+
+    // The image view, with its details, in the folder without the copy.
+    let mut session = Session::new(Viewing::default());
+    session.files = paths[..photos].to_vec();
+    session.page = Page::Image;
+    session.index = index_of(README_VIEWED);
+    session.details_open = true;
+    shooter.shoot("image", &mut session, size, 1.0, Vec::new());
+
+    // The photo split with its compressed copy.
+    let mut session = Session::new(Viewing::default());
+    session.files = paths.clone();
+    session.page = Page::Image;
+    session.index = index_of(README_COMPARED);
+    session.toggle_mark_of(&paths[index_of(README_COMPARED)]);
+    session.toggle_mark_of(&paths[index_of(&compressed_name)]);
+    assert!(session.start_comparing());
+    {
+        let comparison = session.comparison.as_mut().expect("comparing");
+        comparison.layout = Some(Layout::Split);
+        comparison.images[0].label = "Original".to_owned();
+        comparison.images[1].label = format!("JPEG q{README_QUALITY}");
+    }
+    shooter.shoot(
+        "compare",
+        &mut session,
+        size,
+        1.0,
+        vec![hover(900.0, 400.0)],
+    );
 }
