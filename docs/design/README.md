@@ -134,7 +134,10 @@ top bar. Settings opens from the gear at its right end.
 Changed on 2026-12-04: it replaces the navigation sidebar and the Back
 buttons.
 
-- **56 px on the page tone.** The tabs come first, from its left edge:
+- **56 px on the page tone,** its contents centered in it. On Windows 11
+  the window's title bar takes the page tone too, so the two read as one
+  band; on Linux the desktop colors the title bar. The tabs come first,
+  from its left edge:
   - **Library:** the folder last open.
   - **Image:** the image last viewed.
   - **Compare:** the comparison, with its image count on an accent badge.

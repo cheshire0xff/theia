@@ -37,6 +37,7 @@ use crate::session::{Page, Session};
 use crate::theme::{self, Accent, tone};
 use crate::thumbs::{self, Cache, Entry, Facts, Stamp};
 use crate::timings::{self, FrameParts, Timings};
+use crate::title_bar;
 use crate::viewport::Area;
 use crate::views::{self, Action, Compared, Current, PaneDraw, Stats, Thumb, ThumbDraw};
 use crate::watcher::Watcher;
@@ -196,6 +197,7 @@ impl ApplicationHandler<AppEvent> for App {
                 .create_window(app_icon::with_icon(attributes))
                 .expect("failed to create the window"),
         );
+        title_bar::tint(&window, tone::PAGE);
         let gpu = pollster::block_on(Gpu::new(window.clone())).expect("GPU setup failed");
         let egui = egui::Context::default();
         egui_extras::install_image_loaders(&egui);

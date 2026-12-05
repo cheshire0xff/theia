@@ -24,9 +24,11 @@ Delete this file when phase 1 is done.
   flickering mark circle, HDR highlights outshining badges and names, and
   the window lagging while dragged, all fixed.
 * Go to folder was designed and approved on 2026-12-05, because reaching a
-  folder took several clicks, and built the same day (step 7b). It waits
-  for a try in a real window.
-* Next: that try, then step 8.
+  folder took several clicks, and built the same day (step 7b). A try in a
+  real window found its field running into the title bar, because the top
+  bar's contents sat at its top. They are now centered, and on Windows 11
+  the title bar takes the page tone.
+* Next: step 8.
 
 ## Decisions
 
