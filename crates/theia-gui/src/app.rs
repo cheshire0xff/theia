@@ -1,17 +1,19 @@
 //! The application: window events, the frame loop, and what is loaded.
 //! Frames are drawn only when something changes (NFR-1.4): input, a
-//! decoded image arriving, or an animation egui asks for.
+//! decoded image or thumbnail arriving, a folder changing on disk, or an
+//! animation egui asks for.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui_winit::State as EguiWinitState;
 use rfd::FileDialog;
-use theia_codecs::Analysis;
+use theia_codecs::{Analysis, DecodedImage, RELATIVE_WHITE_NITS, Samples};
 use theia_core::color::{
-    ColorDescription, DEFAULT_SDR_WHITE_NITS, Output, ProfilePreset, SCRGB_WHITE_NITS, Viewing,
+    ColorDescription, ColorOrigin, DEFAULT_SDR_WHITE_NITS, Output, Primaries, ProfilePreset,
+    SCRGB_WHITE_NITS, Transfer, Viewing,
 };
 use theia_render_wgpu::gfx::pipeline::ImageUniform;
 use theia_render_wgpu::gfx::swapchain::SurfaceMode;
@@ -21,17 +23,29 @@ use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
+use winit::monitor::MonitorHandle;
 use winit::window::{Fullscreen, Window, WindowAttributes, WindowId};
 
 use crate::display_info::{self, DisplayInfo};
-use crate::folder;
 use crate::gpu::{FrameDraw, Gpu, ImageDraw};
-use crate::loader::{Analyzer, LoadedImage, Loader, Measured};
+use crate::library::{Library, Place};
+use crate::loader::{Analyzer, LoadedImage, Loader, Measured, ThumbJob, Thumbed};
 use crate::session::{Page, Session};
 use crate::theme::{self, Accent, tone};
-use crate::views::{self, Action, Compared, Current, PaneDraw, Stats};
+use crate::thumbs::{self, Cache, Entry, Facts, Stamp};
+use crate::timings::{self, FrameParts, Timings};
+use crate::viewport::Area;
+use crate::views::{self, Action, Compared, Current, PaneDraw, Stats, Thumb, ThumbDraw};
+use crate::watcher::Watcher;
+use crate::{dirs, folder, reveal};
 
 const INITIAL_SIZE: PhysicalSize<u32> = PhysicalSize::new(1440, 900);
+/// The thumbnails kept on the GPU, in bytes, beyond those on screen: about
+/// 450 at their largest.
+const THUMBNAIL_TEXTURES: usize = 256 << 20;
+/// Decoded images kept beyond those wanted, in bytes, once in RAM and once
+/// on the GPU (NFR-2.1): about 15 4K captures, so going back is instant.
+const IMAGE_MEMORY: usize = 1 << 30;
 
 /// Events sent to the event loop from other threads.
 #[derive(Clone, Copy, Debug)]
@@ -40,6 +54,8 @@ pub enum AppEvent {
     Decoded,
     /// Statistics were measured.
     Measured,
+    /// The library's place was read, and differs from before.
+    Listed,
 }
 
 /// A decoded image, uploaded and ready to show, or why it can't be.
@@ -68,17 +84,33 @@ impl Shown {
     }
 }
 
+/// A thumbnail on the GPU.
+struct ThumbTexture {
+    texture: GfxTexture,
+    /// The last frame it was wanted in.
+    used: u64,
+    bytes: usize,
+}
+
+/// How the app starts.
+pub struct Options {
+    /// An image or folder to open.
+    pub open_at_start: Option<PathBuf>,
+    /// Log how long events and frames take.
+    pub timings: bool,
+}
+
 pub struct App {
     proxy: EventLoopProxy<AppEvent>,
-    open_at_start: Option<PathBuf>,
+    options: Options,
     running: Option<Running>,
 }
 
 impl App {
-    pub fn new(proxy: EventLoopProxy<AppEvent>, open_at_start: Option<PathBuf>) -> Self {
+    pub fn new(proxy: EventLoopProxy<AppEvent>, options: Options) -> Self {
         Self {
             proxy,
-            open_at_start,
+            options,
             running: None,
         }
     }
@@ -96,14 +128,36 @@ struct Running {
     /// images.
     shown_size: Option<[u32; 2]>,
     shown_path: Option<PathBuf>,
+    /// When each image was last wanted, for letting go of the longest
+    /// unwanted.
+    image_used: HashMap<PathBuf, u64>,
     display: DisplayInfo,
+    /// The display the window is on, to notice when it moves to another.
+    monitor: Option<MonitorHandle>,
     accent: Accent,
     fullscreen: bool,
     dropped: Vec<PathBuf>,
     /// When egui wants the next frame, if not on the next input.
     repaint_at: Option<Instant>,
-    /// An error to show on the start page, such as a folder without images.
+    /// An error to show on the library's start page, such as a file that
+    /// couldn't be opened.
     notice: Option<String>,
+    library: Library,
+    /// Where the library is kept between runs, and what was saved last.
+    library_file: Option<PathBuf>,
+    library_saved: String,
+    watcher: Watcher,
+    /// The thumbnails known, as the views see them.
+    thumbs: HashMap<PathBuf, Thumb>,
+    /// The version of each file its thumbnail is of.
+    thumb_stamps: HashMap<PathBuf, Stamp>,
+    thumb_textures: HashMap<PathBuf, ThumbTexture>,
+    /// What the loader was last asked for, so it is asked again only when
+    /// that changes.
+    thumbs_requested: Vec<ThumbJob>,
+    /// Frames drawn, for the thumbnails' last use.
+    frames: u64,
+    timings: Option<Timings>,
 }
 
 impl ApplicationHandler<AppEvent> for App {
@@ -146,14 +200,30 @@ impl ApplicationHandler<AppEvent> for App {
             _ => DEFAULT_SDR_WHITE_NITS,
         };
         info!(?screen, sdr_white_nits, "display");
+        let cache = Arc::new(Cache::new(
+            dirs::cache_dir()
+                .unwrap_or_else(|| std::env::temp_dir().join("theia"))
+                .join("thumbnails"),
+        ));
+        trim_in_background(Arc::clone(&cache));
         let proxy = self.proxy.clone();
-        let loader = Loader::new(2, move || {
+        let loader = Loader::new(2, cache, move || {
             proxy.send_event(AppEvent::Decoded).ok();
         });
         let proxy = self.proxy.clone();
         let analyzer = Analyzer::new(move || {
             proxy.send_event(AppEvent::Measured).ok();
         });
+        let proxy = self.proxy.clone();
+        let watcher = Watcher::new(move || {
+            proxy.send_event(AppEvent::Listed).ok();
+        });
+        let library_file = dirs::config_dir().map(|dir| dir.join("library.txt"));
+        let library = library_file
+            .as_deref()
+            .map(Library::load)
+            .unwrap_or_default();
+        let library_saved = library.to_text();
         let mut running = Running {
             gpu,
             egui,
@@ -167,17 +237,29 @@ impl ApplicationHandler<AppEvent> for App {
             images: HashMap::new(),
             shown_size: None,
             shown_path: None,
+            image_used: HashMap::new(),
             display: screen,
+            monitor: window.current_monitor(),
             accent,
             fullscreen: false,
             dropped: Vec::new(),
             repaint_at: None,
             notice: None,
+            library,
+            library_file,
+            library_saved,
+            watcher,
+            thumbs: HashMap::new(),
+            thumb_stamps: HashMap::new(),
+            thumb_textures: HashMap::new(),
+            thumbs_requested: Vec::new(),
+            frames: 0,
+            timings: self.options.timings.then(Timings::default),
         };
-        if let Some(path) = self.open_at_start.take() {
+        if let Some(path) = self.options.open_at_start.take() {
             running.open(&path);
         }
-        running.gpu.window.request_redraw();
+        running.redraw("start");
         self.running = Some(running);
     }
 
@@ -193,38 +275,55 @@ impl ApplicationHandler<AppEvent> for App {
         if running.gpu.window.id() != window_id {
             return;
         }
+        let started = Instant::now();
+        let kind = timings::kind(&event);
+        if let Some(timings) = running.timings.as_mut() {
+            timings.report_when_due();
+            if let WindowEvent::Moved(to) = event {
+                timings.moved(to);
+            }
+        }
         let response = running
             .egui_state
             .on_window_event(&running.gpu.window, &event);
-        if response.repaint {
-            running.gpu.window.request_redraw();
+        // egui asks for a frame on the frame's own event too; eframe ignores
+        // that, or every frame would ask for the next. And moving the window
+        // changes nothing in it: a frame for each step of a drag, each
+        // waiting for the display's refresh, holds the drag up.
+        if response.repaint
+            && !matches!(event, WindowEvent::RedrawRequested | WindowEvent::Moved(_))
+        {
+            running.redraw(kind);
         }
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
                 running.gpu.reconfigure(size);
-                running.gpu.window.request_redraw();
+                running.redraw(kind);
             }
             WindowEvent::ScaleFactorChanged { .. } => {
                 running.gpu.reconfigure(running.gpu.window.inner_size());
-                running.gpu.window.request_redraw();
+                running.redraw(kind);
             }
-            WindowEvent::Moved(_) | WindowEvent::Focused(true) => {
-                // Another display, or Windows' HDR settings changed.
-                running.gpu.reconfigure(running.gpu.window.inner_size());
-                let screen = read_display(&running.gpu.window);
-                if screen != running.display {
-                    info!(?screen, "display changed");
-                    running.display = screen;
-                    running.gpu.window.request_redraw();
+            WindowEvent::Moved(_) => {
+                if running.gpu.window.current_monitor() != running.monitor {
+                    running.check_display();
                 }
             }
+            // Windows' HDR settings may have changed meanwhile.
+            WindowEvent::Focused(true) => running.check_display(),
             WindowEvent::DroppedFile(path) => {
                 running.dropped.push(path);
-                running.gpu.window.request_redraw();
+                running.redraw(kind);
             }
             WindowEvent::RedrawRequested => running.frame(),
             _ => {}
+        }
+        // A frame times itself.
+        if kind != "RedrawRequested"
+            && let Some(timings) = running.timings.as_mut()
+        {
+            timings.event(kind, started.elapsed());
         }
     }
 
@@ -235,11 +334,16 @@ impl ApplicationHandler<AppEvent> for App {
         match event {
             AppEvent::Decoded => {
                 running.receive_decoded();
-                running.gpu.window.request_redraw();
+                running.receive_thumbnails();
+                running.redraw("decoded");
+            }
+            AppEvent::Listed => {
+                running.receive_listing();
+                running.redraw("listed");
             }
             AppEvent::Measured => {
                 running.receive_measured();
-                running.gpu.window.request_redraw();
+                running.redraw("measured");
             }
         }
     }
@@ -248,10 +352,13 @@ impl ApplicationHandler<AppEvent> for App {
         let Some(running) = self.running.as_mut() else {
             return;
         };
+        if let Some(timings) = running.timings.as_mut() {
+            timings.report_when_due();
+        }
         match running.repaint_at {
             Some(at) if at <= Instant::now() => {
                 running.repaint_at = None;
-                running.gpu.window.request_redraw();
+                running.redraw("egui later");
                 event_loop.set_control_flow(ControlFlow::Wait);
             }
             Some(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
@@ -273,6 +380,30 @@ fn read_display(window: &Window) -> DisplayInfo {
 }
 
 impl Running {
+    /// Read the display again, and pick the surface for it: after the
+    /// window moves to another display, or comes back to the front.
+    fn check_display(&mut self) {
+        self.monitor = self.gpu.window.current_monitor();
+        let reconfigured = self.gpu.reconfigure(self.gpu.window.inner_size());
+        let screen = read_display(&self.gpu.window);
+        let changed = screen != self.display;
+        if changed {
+            info!(?screen, "display changed");
+            self.display = screen;
+        }
+        if changed || reconfigured {
+            self.redraw("display");
+        }
+    }
+
+    /// Ask for a frame, for `why`; `--timings` counts the reasons.
+    fn redraw(&mut self, why: &'static str) {
+        if let Some(timings) = self.timings.as_mut() {
+            timings.asked(why);
+        }
+        self.gpu.window.request_redraw();
+    }
+
     /// What the image pipeline's output means: HDR on an scRGB surface
     /// while the display runs in HDR, otherwise SDR, where SDR white is the
     /// display's white.
@@ -304,25 +435,277 @@ impl Running {
         }
     }
 
+    /// Open a folder in the library, or an image in the image view, its
+    /// folder becoming the library's place.
     fn open(&mut self, path: &Path) {
-        match self.session.open(path) {
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+        if path.is_dir() {
+            self.notice = None;
+            self.library.open_folder(&path);
+            self.session.page = Page::Library;
+            return;
+        }
+        match self.session.open(&path) {
             Ok(()) => {
                 self.notice = None;
+                if let Some(parent) = path.parent() {
+                    self.library.open_folder(parent);
+                }
                 self.request_wanted();
             }
             Err(error) => {
                 warn!(path = %path.display(), %error, "could not open");
                 self.notice = Some(error.to_string());
-                self.session.page = Page::Start;
+                self.session.page = Page::Library;
             }
         }
     }
 
-    /// Ask the loader for the current image and its neighbors, and let go of
-    /// the others.
+    /// The library's place, read again because it changed on disk.
+    fn receive_listing(&mut self) {
+        let Some(listing) = self.watcher.try_next() else {
+            return;
+        };
+        // A file written again since its thumbnail was made: make it again,
+        // and read the image again rather than show what it was.
+        let mut rewritten = false;
+        for image in &listing.images {
+            if self
+                .thumb_stamps
+                .get(&image.path)
+                .is_some_and(|stamp| (stamp.size, stamp.modified) != (image.size, image.modified))
+            {
+                self.forget_thumbnail(&image.path);
+                rewritten |= self.images.remove(&image.path).is_some();
+                self.image_used.remove(&image.path);
+            }
+        }
+        let steps_here = matches!(
+            &listing.place,
+            Place::Folder(path) if self.session.folder.as_ref() == Some(path)
+        );
+        self.library.listing = Some(listing);
+        if steps_here {
+            self.refresh_files();
+        }
+        if rewritten {
+            self.request_wanted();
+        }
+    }
+
+    /// The image view steps through the library's place in the library's
+    /// order: a new capture joins it, and the current image stays.
+    fn refresh_files(&mut self) {
+        let white = self.session.viewing.sdr_white_nits;
+        let thumbs = &self.thumbs;
+        let files: Vec<PathBuf> = self
+            .library
+            .image_tiles(|path| is_hdr(thumbs, path, white))
+            .into_iter()
+            .map(|image| image.path.clone())
+            .collect();
+        // An image opened on its own that the library leaves out, such as
+        // one of an unusual extension, keeps its own list.
+        let keeps_current = self
+            .session
+            .current()
+            .is_none_or(|current| files.iter().any(|file| file == current) || !current.exists());
+        if keeps_current && files != self.session.files {
+            self.session.refresh_files(files);
+            self.request_wanted();
+        }
+    }
+
+    fn forget_thumbnail(&mut self, path: &Path) {
+        self.thumbs.remove(path);
+        self.thumb_stamps.remove(path);
+        self.thumb_textures.remove(path);
+    }
+
+    fn receive_thumbnails(&mut self) {
+        while let Some(Thumbed { path, made }) = self.loader.try_next_thumbnail() {
+            // Ask again next frame even if the list looks the same: the
+            // loader left this path out while it was being made, and a
+            // result thrown away below, or one without the pixels wanted
+            // since, would otherwise never be asked for again.
+            self.thumbs_requested.clear();
+            // The file changed while it was being made: make it again.
+            let listed = self
+                .library
+                .listing
+                .iter()
+                .flat_map(|listing| &listing.images)
+                .find(|image| image.path == path);
+            if let (Some(image), Some(stamp)) = (listed, made.stamp)
+                && (stamp.size, stamp.modified) != (image.size, image.modified)
+            {
+                continue;
+            }
+            if let Some(stamp) = made.stamp {
+                self.thumb_stamps.insert(path.clone(), stamp);
+            }
+            let thumb = match made.entry {
+                Entry::Made { facts, pixels } => {
+                    if let Some(pixels) = pixels {
+                        match self.gpu.upload_thumbnail(facts.size, &pixels) {
+                            Ok(texture) => {
+                                let bytes = pixels.len() * 4;
+                                self.thumb_textures.insert(
+                                    path.clone(),
+                                    ThumbTexture {
+                                        texture,
+                                        used: self.frames,
+                                        bytes,
+                                    },
+                                );
+                            }
+                            Err(error) => {
+                                self.thumbs.insert(path, Thumb::Failed(error.to_string()));
+                                continue;
+                            }
+                        }
+                    }
+                    Thumb::Ready {
+                        facts,
+                        drawable: self.thumb_textures.contains_key(&path),
+                    }
+                }
+                Entry::Failed(error) => Thumb::Failed(error),
+            };
+            self.thumbs.insert(path, thumb);
+        }
+        self.trim_thumbnail_textures();
+    }
+
+    /// Let go of the thumbnails longest unseen while there are more on the
+    /// GPU than [`THUMBNAIL_TEXTURES`]; those wanted in the last frame
+    /// stay.
+    fn trim_thumbnail_textures(&mut self) {
+        let mut total: usize = self.thumb_textures.values().map(|thumb| thumb.bytes).sum();
+        if total <= THUMBNAIL_TEXTURES {
+            return;
+        }
+        let mut unseen: Vec<(u64, PathBuf)> = self
+            .thumb_textures
+            .iter()
+            .filter(|(_, thumb)| thumb.used < self.frames)
+            .map(|(path, thumb)| (thumb.used, path.clone()))
+            .collect();
+        unseen.sort();
+        for (_, path) in unseen {
+            if total <= THUMBNAIL_TEXTURES {
+                break;
+            }
+            if let Some(thumb) = self.thumb_textures.remove(&path) {
+                total -= thumb.bytes;
+            }
+            if let Some(Thumb::Ready { drawable, .. }) = self.thumbs.get_mut(&path) {
+                *drawable = false;
+            }
+        }
+    }
+
+    /// Ask the loader for the thumbnails the library shows or will soon,
+    /// with their pixels, then the facts of the rest of its place.
+    fn request_thumbnails(&mut self, wanted: &[PathBuf]) {
+        for path in wanted {
+            if let Some(thumb) = self.thumb_textures.get_mut(path) {
+                thumb.used = self.frames;
+            }
+        }
+        let mut jobs = Vec::new();
+        let mut asked = HashSet::new();
+        for path in wanted {
+            let ready = matches!(
+                self.thumbs.get(path),
+                Some(Thumb::Failed(_) | Thumb::Ready { drawable: true, .. })
+            );
+            if !ready && asked.insert(path) {
+                jobs.push(ThumbJob {
+                    path: path.clone(),
+                    pixels: true,
+                });
+            }
+        }
+        for path in self
+            .library
+            .current_listing()
+            .iter()
+            .flat_map(|listing| place_thumbnails(listing))
+        {
+            if !self.thumbs.contains_key(path) && asked.insert(path) {
+                jobs.push(ThumbJob {
+                    path: path.clone(),
+                    pixels: false,
+                });
+            }
+        }
+        if jobs != self.thumbs_requested {
+            self.loader.request_thumbnails(jobs.clone());
+            self.thumbs_requested = jobs;
+        }
+    }
+
+    /// Thumbnails done and needed for the library's place, while some are
+    /// still being made.
+    fn making(&self) -> Option<[usize; 2]> {
+        let listing = self.library.current_listing()?;
+        let needed: Vec<&PathBuf> = place_thumbnails(listing).collect();
+        let done = needed
+            .iter()
+            .filter(|path| self.thumbs.contains_key(**path))
+            .count();
+        (done < needed.len()).then_some([done, needed.len()])
+    }
+
+    /// Keep the library between runs. Not while dragging, such as the size
+    /// slider: when it is let go.
+    fn save_library(&mut self) {
+        if self.egui.input(|input| input.pointer.any_down()) {
+            return;
+        }
+        let text = self.library.to_text();
+        if text == self.library_saved {
+            return;
+        }
+        if let Some(file) = &self.library_file {
+            let written = file
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::write(file, &text));
+            if let Err(error) = written {
+                warn!(file = %file.display(), %error, "could not save the library");
+            }
+        }
+        self.library_saved = text;
+    }
+
+    /// Ask the loader for the current image and its neighbors, or the
+    /// comparison's. Others stay decoded within [`IMAGE_MEMORY`].
     fn request_wanted(&mut self) {
         let wanted = self.session.wanted();
-        self.images.retain(|path, _| wanted.contains(path));
+        for path in &wanted {
+            self.image_used.insert(path.clone(), self.frames);
+        }
+        let held: Vec<(PathBuf, usize, u64)> = self
+            .images
+            .iter()
+            .map(|(path, slot)| {
+                let bytes = match slot {
+                    Slot::Ready(shown) => image_bytes(&shown.loaded.image),
+                    Slot::Failed(_) => 0,
+                };
+                let used = self.image_used.get(path).copied().unwrap_or(0);
+                (path.clone(), bytes, used)
+            })
+            .collect();
+        for path in to_let_go(&held, &wanted, IMAGE_MEMORY) {
+            self.images.remove(&path);
+            self.image_used.remove(&path);
+        }
+        // A file that failed is read again when it is wanted again.
+        self.images
+            .retain(|path, slot| !matches!(slot, Slot::Failed(_)) || wanted.contains(path));
         let images = &self.images;
         self.loader
             .request(&wanted, |path| images.contains_key(path));
@@ -429,10 +812,12 @@ impl Running {
     }
 
     fn frame(&mut self) {
+        let started = Instant::now();
         let size = self.gpu.window.inner_size();
         if size.width == 0 || size.height == 0 {
             return;
         }
+        self.frames += 1;
         if !self.dropped.is_empty() {
             let dropped = std::mem::take(&mut self.dropped);
             match (self.session.page, self.session.comparison.as_mut()) {
@@ -474,8 +859,12 @@ impl Running {
                 .collect(),
             _ => HashMap::new(),
         };
+        let making = self.making();
         let mut view = views::Frame {
             session: &mut self.session,
+            library: &mut self.library,
+            thumbs: &self.thumbs,
+            making,
             current,
             stats,
             accent: self.accent,
@@ -492,11 +881,15 @@ impl Running {
             image_area: None,
             compared,
             panes: Vec::new(),
+            thumb_draws: Vec::new(),
+            thumbs_wanted: Vec::new(),
         };
         let mut full_output = self.egui.run_ui(raw_input, |ui| views::show(ui, &mut view));
         let actions = std::mem::take(&mut view.actions);
         let image_area = view.image_area;
         let panes = std::mem::take(&mut view.panes);
+        let thumb_draws = std::mem::take(&mut view.thumb_draws);
+        let thumbs_wanted = std::mem::take(&mut view.thumbs_wanted);
         drop(view);
 
         self.egui_state.handle_platform_output(
@@ -511,14 +904,30 @@ impl Running {
         }
         self.track_shown();
         self.measure_shown();
+        self.watcher
+            .watch(&self.library.place, &self.library.opened);
+        self.request_thumbnails(&thumbs_wanted);
+        self.save_library();
 
+        let ui = started.elapsed();
+        if let Some(timings) = self.timings.as_mut() {
+            timings.egui_causes(&self.egui.repaint_causes());
+        }
         let pixels_per_point = full_output.pixels_per_point;
         let paint_jobs = self.egui.tessellate(full_output.shapes, pixels_per_point);
+        let tessellate = started.elapsed() - ui;
         let ui_brightness = match output {
             Output::ScRgb => ui_white_nits / SCRGB_WHITE_NITS,
             Output::Sdr => 1.0,
         };
-        let panel = [tone::PANEL.r(), tone::PANEL.g(), tone::PANEL.b()]
+        // The library's tiles sit on the page tone; the views' images on
+        // the panel's.
+        let background = if self.session.page == Page::Library {
+            tone::PAGE
+        } else {
+            tone::PANEL
+        };
+        let background = [background.r(), background.g(), background.b()]
             .map(|channel| f64::from(theme::linear_from_srgb(channel) * ui_brightness));
         let images = match self.session.page {
             Page::Image => image_draw(
@@ -536,7 +945,19 @@ impl Running {
                     pane_draw(pane, &self.session, &self.images, self.gpu.size(), output)
                 })
                 .collect(),
-            Page::Start => Vec::new(),
+            Page::Library => thumb_draws
+                .iter()
+                .filter_map(|draw| {
+                    thumb_draw(
+                        draw,
+                        &self.thumbs,
+                        &self.thumb_textures,
+                        self.session.viewing.sdr_white_nits,
+                        self.gpu.size(),
+                        output,
+                    )
+                })
+                .collect(),
         };
         let result = self.gpu.render(FrameDraw {
             paint_jobs: &paint_jobs,
@@ -544,16 +965,24 @@ impl Running {
             pixels_per_point,
             images,
             ui_brightness,
-            background: panel,
+            background,
         });
         full_output.textures_delta.clear();
+        if let Some(timings) = self.timings.as_mut() {
+            timings.frame(FrameParts {
+                ui,
+                tessellate,
+                gpu: self.gpu.last_frame,
+                total: started.elapsed(),
+            });
+        }
         match result {
             Ok(()) => {}
             Err(
                 egui_wgpu::wgpu::SurfaceStatus::Lost | egui_wgpu::wgpu::SurfaceStatus::Outdated,
             ) => {
                 self.gpu.reconfigure(self.gpu.window.inner_size());
-                self.gpu.window.request_redraw();
+                self.redraw("surface lost");
             }
             Err(status) => debug!(?status, "frame skipped"),
         }
@@ -564,7 +993,7 @@ impl Running {
             .map(|viewport| viewport.repaint_delay)
             .unwrap_or(Duration::MAX);
         if delay.is_zero() {
-            self.gpu.window.request_redraw();
+            self.redraw("egui");
         } else if let Some(at) = Instant::now().checked_add(delay) {
             self.repaint_at = Some(self.repaint_at.map_or(at, |earlier| earlier.min(at)));
         }
@@ -596,7 +1025,7 @@ impl Running {
                 let mut dialog = FileDialog::new()
                     .set_title("Open an image")
                     .add_filter("Images", folder::EXTENSIONS);
-                if let Some(folder) = &self.session.folder {
+                if let Some(folder) = self.dialog_folder() {
                     dialog = dialog.set_directory(folder);
                 }
                 if let Some(path) = dialog.pick_file() {
@@ -605,7 +1034,7 @@ impl Running {
             }
             Action::OpenFolderDialog => {
                 let mut dialog = FileDialog::new().set_title("Open a folder");
-                if let Some(folder) = &self.session.folder {
+                if let Some(folder) = self.dialog_folder() {
                     dialog = dialog.set_directory(folder);
                 }
                 if let Some(path) = dialog.pick_folder() {
@@ -633,9 +1062,133 @@ impl Running {
                     .window
                     .set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
             }
+            Action::ShowInExplorer(paths) => reveal::show_in_file_manager(paths),
         }
-        self.gpu.window.request_redraw();
+        self.redraw("action");
     }
+
+    /// Where the open dialogs start: the library's folder in the library,
+    /// otherwise the image view's.
+    fn dialog_folder(&self) -> Option<&Path> {
+        match (&self.session.page, &self.library.place) {
+            (Page::Library, Place::Folder(path)) => Some(path),
+            _ => self.session.folder.as_deref(),
+        }
+    }
+}
+
+/// An image's samples in bytes: as much again on the GPU.
+fn image_bytes(image: &DecodedImage) -> usize {
+    match &image.samples {
+        Samples::U8(samples) => samples.len(),
+        Samples::U16(samples) => samples.len() * 2,
+        Samples::F16(samples) => samples.len() * 2,
+    }
+}
+
+/// Of the images held, each with its bytes and when it was last wanted,
+/// those to let go of so the ones not wanted fit in `budget`: the longest
+/// unwanted first. Wanted images always stay.
+fn to_let_go(held: &[(PathBuf, usize, u64)], wanted: &[PathBuf], budget: usize) -> Vec<PathBuf> {
+    let mut unwanted: Vec<&(PathBuf, usize, u64)> = held
+        .iter()
+        .filter(|(path, ..)| !wanted.contains(path))
+        .collect();
+    let mut total: usize = unwanted.iter().map(|(_, bytes, _)| bytes).sum();
+    unwanted.sort_by_key(|(_, _, used)| *used);
+    let mut gone = Vec::new();
+    for (path, bytes, _) in unwanted {
+        if total <= budget {
+            break;
+        }
+        total -= bytes;
+        gone.push(path.clone());
+    }
+    gone
+}
+
+/// Trim the thumbnail cache to its cap, off the event loop.
+fn trim_in_background(cache: Arc<Cache>) {
+    let spawned = std::thread::Builder::new()
+        .name("theia-trim".to_owned())
+        .spawn(move || {
+            if let Err(error) = cache.trim(thumbs::SIZE_CAP) {
+                debug!(%error, "the thumbnail cache was not trimmed");
+            }
+        });
+    if let Err(error) = spawned {
+        warn!(%error, "the cache trimming thread did not start");
+    }
+}
+
+/// The thumbnails a place needs: its images', then its folders' covers.
+fn place_thumbnails(listing: &crate::library::Listing) -> impl Iterator<Item = &PathBuf> {
+    listing.images.iter().map(|image| &image.path).chain(
+        listing
+            .folders
+            .iter()
+            .filter_map(|folder| folder.cover.as_ref()),
+    )
+}
+
+/// Whether an image is brighter than SDR white somewhere, once known.
+fn is_hdr(thumbs: &HashMap<PathBuf, Thumb>, path: &Path, sdr_white_nits: f32) -> Option<bool> {
+    match thumbs.get(path) {
+        Some(Thumb::Ready { facts, .. }) => Some(facts.brighter_than_sdr_white(sdr_white_nits)),
+        _ => None,
+    }
+}
+
+/// A library thumbnail to draw, if its pixels are on the GPU.
+fn thumb_draw<'a>(
+    draw: &ThumbDraw,
+    thumbs: &HashMap<PathBuf, Thumb>,
+    textures: &'a HashMap<PathBuf, ThumbTexture>,
+    sdr_white_nits: f32,
+    target: [u32; 2],
+    output: Output,
+) -> Option<ImageDraw<'a>> {
+    let texture = textures.get(&draw.path)?;
+    let Some(Thumb::Ready { facts, .. }) = thumbs.get(&draw.path) else {
+        return None;
+    };
+    Some(ImageDraw {
+        texture: &texture.texture,
+        uniform: thumbnail_uniform(facts, draw.rect, sdr_white_nits, target, output),
+        area: scissor(draw.clip),
+    })
+}
+
+/// A thumbnail's PQ Rec. 2020 pixels shown as captured, at `rect` of a
+/// `target` of physical pixels: no exposure or SDR preview, and relative
+/// content's white at SDR white.
+pub fn thumbnail_uniform(
+    facts: &Facts,
+    rect: Area,
+    sdr_white_nits: f32,
+    target: [u32; 2],
+    output: Output,
+) -> ImageUniform {
+    let color = ColorDescription::new(Primaries::REC2020, Transfer::Pq, ColorOrigin::Embedded);
+    let viewing = Viewing {
+        sdr_white_nits,
+        exposure_stops: if facts.relative {
+            (sdr_white_nits / RELATIVE_WHITE_NITS).log2()
+        } else {
+            0.0
+        },
+        sdr_preview: false,
+    };
+    ImageUniform::new(&color, &viewing, output).placed(
+        [
+            rect.left,
+            rect.top,
+            rect.left + rect.width,
+            rect.top + rect.height,
+        ],
+        target,
+        rect.width / facts.size[0].max(1) as f32,
+    )
 }
 
 /// The image to draw under the UI, placed in its area.
@@ -643,7 +1196,7 @@ fn image_draw<'a>(
     session: &Session,
     images: &'a HashMap<PathBuf, Slot>,
     target: [u32; 2],
-    area: Option<crate::viewport::Area>,
+    area: Option<Area>,
     output: Output,
 ) -> Option<ImageDraw<'a>> {
     let area = area?;
@@ -692,7 +1245,7 @@ fn pane_draw<'a>(
 }
 
 /// An area as whole pixels: left, top, width and height.
-fn scissor(area: crate::viewport::Area) -> [u32; 4] {
+fn scissor(area: Area) -> [u32; 4] {
     let left = area.left.max(0.0).round() as u32;
     let top = area.top.max(0.0).round() as u32;
     let right = (area.left + area.width).max(0.0).round() as u32;
@@ -732,5 +1285,31 @@ fn color_as(show_as: Option<ProfilePreset>, loaded: &LoadedImage) -> ColorDescri
     match show_as {
         Some(preset) => preset.apply_to(&loaded.image.color),
         None => loaded.image.color.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn images_not_wanted_go_longest_unwanted_first() {
+        let path = |name: &str| PathBuf::from(name);
+        let held = [
+            (path("current.jxr"), 60, 9),
+            (path("old.jxr"), 60, 1),
+            (path("older.jxr"), 60, 0),
+            (path("recent.jxr"), 60, 8),
+        ];
+        let wanted = [path("current.jxr")];
+        // Three unwanted, 180 bytes, in 120: the oldest goes.
+        assert_eq!(to_let_go(&held, &wanted, 120), [path("older.jxr")]);
+        assert_eq!(
+            to_let_go(&held, &wanted, 60),
+            [path("older.jxr"), path("old.jxr")]
+        );
+        // Wanted images stay, however large.
+        assert_eq!(to_let_go(&held, &wanted, 0).len(), 3);
+        assert!(to_let_go(&held, &wanted, 1000).is_empty());
     }
 }

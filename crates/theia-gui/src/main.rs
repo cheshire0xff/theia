@@ -1,22 +1,28 @@
 mod app;
 mod compare;
+mod dirs;
 mod display_info;
 mod folder;
 mod gpu;
 mod icons;
 mod inspect;
+mod library;
 mod loader;
+mod reveal;
 #[cfg(test)]
 mod screenshots;
 mod session;
 mod theme;
+mod thumbs;
+mod timings;
 mod viewport;
 mod views;
+mod watcher;
 mod widgets;
 
 use std::path::PathBuf;
 
-use app::{App, AppEvent};
+use app::{App, AppEvent, Options};
 use clap::Parser;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
@@ -31,6 +37,11 @@ struct Arguments {
     /// Enable detailed monitor, DPI, surface, and rendering diagnostics.
     #[arg(long)]
     debug: bool,
+
+    /// Log once a second how long events and frames take, to find what
+    /// holds the window up.
+    #[arg(long)]
+    timings: bool,
 }
 
 // The entry point owns only the event loop and application object. Window
@@ -47,10 +58,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_target(false)
         .compact()
         .init();
-    info!(debug_mode = arguments.debug, "Theia starting");
+    info!(
+        debug_mode = arguments.debug,
+        timings = arguments.timings,
+        "Theia starting"
+    );
 
     let event_loop = EventLoop::<AppEvent>::with_user_event().build()?;
-    let mut app = App::new(event_loop.create_proxy(), arguments.path);
+    let mut app = App::new(
+        event_loop.create_proxy(),
+        Options {
+            open_at_start: arguments.path,
+            timings: arguments.timings,
+        },
+    );
     event_loop.run_app(&mut app)?;
 
     Ok(())

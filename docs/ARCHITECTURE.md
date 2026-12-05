@@ -111,11 +111,14 @@ the pixels on screen cannot disagree about what an image means.
 
 ### Views
 
-* **Library view (Planned):** every folder opened, then the folder you open,
-  as a grid of tiles: subfolders first, then images, sortable by name or
-  capture time. Opening an image switches to the image view, and marking
-  images adds them to the comparison. Tabs at the top, Library, Image and
-  Compare, switch between the three views.
+* **Library view:** All folders, every folder opened and kept between runs,
+  then the folder you open, as a grid of tiles: subfolders first, then
+  images, sorted by name or capture time (the file's modification time) and
+  filtered by name and by HDR or SDR. New captures appear within two
+  seconds. Opening an image switches to the image view, which steps through
+  the folder in the library's order, and marking images adds them to the
+  comparison. Tabs at the top, Library, Image and Compare, switch between
+  the three views.
 * **Image view:** one image with fit-to-window, 1:1, zoom and pan, and a
   details sidebar with the pixel inspector, a histogram, statistics, pinned
   pixels, and the image's color and file facts.
@@ -128,52 +131,85 @@ the pixels on screen cannot disagree about what an image means.
 
 ### Threading
 
-Built in step 3, except thumbnails.
+Built in steps 3 and 7.
 
 * **UI thread.** It runs the event loop, egui and GPU submission, and it never
   decodes or reads files.
 * **Decode workers.** Two workers take decode requests in priority order:
-  the visible image first, then its neighbors, then thumbnails. A new
-  request replaces the queue, and a decoder panic becomes that file's error. Results return
-  to the UI thread through a channel, and the UI thread uploads textures.
+  the visible image first, then its neighbors, then thumbnails: with their
+  pixels for the tiles on screen or near it, then only the facts (size and
+  peak) of the rest of the folder, for its HDR count and filter. A new
+  request replaces its queue, and a decoder panic becomes that file's error.
+  Results return to the UI thread through a channel, and the UI thread
+  uploads textures.
+* **Watcher thread.** It reads the library's place when it changes, then
+  again every two seconds, and sends a listing only when it differs from the
+  last, so an unchanged folder never wakes the window. It polls rather than
+  using file system notifications: one folder every two seconds costs
+  nothing, and it needs no new dependency.
 * **Statistics threads.** Once an image is decoded, a thread measures its
   histograms and statistics in one parallel pass, so they never hold the
   image back; a 4K capture takes about 12 ms. Show as measures again in the
   chosen color. Values are kept in the transfer's units, so moving SDR white
   needs no new pass.
-* **Redraws** happen on input, on decode or measurement completion and
-  during animations only. The viewer does not redraw every frame.
+* **Redraws** happen on input, when a decode, thumbnail or measurement
+  completes, when the folder changes on disk, and during animations only.
+  The viewer does not redraw every frame.
 
 ### Caches
 
-**Planned.** For now the viewer keeps only the current image and its two
-neighbors, decoded and on the GPU, or while comparing, the comparison's
-images.
-
-* **Image cache.** Decoded images and their GPU textures stay within a RAM and
-  VRAM budget, with least-recently-used eviction. Neighbor preloading works
-  within that budget.
+* **Image cache.** The images wanted, the current one and its two
+  neighbors or the comparison's, are always kept, decoded and on the GPU.
+  Images stepped away from stay too, so going back is instant, until those
+  not wanted pass 1 GiB (as much again on the GPU, where each is uploaded
+  at its own depth); then the longest unwanted go first. An image written
+  again in the library's folder, seen by its size or modification time, is
+  read again.
 * **Thumbnail cache.** Thumbnails are stored on disk in the platform's cache
-  directory. An entry is keyed by the source file's path, size and modification
-  time. Thumbnails keep HDR range so highlights show in the grid.
-  * **Format:** 10-bit PQ Rec.2020 packed as RGB10A2, losslessly compressed,
-    in Theia's own small file that starts with a version header. A new
-    version makes old entries be made again. The texture uploads as it is,
-    and the shader draws it as any PQ image. Chosen over Ultra HDR JPEG: it
-    needs no image encoder and no gain map to read back.
-  * **Also stored:** the brightest pixel in nits, for the tile's HDR badge
-    and the HDR filter, and a flag on sources relative to SDR white, so
-    their tiles follow the SDR white setting as their images do.
-  * **Size cap:** the cache is capped on disk, and the least recently used
-    entries go first.
+  directory (`%LOCALAPPDATA%\Theia\thumbnails` on Windows), one file per
+  image named by a hash of its path. An entry holds the source file's size
+  and modification time, and one that no longer matches is made again.
+  Thumbnails keep HDR range so highlights show in the grid.
+  * **Format:** up to 512 × 288, averaged in linear light, 10-bit PQ
+    Rec.2020 packed as RGB10A2: each pixel's difference from the one on its
+    left, deflated. A 4K capture's entry is about 385 KB. The file starts
+    with a version header, and a new version makes old entries be made
+    again. The texture uploads as it is, and the shader draws it as any PQ
+    image. Chosen over Ultra HDR JPEG: it needs no image encoder and no gain
+    map to read back.
+  * **Also stored:** the brightest pixel, matching the statistics pass, for
+    the tile's HDR badge and the HDR filter; a flag on sources relative to
+    SDR white, so their tiles follow the SDR white setting as their images
+    do; whether the file is HDR; and why a file couldn't be read, so a
+    broken file isn't decoded again on every visit.
+  * **Size cap:** 1 GiB on disk, trimmed when the viewer starts; the least
+    recently used entries go first.
+  * **On the GPU:** about 256 MB of thumbnail textures beyond those on
+    screen, the longest unseen let go first.
+* **Library.** The folders opened, the place, the sort, Names and the tile
+  size are kept in `%APPDATA%\Theia\library.txt`, plain `key=value`
+  lines.
 
 ### Rendering
 
 The viewer renders with `wgpu`. One image pass draws each visible image; in
 the compare view each pane's pass is clipped by a scissor rectangle, and the
-split clips its two at the divider. egui draws on
-top in the same frame. The uniform buffer shared by Rust and WGSL must keep
-identical layouts on both sides, and a test checks its size and offsets.
+split clips its two at the divider. The uniform buffer shared by Rust and
+WGSL must keep identical layouts on both sides, and a test checks its size
+and offsets.
+
+The images and the UI are drawn into two offscreen textures, and a last
+pass composites them onto the surface:
+
+* **The UI** is egui's sRGB-encoded 8-bit output. The composite decodes it
+  to linear light at SDR white, so on an HDR surface it looks as other
+  windows do.
+* **The images under the UI** are held to SDR white, scaled down as a
+  whole so their hue stays. A pill or name band darkens an image so its
+  text reads, but HDR highlights many times brighter than white would still
+  show through brighter than the text. Held to white, they look as they
+  would in SDR, which the UI's tones were chosen for. Faint cover, such as
+  a shadow's edge, holds them in proportion.
 
 ### Surface and Platforms
 
@@ -231,8 +267,6 @@ reference.
 
 | Area | Current code | Target | Requirement |
 | --- | --- | --- | --- |
-| Browsing | Arrow keys step through one folder; open from arguments, drag-and-drop or a dialog; a start page and Back | Library view with tabs, folder tiles, marking and a thumbnail cache | FR-4.1 to FR-4.3 |
-| Image cache | Current image and its two neighbors | RAM and VRAM budget, LRU | NFR-1.3 |
 | External tools | None | Custom commands with an hdrshot preset | FR-7.1 to FR-7.4 |
 
 ## Related Documents

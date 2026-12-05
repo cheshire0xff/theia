@@ -105,7 +105,7 @@ Photos. Dark only.
     centred in a 16 px column, with a muted handle at least 36 px long. Pointed
     at or dragged, it is 8 px wide with a white handle. It shows whenever
     there is something to scroll, and pressing the track jumps there.
-- **Badges** on images: white text on a dark pill (black at 62%), such as
+- **Badges** on images: white text on a dark pill (black at 72%), such as
   HDR and the format.
 - **Letters** name the images in a comparison: in the compare view, a
   20 px white disc with black text, accent for the image the details show.

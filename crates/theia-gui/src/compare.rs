@@ -191,11 +191,6 @@ impl Comparison {
         self.images.iter().any(|entry| entry.path == path)
     }
 
-    /// Whether it holds exactly these images, in any order.
-    pub fn holds_exactly(&self, paths: &[PathBuf]) -> bool {
-        paths.len() == self.images.len() && paths.iter().all(|path| self.contains(path))
-    }
-
     pub fn is_full(&self) -> bool {
         self.images.len() >= MAX_IMAGES
     }

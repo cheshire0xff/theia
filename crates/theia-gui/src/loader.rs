@@ -1,7 +1,9 @@
 //! Decoding on worker threads (NFR-1.3). The view asks for the images it
 //! wants, most wanted first; workers take them in that order, and each
-//! result wakes the event loop. Statistics are measured after decoding, on
-//! their own threads, so they never hold an image back (FR-5.4).
+//! result wakes the event loop. Thumbnails share the workers, after every
+//! image wanted, so opening a tile isn't kept waiting by the rest. Statistics
+//! are measured after decoding, on their own threads, so they never hold an
+//! image back (FR-5.4).
 
 use std::collections::{HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -14,6 +16,8 @@ use std::time::{Duration, Instant};
 use theia_codecs::{Analysis, DecodedImage, analyze, load_image_from_path};
 use theia_core::color::ColorDescription;
 use tracing::{debug, warn};
+
+use crate::thumbs::{Cache, Entry, Made};
 
 /// A decoded file.
 pub struct LoadedImage {
@@ -31,49 +35,107 @@ pub struct Loaded {
     pub result: Result<LoadedImage, String>,
 }
 
+/// A thumbnail to read from the cache or make: with its pixels for a tile
+/// on screen or near it, or only its facts, for the HDR count and filter.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ThumbJob {
+    pub path: PathBuf,
+    pub pixels: bool,
+}
+
+/// A thumbnail read or made.
+pub struct Thumbed {
+    pub path: PathBuf,
+    pub made: Made,
+}
+
 #[derive(Default)]
 struct Queue {
     waiting: VecDeque<PathBuf>,
     running: HashSet<PathBuf>,
+    thumbs_waiting: VecDeque<ThumbJob>,
+    thumbs_running: HashSet<PathBuf>,
     closed: bool,
+}
+
+enum Job {
+    Image(PathBuf),
+    Thumb(ThumbJob),
 }
 
 struct Shared {
     queue: Mutex<Queue>,
     work: Condvar,
+    cache: Arc<Cache>,
+}
+
+/// Where a worker sends its results.
+struct Senders {
+    images: Sender<Loaded>,
+    thumbs: Sender<Thumbed>,
 }
 
 pub struct Loader {
     shared: Arc<Shared>,
     results: Receiver<Loaded>,
+    thumbs: Receiver<Thumbed>,
     workers: Vec<JoinHandle<()>>,
 }
 
 impl Loader {
-    /// Start `workers` threads; `wake` is called after each result is sent.
-    pub fn new(workers: usize, wake: impl Fn() + Send + Sync + 'static) -> Self {
+    /// Start `workers` threads, keeping thumbnails in `cache`; `wake` is
+    /// called after each result is sent.
+    pub fn new(workers: usize, cache: Arc<Cache>, wake: impl Fn() + Send + Sync + 'static) -> Self {
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue::default()),
             work: Condvar::new(),
+            cache,
         });
-        let (sender, results) = channel();
+        let (images, results) = channel();
+        let (thumbs, thumb_results) = channel();
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
         let workers = (0..workers)
             .map(|index| {
                 let shared = Arc::clone(&shared);
-                let sender = sender.clone();
+                let senders = Senders {
+                    images: images.clone(),
+                    thumbs: thumbs.clone(),
+                };
                 let wake = Arc::clone(&wake);
                 std::thread::Builder::new()
                     .name(format!("theia-decode-{index}"))
-                    .spawn(move || work(&shared, &sender, wake.as_ref()))
+                    .spawn(move || work(&shared, &senders, wake.as_ref()))
                     .expect("the decoder thread starts")
             })
             .collect();
         Self {
             shared,
             results,
+            thumbs: thumb_results,
             workers,
         }
+    }
+
+    /// Replace the thumbnail queue with `wanted`, most wanted first,
+    /// leaving out those being read or made. They wait for every image.
+    pub fn request_thumbnails(&self, wanted: Vec<ThumbJob>) {
+        let mut queue = self
+            .shared
+            .queue
+            .lock()
+            .expect("the queue lock is never poisoned");
+        let waiting = wanted
+            .into_iter()
+            .filter(|job| !queue.thumbs_running.contains(&job.path))
+            .collect();
+        queue.thumbs_waiting = waiting;
+        drop(queue);
+        self.shared.work.notify_all();
+    }
+
+    /// The next thumbnail read or made, if any.
+    pub fn try_next_thumbnail(&self) -> Option<Thumbed> {
+        self.thumbs.try_recv().ok()
     }
 
     /// Replace the queue with `wanted`, most wanted first, leaving out paths
@@ -117,6 +179,7 @@ impl Drop for Loader {
         if let Ok(mut queue) = self.shared.queue.lock() {
             queue.closed = true;
             queue.waiting.clear();
+            queue.thumbs_waiting.clear();
         }
         self.shared.work.notify_all();
         // A decode in progress is not interrupted; don't wait for it.
@@ -124,9 +187,9 @@ impl Drop for Loader {
     }
 }
 
-fn work(shared: &Shared, sender: &Sender<Loaded>, wake: &(dyn Fn() + Send + Sync)) {
+fn work(shared: &Shared, senders: &Senders, wake: &(dyn Fn() + Send + Sync)) {
     loop {
-        let path = {
+        let job = {
             let mut queue = shared
                 .queue
                 .lock()
@@ -137,7 +200,11 @@ fn work(shared: &Shared, sender: &Sender<Loaded>, wake: &(dyn Fn() + Send + Sync
                 }
                 if let Some(path) = queue.waiting.pop_front() {
                     queue.running.insert(path.clone());
-                    break path;
+                    break Job::Image(path);
+                }
+                if let Some(job) = queue.thumbs_waiting.pop_front() {
+                    queue.thumbs_running.insert(job.path.clone());
+                    break Job::Thumb(job);
                 }
                 queue = shared
                     .work
@@ -145,18 +212,66 @@ fn work(shared: &Shared, sender: &Sender<Loaded>, wake: &(dyn Fn() + Send + Sync
                     .expect("the queue lock is never poisoned");
             }
         };
-        let result = decode(&path);
-        shared
-            .queue
-            .lock()
-            .expect("the queue lock is never poisoned")
-            .running
-            .remove(&path);
-        if sender.send(Loaded { path, result }).is_err() {
+        let sent = match job {
+            Job::Image(path) => {
+                let result = decode(&path);
+                shared
+                    .queue
+                    .lock()
+                    .expect("the queue lock is never poisoned")
+                    .running
+                    .remove(&path);
+                senders.images.send(Loaded { path, result }).is_ok()
+            }
+            Job::Thumb(job) => {
+                let made = thumbnail(&shared.cache, &job);
+                shared
+                    .queue
+                    .lock()
+                    .expect("the queue lock is never poisoned")
+                    .thumbs_running
+                    .remove(&job.path);
+                senders
+                    .thumbs
+                    .send(Thumbed {
+                        path: job.path,
+                        made,
+                    })
+                    .is_ok()
+            }
+        };
+        if !sent {
             return;
         }
         wake();
     }
+}
+
+/// A thumbnail from the cache, or made from the decoded image and stored,
+/// turning a panic into the file's error.
+fn thumbnail(cache: &Cache, job: &ThumbJob) -> Made {
+    let start = Instant::now();
+    let made = catch_unwind(AssertUnwindSafe(|| {
+        cache.get_or_make(&job.path, job.pixels, |path| {
+            decode(path).map(|loaded| loaded.image)
+        })
+    }))
+    .unwrap_or_else(|panic| {
+        let message = panic_message(panic.as_ref());
+        warn!(path = %job.path.display(), %message, "making the thumbnail failed");
+        Made {
+            entry: Entry::Failed(format!("making its thumbnail failed: {message}")),
+            stamp: None,
+            fresh: false,
+        }
+    });
+    debug!(
+        path = %job.path.display(),
+        fresh = made.fresh,
+        elapsed = ?start.elapsed(),
+        "thumbnail"
+    );
+    made
 }
 
 /// Decode a file, turning a decoder panic into that file's error.
@@ -260,6 +375,12 @@ fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
 mod tests {
     use super::*;
 
+    fn cache() -> Arc<Cache> {
+        Arc::new(Cache::new(
+            std::env::temp_dir().join(format!("theia-loader-{}", std::process::id())),
+        ))
+    }
+
     fn asset(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../test_assets")
@@ -269,7 +390,7 @@ mod tests {
     #[test]
     fn decodes_in_the_background_and_wakes() {
         let (woke, woken) = channel();
-        let loader = Loader::new(2, move || {
+        let loader = Loader::new(2, cache(), move || {
             woke.send(()).ok();
         });
         let wanted = [asset("hdr-chart-pq.png"), asset("missing.png")];
@@ -301,7 +422,7 @@ mod tests {
 
     #[test]
     fn skips_what_it_already_has() {
-        let loader = Loader::new(0, || {});
+        let loader = Loader::new(0, cache(), || {});
         let wanted = [asset("a.png"), asset("b.png")];
         loader.request(&wanted, |path| path.ends_with("a.png"));
         assert!(!loader.is_pending(&wanted[0]));
@@ -309,5 +430,47 @@ mod tests {
         // A new request replaces the queue.
         loader.request(&wanted[..1], |_| false);
         assert!(!loader.is_pending(&wanted[1]));
+    }
+
+    #[test]
+    fn images_go_before_thumbnails() {
+        let (woke, woken) = channel();
+        let cache = cache();
+        let chart = asset("hdr-chart-pq.png");
+        std::fs::remove_file(cache.entry_path(&chart)).ok();
+        // No workers yet: queue both, then start one by hand.
+        let loader = Loader::new(0, Arc::clone(&cache), || {});
+        loader.request_thumbnails(vec![ThumbJob {
+            path: chart.clone(),
+            pixels: true,
+        }]);
+        loader.request(std::slice::from_ref(&chart), |_| false);
+        let shared = Arc::clone(&loader.shared);
+        let (images, image_results) = channel();
+        let (thumbs, thumb_results) = channel();
+        let worker = std::thread::spawn(move || {
+            work(&shared, &Senders { images, thumbs }, &move || {
+                woke.send(()).ok();
+            });
+        });
+        // Each result is sent before its wake: the first is the image's.
+        woken
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the image");
+        assert!(image_results.try_recv().is_ok(), "the image came first");
+        woken
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the thumbnail");
+        let thumbed = thumb_results.try_recv().expect("then the thumbnail");
+        assert!(thumbed.made.fresh);
+        assert!(thumbed.made.stamp.is_some());
+        let Entry::Made { facts, pixels } = thumbed.made.entry else {
+            panic!("the chart has a thumbnail");
+        };
+        assert!(facts.hdr_file);
+        assert!(pixels.is_some());
+        drop(loader);
+        worker.join().unwrap();
+        std::fs::remove_file(cache.entry_path(&chart)).ok();
     }
 }

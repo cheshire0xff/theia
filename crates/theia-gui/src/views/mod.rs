@@ -5,7 +5,8 @@ mod compare_details;
 mod details;
 mod histogram;
 mod image;
-mod start;
+mod library;
+mod top_bar;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -13,9 +14,11 @@ use std::path::PathBuf;
 use theia_codecs::Analysis;
 use theia_core::color::{ColorDescription, Output};
 
+use crate::library::Library;
 use crate::loader::LoadedImage;
 use crate::session::{Page, Session};
 use crate::theme::Accent;
+use crate::thumbs::Facts;
 use crate::viewport::{Area, Placement};
 
 /// The image the view shows, as far as it has arrived.
@@ -52,9 +55,36 @@ pub struct PaneDraw {
     pub clip: Area,
 }
 
+/// A thumbnail, as far as it has arrived.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Thumb {
+    /// What it measured, and whether its pixels are ready to draw.
+    Ready {
+        facts: Facts,
+        drawable: bool,
+    },
+    Failed(String),
+}
+
+/// A thumbnail the library puts on screen this frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThumbDraw {
+    pub path: PathBuf,
+    /// Where it goes, in physical pixels.
+    pub rect: Area,
+    /// Nothing is drawn outside it, in physical pixels.
+    pub clip: Area,
+}
+
 /// What a frame needs from the app and gives back to it.
 pub struct Frame<'a> {
     pub session: &'a mut Session,
+    pub library: &'a mut Library,
+    /// The thumbnails known, by path.
+    pub thumbs: &'a HashMap<PathBuf, Thumb>,
+    /// Thumbnails made of those the place needs: done and in all, while
+    /// some are still being made.
+    pub making: Option<[usize; 2]>,
     pub current: Current<'a>,
     pub stats: Stats<'a>,
     pub accent: Accent,
@@ -74,7 +104,8 @@ pub struct Frame<'a> {
     /// Whether a control had keyboard focus when the frame began. Then the
     /// arrow keys move the focus and Esc only lets go of it.
     pub control_focused: bool,
-    /// A problem to show on the start page, such as a folder without images.
+    /// A problem to show on the library's start page, such as a file that
+    /// couldn't be opened.
     pub notice: Option<&'a str>,
     pub actions: Vec<Action>,
     /// Where the image goes this frame, in physical pixels.
@@ -83,6 +114,10 @@ pub struct Frame<'a> {
     pub compared: HashMap<PathBuf, Compared<'a>>,
     /// The compare view's images this frame.
     pub panes: Vec<PaneDraw>,
+    /// The library's thumbnails this frame.
+    pub thumb_draws: Vec<ThumbDraw>,
+    /// Thumbnails the library wants soon: those on screen or near it.
+    pub thumbs_wanted: Vec<PathBuf>,
 }
 
 /// Things a view asks the app to do after the frame.
@@ -93,6 +128,42 @@ pub enum Action {
     /// Choose files to add to the comparison.
     AddToComparisonDialog,
     SetFullscreen(bool),
+    /// Show files or folders in the file manager, selected.
+    ShowInExplorer(Vec<PathBuf>),
+}
+
+#[cfg(test)]
+impl<'a> Frame<'a> {
+    /// A frame for tests: nothing loaded, HDR output, nothing focused.
+    pub fn test(
+        session: &'a mut Session,
+        library: &'a mut Library,
+        thumbs: &'a HashMap<PathBuf, Thumb>,
+    ) -> Self {
+        Self {
+            session,
+            library,
+            thumbs,
+            making: None,
+            current: Current::None,
+            stats: Stats::Measuring,
+            accent: Accent::from_rgb([0x00, 0x78, 0xd4]),
+            output: Output::ScRgb,
+            ui_white_nits: 203.0,
+            peak_nits: Some(1000.0),
+            system_peak_nits: None,
+            system_sdr_white: false,
+            fullscreen: false,
+            control_focused: false,
+            notice: None,
+            actions: Vec::new(),
+            image_area: None,
+            compared: HashMap::new(),
+            panes: Vec::new(),
+            thumb_draws: Vec::new(),
+            thumbs_wanted: Vec::new(),
+        }
+    }
 }
 
 impl Frame<'_> {
@@ -108,7 +179,7 @@ impl Frame<'_> {
 pub fn show(ui: &mut egui::Ui, frame: &mut Frame<'_>) {
     shortcuts(ui.ctx(), frame);
     match frame.session.page {
-        Page::Start => start::show(ui, frame),
+        Page::Library => library::show(ui, frame),
         Page::Image => image::show(ui, frame),
         Page::Compare => compare::show(ui, frame),
     }

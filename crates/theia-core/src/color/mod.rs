@@ -13,6 +13,6 @@ pub use matrix::Matrix3;
 pub use primaries::{Chromaticity, D50, D65, Primaries, WhitePoint, chromatic_adaptation};
 pub use transfer::{
     HLG_SYSTEM_GAMMA, ICC_TRANSFER_LUT_SIZE, IccTransferLut, Luminance, PQ_SCRGB_SCALE, Transfer,
-    bt709_inverse_oetf, hlg_inverse_oetf, pq_eotf, srgb_eotf,
+    bt709_inverse_oetf, hlg_inverse_oetf, pq_eotf, pq_inverse_eotf, srgb_eotf,
 };
 pub use viewing::{DEFAULT_SDR_WHITE_NITS, Output, PixelReading, SCRGB_WHITE_NITS, Viewing};

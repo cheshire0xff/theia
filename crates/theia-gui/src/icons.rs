@@ -5,7 +5,6 @@ use egui::{Color32, ImageSource, Rect, Ui, include_image};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Icon {
-    Back,
     Previous,
     Next,
     Close,
@@ -15,8 +14,6 @@ pub enum Icon {
     Library,
     OpenFolder,
     OpenImage,
-    Mark,
-    Marked,
     Compare,
     Options,
     Candidate,
@@ -26,12 +23,15 @@ pub enum Icon {
     DropDown,
     Grip,
     Divider,
+    Folder,
+    Home,
+    Search,
+    Warning,
 }
 
 impl Icon {
     fn source(self) -> ImageSource<'static> {
         match self {
-            Self::Back => include_image!("../assets/icons/arrow-left.svg"),
             Self::Previous => include_image!("../assets/icons/chevron-left.svg"),
             Self::Next => include_image!("../assets/icons/chevron-right.svg"),
             Self::Close => include_image!("../assets/icons/x.svg"),
@@ -41,8 +41,6 @@ impl Icon {
             Self::Library => include_image!("../assets/icons/images.svg"),
             Self::OpenFolder => include_image!("../assets/icons/folder-open.svg"),
             Self::OpenImage => include_image!("../assets/icons/image.svg"),
-            Self::Mark => include_image!("../assets/icons/bookmark.svg"),
-            Self::Marked => include_image!("../assets/icons/bookmark-filled.svg"),
             Self::Compare => include_image!("../assets/icons/columns-2.svg"),
             Self::Options => include_image!("../assets/icons/settings.svg"),
             Self::Candidate => include_image!("../assets/icons/eye.svg"),
@@ -52,6 +50,10 @@ impl Icon {
             Self::DropDown => include_image!("../assets/icons/chevron-down.svg"),
             Self::Grip => include_image!("../assets/icons/grip-vertical.svg"),
             Self::Divider => include_image!("../assets/icons/chevrons-left-right.svg"),
+            Self::Folder => include_image!("../assets/icons/folder.svg"),
+            Self::Home => include_image!("../assets/icons/house.svg"),
+            Self::Search => include_image!("../assets/icons/search.svg"),
+            Self::Warning => include_image!("../assets/icons/triangle-alert.svg"),
         }
     }
 

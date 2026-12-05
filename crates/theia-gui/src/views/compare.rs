@@ -9,6 +9,7 @@ use egui::{
     Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
+use super::top_bar::{self, Tab};
 use super::{Action, Current, Frame, PaneDraw, compare_details, details};
 use crate::compare::{Alignment, Comparison, Layout, letter};
 use crate::folder;
@@ -140,81 +141,65 @@ pub(super) fn count_text(comparison: &Comparison) -> String {
 
 fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
     let accent = frame.accent;
-    egui::Panel::top("top_bar")
-        .exact_size(56.0)
-        .resizable(false)
-        .show_separator_line(false)
-        .frame(
-            Panel::NONE
-                .fill(tone::PAGE)
-                .inner_margin(Margin::symmetric(12, 8)),
-        )
-        .show(ui, |ui| {
-            let count = count_text(comparison);
-            let ((back, list), ()) = egui::Sides::new().shrink_left().truncate().show(
-                ui,
-                |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let back = widgets::icon_button(
-                        ui,
-                        accent,
-                        Icon::Back,
-                        "Back to the image (Esc)",
-                        false,
-                    )
-                    .clicked();
-                    widgets::label(ui, "Compare", theme::strong(theme::HEADING), tone::TEXT);
-                    let list = widgets::text_button(ui, accent, &count, None)
-                        .on_hover_text("The images in this comparison")
-                        .clicked();
-                    (back, list)
-                },
-                |ui| {
-                    // Laid out right to left.
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let session = &mut *frame.session;
-                    if widgets::icon_button(
-                        ui,
-                        accent,
-                        Icon::Details,
-                        "Details (I)",
-                        session.compare_details_open,
-                    )
+    let count = count_text(comparison);
+    let marks = comparison.images.len();
+    let list = top_bar::show(
+        ui,
+        frame,
+        Tab::Compare,
+        marks,
+        false,
+        |ui, _| {
+            // Only where it fits: the Compare tab's badge has the count too.
+            let width = ui
+                .painter()
+                .layout_no_wrap(count.clone(), theme::text(theme::BODY), tone::TEXT)
+                .size()
+                .x;
+            ui.available_width() >= width + 16.0
+                && widgets::text_button(ui, accent, &count, None)
+                    .on_hover_text("The images in this comparison")
                     .clicked()
-                    {
-                        session.compare_details_open = !session.compare_details_open;
-                    }
-                    widgets::bar_separator(ui);
-                    zoom_controls(ui, accent, comparison);
-                    widgets::bar_separator(ui);
-                    let flip_hint = if comparison.flipping {
-                        "Back to the layout (Esc)"
-                    } else if comparison.layout_shown() == Layout::Split {
-                        "Show one side at a time (Space)"
-                    } else {
-                        "Show one candidate at a time (Space)"
-                    };
-                    let flipping = comparison.flipping.then_some(0);
-                    if widgets::segmented(ui, accent, &[("Flip", flip_hint)], flipping, 34.0)
-                        .is_some()
-                    {
-                        if comparison.flipping {
-                            comparison.flipping = false;
-                        } else {
-                            comparison.flip(1);
-                        }
-                    }
-                    layout_choice(ui, accent, comparison);
-                },
-            );
-            if list {
-                frame.session.compare_details_open = true;
-                frame.session.compare_tab = CompareTab::Images;
+        },
+        |ui, frame, _| {
+            // Laid out right to left.
+            let session = &mut *frame.session;
+            if widgets::icon_button(
+                ui,
+                accent,
+                Icon::Details,
+                "Details (I)",
+                session.compare_details_open,
+            )
+            .clicked()
+            {
+                session.compare_details_open = !session.compare_details_open;
             }
-            if back {
-                frame.session.page = Page::Image;
+            widgets::bar_separator(ui);
+            zoom_controls(ui, accent, comparison);
+            widgets::bar_separator(ui);
+            let flip_hint = if comparison.flipping {
+                "Back to the layout (Esc)"
+            } else if comparison.layout_shown() == Layout::Split {
+                "Show one side at a time (Space)"
+            } else {
+                "Show one candidate at a time (Space)"
+            };
+            let flipping = comparison.flipping.then_some(0);
+            if widgets::segmented(ui, accent, &[("Flip", flip_hint)], flipping, 34.0).is_some() {
+                if comparison.flipping {
+                    comparison.flipping = false;
+                } else {
+                    comparison.flip(1);
+                }
             }
-        });
+            layout_choice(ui, accent, comparison);
+        },
+    );
+    if list {
+        frame.session.compare_details_open = true;
+        frame.session.compare_tab = CompareTab::Images;
+    }
 }
 
 /// Split, Side by side and Grid; a layout needing more candidates than
@@ -1385,9 +1370,10 @@ mod tests {
 
     use egui::RawInput;
     use theia_codecs::{DecodedImage, Samples, SourceFormat, SourceInfo};
-    use theia_core::color::{ColorDescription, ColorOrigin, Output, Viewing};
+    use theia_core::color::{ColorDescription, ColorOrigin, Viewing};
 
     use super::*;
+    use crate::library::Library;
     use crate::loader::LoadedImage;
     use crate::session::Session;
     use crate::views::{Compared, Stats};
@@ -1432,7 +1418,9 @@ mod tests {
                 .iter()
                 .map(|loaded| loaded.image.path.clone())
                 .collect();
-            session.marks = session.files.clone();
+            for file in session.files.clone() {
+                session.toggle_mark_of(&file);
+            }
             session.page = Page::Image;
             assert!(session.start_comparing());
             let ctx = egui::Context::default();
@@ -1458,6 +1446,8 @@ mod tests {
             };
             let mut panes = Vec::new();
             let session = &mut self.session;
+            let mut library = Library::default();
+            let thumbs = HashMap::new();
             self.ctx
                 .run_ui(input, |ui| {
                     let compared: HashMap<PathBuf, Compared<'_>> = images
@@ -1473,22 +1463,8 @@ mod tests {
                         })
                         .collect();
                     let mut frame = Frame {
-                        session: &mut *session,
-                        current: Current::None,
-                        stats: Stats::Measuring,
-                        accent: Accent::from_rgb([0x00, 0x78, 0xd4]),
-                        output: Output::ScRgb,
-                        ui_white_nits: 203.0,
-                        peak_nits: Some(1000.0),
-                        system_peak_nits: None,
-                        system_sdr_white: false,
-                        fullscreen: false,
-                        control_focused: false,
-                        notice: None,
-                        actions: Vec::new(),
-                        image_area: None,
                         compared,
-                        panes: Vec::new(),
+                        ..Frame::test(&mut *session, &mut library, &thumbs)
                     };
                     crate::views::show(ui, &mut frame);
                     panes = std::mem::take(&mut frame.panes);

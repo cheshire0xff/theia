@@ -72,6 +72,58 @@ pub fn icon_button(
     response.on_hover_text(tooltip)
 }
 
+/// The mark circle: an empty ring, or while marked, the accent with the
+/// image's letter. `radius` is the outer radius.
+pub fn paint_mark(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    radius: f32,
+    letter: Option<char>,
+    accent: Accent,
+    ring: Color32,
+) {
+    match letter {
+        Some(letter) => {
+            painter.circle_filled(center, radius, accent.color);
+            painter.text(
+                center,
+                Align2::CENTER_CENTER,
+                letter.to_string(),
+                theme::strong(12.0),
+                tone::PAGE,
+            );
+        }
+        None => {
+            painter.circle_stroke(center, radius - 1.0, Stroke::new(2.0, ring));
+        }
+    }
+}
+
+/// Mark for comparing (M): a 40 px button with the mark circle.
+pub fn mark_button(ui: &mut Ui, accent: Accent, letter: Option<char>) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+    if ui.is_rect_visible(rect) {
+        if response.hovered() {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(4), tone::HOVER);
+        }
+        paint_mark(
+            ui.painter(),
+            rect.center(),
+            10.0,
+            letter,
+            accent,
+            tone::TEXT,
+        );
+        focus_ring(ui, response.has_focus(), rect, 4, accent);
+    }
+    let hint = match letter {
+        Some(letter) => format!("Image {letter} in the comparison: unmark it (M)"),
+        None => "Mark for comparing (M)".to_owned(),
+    };
+    response.on_hover_text(hint)
+}
+
 /// A segmented choice: outlined segments, the chosen one with an accent
 /// border, the accent fill and bold accent text. Returns the segment
 /// clicked.
@@ -396,69 +448,6 @@ pub fn chip(ui: &mut Ui, accent: Accent, label: &str, closes: bool) -> Response 
     response
 }
 
-/// The parts of a chip with its own close button.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ChipPart {
-    Label,
-    Close,
-}
-
-/// An accent chip whose text is a button and whose × is another, such as
-/// "Compare 3", which compares the marked images, and its × that clears
-/// them. Returns the part clicked.
-pub fn closable_chip(
-    ui: &mut Ui,
-    accent: Accent,
-    label: &str,
-    close_tooltip: &str,
-) -> Option<ChipPart> {
-    let galley =
-        ui.painter()
-            .layout_no_wrap(label.to_owned(), theme::strong(theme::BODY), accent.color);
-    let size = vec2(12.0 + galley.size().x + 4.0 + 24.0 + 2.0, 28.0);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    let close = Rect::from_center_size(
-        pos2(rect.right() - 14.0, rect.center().y),
-        Vec2::splat(24.0),
-    );
-    let text = Rect::from_min_max(rect.min, pos2(close.left(), rect.bottom()));
-    let label_response = ui
-        .interact(text, ui.id().with(("chip", label)), Sense::click())
-        .on_hover_cursor(CursorIcon::PointingHand);
-    let close_response = ui
-        .interact(close, ui.id().with(("chip close", label)), Sense::click())
-        .on_hover_text(close_tooltip);
-    ui.painter()
-        .rect_filled(rect, CornerRadius::same(14), accent.fill);
-    if label_response.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(14), tone::HOVER);
-    }
-    if close_response.hovered() {
-        ui.painter()
-            .circle_filled(close.center(), 12.0, accent.with_alpha(0.24));
-    }
-    ui.painter().galley(
-        pos2(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0),
-        galley,
-        accent.color,
-    );
-    Icon::Close.paint(
-        ui,
-        Rect::from_center_size(close.center(), Vec2::splat(14.0)),
-        accent.color,
-    );
-    focus_ring(ui, label_response.has_focus(), rect, 14, accent);
-    focus_ring(ui, close_response.has_focus(), close, 12, accent);
-    if close_response.clicked() {
-        Some(ChipPart::Close)
-    } else if label_response.clicked() {
-        Some(ChipPart::Label)
-    } else {
-        None
-    }
-}
-
 /// A small rounded label, such as Tagged or Assumed.
 pub fn badge(ui: &mut Ui, label: &str, fill: Color32, color: Color32) -> Response {
     let galley = ui
@@ -530,12 +519,6 @@ pub fn tabs(ui: &mut Ui, accent: Accent, labels: &[&str], selected: usize) -> Op
         Stroke::new(1.0, tone::LINE),
     );
     clicked
-}
-
-/// A colored dot, such as the output status.
-pub fn dot(ui: &mut Ui, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-    ui.painter().circle_filled(rect.center(), 4.0, color);
 }
 
 /// A label in a given font and color that never wraps.

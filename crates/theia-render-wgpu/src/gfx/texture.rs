@@ -167,6 +167,110 @@ impl GfxTexture {
     }
 }
 
+/// Uploads packed RGB10A2 pixels, such as the library's thumbnails, as
+/// they are: four bytes a pixel, which the shader reads like any 10-bit
+/// image. The thumbnails share one sampler and one unused tone-curve
+/// table, so hundreds of them cost no more than their pixels.
+pub struct PackedUploader {
+    sampler: wgpu::Sampler,
+    transfer_view: wgpu::TextureView,
+}
+
+impl PackedUploader {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        Self {
+            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("Thumbnail Sampler"),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                address_mode_w: wgpu::AddressMode::ClampToEdge,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+                ..Default::default()
+            }),
+            transfer_view: create_transfer_lut(device, queue, &Transfer::Pq),
+        }
+    }
+
+    /// Upload `width` by `height` pixels, rows top to bottom, each with red
+    /// in its low 10 bits.
+    pub fn upload(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        bind_group_layout: &wgpu::BindGroupLayout,
+        [width, height]: [u32; 2],
+        pixels: &[u32],
+    ) -> Result<GfxTexture, TooLargeForGpu> {
+        let limit = device.limits().max_texture_dimension_2d;
+        if width > limit || height > limit {
+            return Err(TooLargeForGpu {
+                width,
+                height,
+                limit,
+            });
+        }
+        assert_eq!(
+            pixels.len(),
+            width as usize * height as usize,
+            "one packed value a pixel"
+        );
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Thumbnail"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgb10a2Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            texture.as_image_copy(),
+            bytemuck::cast_slice(pixels),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            size,
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Thumbnail Bind Group"),
+            layout: bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&self.transfer_view),
+                },
+            ],
+        });
+        Ok(GfxTexture {
+            texture,
+            view,
+            sampler: self.sampler.clone(),
+            bind_group,
+            width,
+            height,
+        })
+    }
+}
+
 /// The texture format for a set of samples, and the bytes to upload.
 fn upload_format(
     samples: &Samples,

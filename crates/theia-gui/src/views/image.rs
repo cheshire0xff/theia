@@ -1,11 +1,11 @@
 //! The image view: a top bar, the image, and the details sidebar.
 
 use egui::{
-    Align2, CursorIcon, Event, Frame as Panel, Key, Margin, Modifiers, MouseWheelUnit,
-    PointerButton, Rect, Sense, Ui, pos2, vec2,
+    Align2, CursorIcon, Event, Frame as Panel, Key, Modifiers, MouseWheelUnit, PointerButton, Rect,
+    Sense, Ui, pos2, vec2,
 };
-use theia_core::color::Output;
 
+use super::top_bar::{self, Tab};
 use super::{Action, Current, Frame, details};
 use crate::folder;
 use crate::icons::Icon;
@@ -82,145 +82,91 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
         if frame.fullscreen {
             frame.actions.push(Action::SetFullscreen(false));
         } else {
-            session.page = Page::Start;
+            session.page = Page::Library;
         }
     }
 }
 
 fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>) {
     let accent = frame.accent;
-    egui::Panel::top("top_bar")
-        .exact_size(56.0)
-        .resizable(false)
-        .show_separator_line(false)
-        .frame(
-            Panel::NONE
-                .fill(tone::PAGE)
-                .inner_margin(Margin::symmetric(12, 8)),
-        )
-        .show(ui, |ui| {
-            let heading = Heading::of(frame);
-            // The chips repeat what the SDR preview button and the Viewing
-            // tab show, so a narrow bar leaves them out.
-            let roomy = ui.available_width() >= CHIPS_MIN_BAR_WIDTH;
-            let (back, ()) = egui::Sides::new().shrink_left().truncate().show(
+    let heading = Heading::of(frame);
+    let marks = frame.session.mark_count();
+    top_bar::show(
+        ui,
+        frame,
+        Tab::Image,
+        marks,
+        false,
+        |ui, _| heading.show(ui),
+        |ui, frame, _| {
+            // Laid out right to left. The chips repeat what the SDR preview
+            // button and the Viewing tab show, so a narrow bar leaves them
+            // out.
+            let roomy = ui.available_width() >= CHIPS_MIN_ROOM;
+            let session = &mut *frame.session;
+            if widgets::icon_button(
                 ui,
-                |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let back = widgets::icon_button(
-                        ui,
-                        accent,
-                        Icon::Back,
-                        "Back to the library (Esc)",
-                        false,
-                    )
-                    .clicked();
-                    heading.show(ui);
-                    back
-                },
-                |ui| {
-                    // Laid out right to left.
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let session = &mut *frame.session;
-                    if widgets::icon_button(
-                        ui,
-                        accent,
-                        Icon::Details,
-                        "Details (I)",
-                        session.details_open,
-                    )
-                    .clicked()
-                    {
-                        session.details_open = !session.details_open;
-                    }
-                    let compare_hint = if session.marks.is_empty() {
-                        "Compare with its other format or the next image (C)"
-                    } else {
-                        "Compare the marked images (C)"
-                    };
-                    if widgets::icon_button(ui, accent, Icon::Compare, compare_hint, false)
-                        .clicked()
-                    {
-                        session.start_comparing();
-                    }
-                    let marked = session
-                        .current()
-                        .is_some_and(|current| session.is_marked(current));
-                    let (icon, hint) = if marked {
-                        (Icon::Marked, "Marked for comparing: click to unmark (M)")
-                    } else {
-                        (Icon::Mark, "Mark for comparing (M)")
-                    };
-                    if widgets::icon_button(ui, accent, icon, hint, marked).clicked() {
-                        session.toggle_mark();
-                    }
-                    if widgets::icon_button(
-                        ui,
-                        accent,
-                        Icon::SdrPreview,
-                        "SDR preview (S)",
-                        session.viewing.sdr_preview,
-                    )
-                    .clicked()
-                    {
-                        session.viewing.sdr_preview = !session.viewing.sdr_preview;
-                    }
-                    widgets::bar_separator(ui);
-                    zoom_controls(ui, frame);
-                    widgets::bar_separator(ui);
-                    let session = &mut *frame.session;
-                    if widgets::icon_button(ui, accent, Icon::Next, "Next image (Right)", false)
-                        .clicked()
-                    {
-                        session.step(1);
-                    }
-                    if widgets::icon_button(
-                        ui,
-                        accent,
-                        Icon::Previous,
-                        "Previous image (Left)",
-                        false,
-                    )
-                    .clicked()
-                    {
-                        session.step(-1);
-                    }
-                    widgets::bar_separator(ui);
-                    if roomy && !session.marks.is_empty() {
-                        let label = format!("Compare {}", session.marks.len());
-                        match widgets::closable_chip(ui, accent, &label, "Clear the marks") {
-                            Some(widgets::ChipPart::Label) => {
-                                session.start_comparing();
-                            }
-                            Some(widgets::ChipPart::Close) => session.marks.clear(),
-                            None => {}
-                        }
-                    }
-                    if roomy && session.viewing.sdr_preview {
-                        widgets::chip(ui, accent, "SDR preview", false);
-                    }
-                    let exposure = session.viewing.exposure_stops;
-                    if roomy && exposure != 0.0 {
-                        let label = inspect::exposure(exposure);
-                        if widgets::chip(ui, accent, &label, true)
-                            .on_hover_text("Reset exposure (E)")
-                            .clicked()
-                        {
-                            session.viewing.exposure_stops = 0.0;
-                        }
-                    }
-                    output_status(ui, frame.output);
-                },
-            );
-            if back {
-                frame.session.page = Page::Start;
+                accent,
+                Icon::Details,
+                "Details (I)",
+                session.details_open,
+            )
+            .clicked()
+            {
+                session.details_open = !session.details_open;
             }
-        });
+            let letter = session
+                .current()
+                .and_then(|current| session.mark_letter(current));
+            if widgets::mark_button(ui, accent, letter).clicked() {
+                session.toggle_mark();
+            }
+            if widgets::icon_button(
+                ui,
+                accent,
+                Icon::SdrPreview,
+                "SDR preview (S)",
+                session.viewing.sdr_preview,
+            )
+            .clicked()
+            {
+                session.viewing.sdr_preview = !session.viewing.sdr_preview;
+            }
+            widgets::bar_separator(ui);
+            zoom_controls(ui, frame);
+            widgets::bar_separator(ui);
+            let session = &mut *frame.session;
+            if widgets::icon_button(ui, accent, Icon::Next, "Next image (Right)", false).clicked() {
+                session.step(1);
+            }
+            if widgets::icon_button(ui, accent, Icon::Previous, "Previous image (Left)", false)
+                .clicked()
+            {
+                session.step(-1);
+            }
+            if roomy && (session.viewing.sdr_preview || session.viewing.exposure_stops != 0.0) {
+                widgets::bar_separator(ui);
+            }
+            if roomy && session.viewing.sdr_preview {
+                widgets::chip(ui, accent, "SDR preview", false);
+            }
+            let exposure = session.viewing.exposure_stops;
+            if roomy && exposure != 0.0 {
+                let label = inspect::exposure(exposure);
+                if widgets::chip(ui, accent, &label, true)
+                    .on_hover_text("Reset exposure (E)")
+                    .clicked()
+                {
+                    session.viewing.exposure_stops = 0.0;
+                }
+            }
+        },
+    );
 }
 
-/// The narrowest top bar, in points, that still shows the SDR preview and
-/// exposure chips.
-const CHIPS_MIN_BAR_WIDTH: f32 = 900.0;
+/// The room, in points, the right side needs before it shows the SDR
+/// preview and exposure chips: the bar is about 900 points wide then.
+const CHIPS_MIN_ROOM: f32 = 640.0;
 
 /// The narrowest the file name gets before the summary makes way for it.
 const NAME_MIN_WIDTH: f32 = 120.0;
@@ -288,19 +234,6 @@ impl Heading {
             ui.add(egui::Spinner::new().size(16.0).color(tone::MUTED));
         }
     }
-}
-
-/// "● HDR" or "● SDR": what the window outputs (FR-3.2).
-fn output_status(ui: &mut Ui, output: Output) {
-    let (color, label, tooltip) = match output {
-        Output::ScRgb => (tone::OK, "HDR", "The window shows HDR"),
-        Output::Sdr => (tone::MARK, "SDR", "The window shows SDR"),
-    };
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
-        widgets::label(ui, label, theme::text(theme::BODY), tone::MUTED).on_hover_text(tooltip);
-        widgets::dot(ui, color);
-    });
 }
 
 /// Fit and 1:1, and the zoom in percent. Laid out right to left.
@@ -518,6 +451,7 @@ fn pin_markers(
 mod tests {
     use super::*;
     use egui::{Align, Layout, RawInput, Rect, UiBuilder};
+    use theia_core::color::Output;
 
     /// The width the heading takes when given `room` points.
     fn heading_width(room: f32) -> f32 {
@@ -564,7 +498,6 @@ mod tests {
         use crate::inspect::PixelTable;
         use crate::loader::LoadedImage;
         use crate::session::{Pin, Session};
-        use crate::views::Stats;
 
         // Four pixels in a row, each a different gray.
         let image = DecodedImage {
@@ -591,7 +524,9 @@ mod tests {
 
         let ctx = egui::Context::default();
         theme::install(&ctx, crate::theme::Accent::from_rgb([0x00, 0x78, 0xd4]));
+        let thumbs = std::collections::HashMap::new();
         let run = |session: &mut Session, events: Vec<Event>| {
+            let mut library = crate::library::Library::default();
             let input = RawInput {
                 screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 300.0))),
                 events,
@@ -599,23 +534,10 @@ mod tests {
             };
             ctx.run_ui(input, |ui| {
                 let mut frame = Frame {
-                    session: &mut *session,
                     current: Current::Ready(&loaded),
-                    stats: Stats::Measuring,
-                    accent: crate::theme::Accent::from_rgb([0x00, 0x78, 0xd4]),
-                    output: Output::ScRgb,
-                    ui_white_nits: 203.0,
-                    peak_nits: Some(1000.0),
-                    system_peak_nits: None,
-                    system_sdr_white: false,
                     // No top bar: the image area is the whole window.
                     fullscreen: true,
-                    control_focused: false,
-                    notice: None,
-                    actions: Vec::new(),
-                    image_area: None,
-                    compared: Default::default(),
-                    panes: Vec::new(),
+                    ..Frame::test(&mut *session, &mut library, &thumbs)
                 };
                 show(ui, &mut frame);
             })

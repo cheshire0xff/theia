@@ -10,7 +10,7 @@ use half::f16;
 use theia_codecs::{DecodedImage, Samples, SourceFormat, SourceInfo, load_image_from_path};
 use theia_core::color::{ColorDescription, ColorOrigin, Output, Primaries, Transfer, Viewing};
 use theia_render_wgpu::gfx::pipeline::{HdrPipeline, ImageUniform};
-use theia_render_wgpu::gfx::texture::{GfxTexture, optional_features};
+use theia_render_wgpu::gfx::texture::{GfxTexture, PackedUploader, optional_features};
 
 /// 64 RGBA32F pixels make a 1024-byte row, a multiple of the 256 bytes a
 /// texture-to-buffer copy needs.
@@ -40,10 +40,23 @@ fn gpu() -> Option<Gpu> {
 
 /// Render into a one-row float target `width` pixels wide.
 fn render(gpu: &Gpu, image: &DecodedImage, uniform: &ImageUniform, width: u32) -> Vec<[f32; 4]> {
+    let layout = GfxTexture::create_bind_group_layout(&gpu.device);
+    let texture =
+        GfxTexture::from_image(&gpu.device, &gpu.queue, &layout, image).expect("test image fits");
+    render_texture(gpu, &layout, &texture, uniform, width)
+}
+
+/// Render an uploaded texture into a one-row float target `width` pixels
+/// wide.
+fn render_texture(
+    gpu: &Gpu,
+    layout: &wgpu::BindGroupLayout,
+    texture: &GfxTexture,
+    uniform: &ImageUniform,
+    width: u32,
+) -> Vec<[f32; 4]> {
     let Gpu { device, queue } = gpu;
-    let layout = GfxTexture::create_bind_group_layout(device);
-    let texture = GfxTexture::from_image(device, queue, &layout, image).expect("test image fits");
-    let mut pipeline = HdrPipeline::new(device, wgpu::TextureFormat::Rgba32Float, &layout);
+    let mut pipeline = HdrPipeline::new(device, wgpu::TextureFormat::Rgba32Float, layout);
     pipeline.update_uniforms(device, queue, std::slice::from_ref(uniform));
 
     let size = wgpu::Extent3d {
@@ -89,7 +102,7 @@ fn render(gpu: &Gpu, image: &DecodedImage, uniform: &ImageUniform, width: u32) -
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pipeline.render(&mut pass, 0, &texture);
+        pipeline.render(&mut pass, 0, texture);
     }
     encoder.copy_texture_to_buffer(
         target.as_image_copy(),
@@ -353,5 +366,66 @@ fn shrinking_averages_linear_light() {
             (gpu_value[3] - alpha).abs() < 1.0e-6,
             "pixel {pixel}: alpha"
         );
+    }
+}
+
+/// Library thumbnails: packed 10-bit PQ in Rec.2020 draws as the CPU
+/// reference shows those codes, relative thumbnails moved by exposure as
+/// the library draws them.
+#[test]
+fn packed_thumbnails_match_cpu_reference() {
+    let Some(gpu) = gpu() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let codes: Vec<[u16; 4]> = (0..WIDTH)
+        .map(|index| {
+            let code = |value: f32| (value * 1023.0).round() as u16;
+            let [red, green, blue, _] = ramp(index);
+            [code(red), code(green), code(blue), 3]
+        })
+        .collect();
+    let pixels: Vec<u32> = codes
+        .iter()
+        .map(|[red, green, blue, alpha]| {
+            u32::from(*red)
+                | u32::from(*green) << 10
+                | u32::from(*blue) << 20
+                | u32::from(*alpha) << 30
+        })
+        .collect();
+    let layout = GfxTexture::create_bind_group_layout(&gpu.device);
+    let uploader = PackedUploader::new(&gpu.device, &gpu.queue);
+    let texture = uploader
+        .upload(&gpu.device, &gpu.queue, &layout, [WIDTH, 1], &pixels)
+        .expect("fits");
+    let color = ColorDescription::new(Primaries::REC2020, Transfer::Pq, ColorOrigin::Embedded);
+    for viewing in [
+        Viewing::default(),
+        Viewing {
+            sdr_white_nits: 300.0,
+            exposure_stops: (300.0f32 / 203.0).log2(),
+            sdr_preview: false,
+        },
+    ] {
+        for output in [Output::ScRgb, Output::Sdr] {
+            let uniform = ImageUniform::new(&color, &viewing, output);
+            let rendered = render_texture(&gpu, &layout, &texture, &uniform, WIDTH);
+            for (pixel, gpu_value) in rendered.iter().enumerate() {
+                let input = codes[pixel].map(|code| f32::from(code) / 1023.0);
+                let expected = color.display([input[0], input[1], input[2]], &viewing, output);
+                for channel in 0..3 {
+                    let error = (gpu_value[channel] - expected[channel]).abs()
+                        / expected[channel].abs().max(1.0e-2);
+                    assert!(
+                        error <= 2.0e-3,
+                        "pixel {pixel} channel {channel}: GPU {} vs CPU {}",
+                        gpu_value[channel],
+                        expected[channel]
+                    );
+                }
+                assert!((gpu_value[3] - 1.0).abs() < 1.0e-6, "alpha");
+            }
+        }
     }
 }

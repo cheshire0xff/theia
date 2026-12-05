@@ -12,23 +12,38 @@ pub struct UiUniform {
     pub _padding: [u32; 3],
 }
 
-/// An offscreen texture the UI is drawn into, and the pass that puts it over
-/// the image. Drawing egui straight into an scRGB surface would show its
-/// sRGB-encoded values as linear light, too bright and washed out; through
-/// this layer the UI shows at SDR white on an HDR surface, as other windows
-/// do.
+/// Two offscreen textures, one the UI is drawn into and one the images are,
+/// and the pass that puts the UI over the images on the target. Drawing
+/// egui straight into an scRGB surface would show its sRGB-encoded values as
+/// linear light, too bright and washed out; through this layer the UI shows
+/// at SDR white on an HDR surface, as other windows do. The images have a
+/// texture of their own so the pass can hold them to that white where the
+/// UI covers them, or HDR highlights would show through it brighter than
+/// its text.
 pub struct UiLayer {
     pipeline: wgpu::RenderPipeline,
     bind_group_layout: wgpu::BindGroupLayout,
     uniform_buffer: wgpu::Buffer,
-    texture_view: wgpu::TextureView,
+    ui_view: wgpu::TextureView,
+    image_view: wgpu::TextureView,
     bind_group: wgpu::BindGroup,
+    format: wgpu::TextureFormat,
     size: [u32; 2],
     brightness: Option<f32>,
 }
 
 impl UiLayer {
     pub fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat, size: [u32; 2]) -> Self {
+        let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("UI Layer Bind Group Layout"),
             entries: &[
@@ -42,16 +57,8 @@ impl UiLayer {
                     },
                     count: None,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
+                texture_entry(1),
+                texture_entry(2),
             ],
         });
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -61,15 +68,23 @@ impl UiLayer {
             mapped_at_creation: false,
         });
         let pipeline = create_pipeline(device, target_format, &bind_group_layout);
-        let texture_view = create_texture(device, size);
-        let bind_group =
-            create_bind_group(device, &bind_group_layout, &uniform_buffer, &texture_view);
+        let ui_view = create_texture(device, "UI Layer", UI_LAYER_FORMAT, size);
+        let image_view = create_texture(device, "Image Layer", target_format, size);
+        let bind_group = create_bind_group(
+            device,
+            &bind_group_layout,
+            &uniform_buffer,
+            &ui_view,
+            &image_view,
+        );
         Self {
             pipeline,
             bind_group_layout,
             uniform_buffer,
-            texture_view,
+            ui_view,
+            image_view,
             bind_group,
+            format: target_format,
             size,
             brightness: None,
         }
@@ -77,27 +92,43 @@ impl UiLayer {
 
     /// The texture egui draws into. It has the target's size.
     pub fn view(&self) -> &wgpu::TextureView {
-        &self.texture_view
+        &self.ui_view
     }
 
-    /// Match the target's size; the texture is recreated only when it changes.
+    /// The texture the images are drawn into. It has the target's size and
+    /// format.
+    pub fn image_view(&self) -> &wgpu::TextureView {
+        &self.image_view
+    }
+
+    /// Match the target's size; the textures are recreated only when it
+    /// changes.
     pub fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) {
         if size == self.size {
             return;
         }
         self.size = size;
-        self.texture_view = create_texture(device, size);
+        self.recreate_textures(device);
+    }
+
+    /// Rebuild the compositing pipeline and the images' texture for a new
+    /// target format.
+    pub fn set_target_format(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
+        self.format = format;
+        self.pipeline = create_pipeline(device, format, &self.bind_group_layout);
+        self.recreate_textures(device);
+    }
+
+    fn recreate_textures(&mut self, device: &wgpu::Device) {
+        self.ui_view = create_texture(device, "UI Layer", UI_LAYER_FORMAT, self.size);
+        self.image_view = create_texture(device, "Image Layer", self.format, self.size);
         self.bind_group = create_bind_group(
             device,
             &self.bind_group_layout,
             &self.uniform_buffer,
-            &self.texture_view,
+            &self.ui_view,
+            &self.image_view,
         );
-    }
-
-    /// Rebuild the compositing pipeline for a new target format.
-    pub fn set_target_format(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
-        self.pipeline = create_pipeline(device, format, &self.bind_group_layout);
     }
 
     /// Set the factor from linear UI light to output values.
@@ -112,7 +143,7 @@ impl UiLayer {
         }
     }
 
-    /// Blend the UI over the target.
+    /// Write the images with the UI over them to the target, every pixel.
     pub fn composite(&self, render_pass: &mut wgpu::RenderPass<'_>) {
         render_pass.set_pipeline(&self.pipeline);
         render_pass.set_bind_group(0, &self.bind_group, &[]);
@@ -120,10 +151,15 @@ impl UiLayer {
     }
 }
 
-fn create_texture(device: &wgpu::Device, size: [u32; 2]) -> wgpu::TextureView {
+fn create_texture(
+    device: &wgpu::Device,
+    label: &str,
+    format: wgpu::TextureFormat,
+    size: [u32; 2],
+) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
-            label: Some("UI Layer"),
+            label: Some(label),
             size: wgpu::Extent3d {
                 width: size[0].max(1),
                 height: size[1].max(1),
@@ -132,7 +168,7 @@ fn create_texture(device: &wgpu::Device, size: [u32; 2]) -> wgpu::TextureView {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: UI_LAYER_FORMAT,
+            format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         })
@@ -143,7 +179,8 @@ fn create_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniform_buffer: &wgpu::Buffer,
-    texture_view: &wgpu::TextureView,
+    ui_view: &wgpu::TextureView,
+    image_view: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("UI Layer Bind Group"),
@@ -155,7 +192,11 @@ fn create_bind_group(
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::TextureView(texture_view),
+                resource: wgpu::BindingResource::TextureView(ui_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(image_view),
             },
         ],
     })
@@ -187,19 +228,8 @@ fn create_pipeline(
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: target_format,
-                blend: Some(wgpu::BlendState {
-                    color: wgpu::BlendComponent {
-                        src_factor: wgpu::BlendFactor::One,
-                        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                        operation: wgpu::BlendOperation::Add,
-                    },
-                    // The window stays opaque.
-                    alpha: wgpu::BlendComponent {
-                        src_factor: wgpu::BlendFactor::Zero,
-                        dst_factor: wgpu::BlendFactor::One,
-                        operation: wgpu::BlendOperation::Add,
-                    },
-                }),
+                // Every pixel is written whole: the images with the UI over them.
+                blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),

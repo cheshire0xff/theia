@@ -157,6 +157,19 @@ pub fn pq_eotf(encoded: f32) -> f32 {
     ((powered - C1).max(0.0) / (C2 - C3 * powered)).powf(1.0 / M1)
 }
 
+/// SMPTE ST 2084's inverse: a fraction of 10,000 nits to a code value, for
+/// storing light as PQ, such as the library's thumbnails.
+pub fn pq_inverse_eotf(light: f32) -> f32 {
+    const M1: f32 = 2610.0 / 16384.0;
+    const M2: f32 = 2523.0 / 32.0;
+    const C1: f32 = 3424.0 / 4096.0;
+    const C2: f32 = 2413.0 / 128.0;
+    const C3: f32 = 2392.0 / 128.0;
+
+    let powered = light.clamp(0.0, 1.0).powf(M1);
+    ((C1 + C2 * powered) / (1.0 + C3 * powered)).powf(M2)
+}
+
 /// The HLG signal to scene light, 0 to 1.
 pub fn hlg_inverse_oetf(encoded: f32) -> f32 {
     const A: f32 = 0.178_832_77;
@@ -279,6 +292,21 @@ mod tests {
         assert!((value * 80.0 - 100.0).abs() < 0.05, "{}", value * 80.0);
         let peak = Transfer::Pq.decode([1.0; 3], REC2020_WEIGHTS)[0];
         assert!((peak * 80.0 - 10_000.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn pq_encodes_what_it_decodes() {
+        assert!((pq_inverse_eotf(0.01) - 0.508_078).abs() < 1.0e-5);
+        for nits in [0.0, 0.05, 1.0, 80.0, 203.0, 1000.0, 4000.0, 10_000.0] {
+            let light = nits / 10_000.0;
+            let back = pq_eotf(pq_inverse_eotf(light)) * 10_000.0;
+            assert!(
+                (back - nits).abs() <= nits * 1.0e-4 + 1.0e-4,
+                "{nits}: {back}"
+            );
+        }
+        assert_eq!(pq_inverse_eotf(2.0), 1.0);
+        assert!(pq_inverse_eotf(-1.0) < 1.0e-6);
     }
 
     #[test]

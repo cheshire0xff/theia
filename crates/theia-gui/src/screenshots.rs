@@ -8,19 +8,25 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use egui::{Event, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
 use egui_wgpu::wgpu;
-use theia_codecs::{Analysis, DecodedImage, Samples, SourceFormat, SourceInfo, analyze};
+use theia_codecs::{
+    Analysis, DecodedImage, Samples, SourceFormat, SourceInfo, THUMBNAIL_MAX, analyze,
+    make_thumbnail,
+};
 use theia_core::color::{ColorDescription, ColorOrigin, Output, Viewing};
 use theia_render_wgpu::gfx::pipeline::ImageUniform;
 use theia_render_wgpu::gfx::texture::{GfxTexture, optional_features};
 
+use crate::app::thumbnail_uniform;
 use crate::compare::Layout;
 use crate::gpu::{FrameDraw, ImageDraw, Renderer};
+use crate::library::{FolderTile, ImageFile, Library, Listing, Place};
 use crate::loader::LoadedImage;
 use crate::session::{CompareTab, Page, Session};
 use crate::theme::{self, Accent, tone};
-use crate::views::{self, Compared, Current, Frame, Stats};
+use crate::thumbs::{Entry, Facts, entry_of};
+use crate::views::{self, Compared, Current, Frame, Stats, Thumb};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -87,8 +93,17 @@ struct Shooter {
     images: Vec<LoadedImage>,
     analyses: Vec<Analysis>,
     textures: Vec<GfxTexture>,
+    /// Each test picture's thumbnail and what it measured.
+    thumbnails: Vec<(GfxTexture, Facts)>,
     renderer: Renderer,
     folder: PathBuf,
+    /// The library the next shots show.
+    library: Library,
+    /// What All folders holds, for [`Self::library_home`].
+    home_listing: Option<Listing>,
+    thumbs: HashMap<PathBuf, Thumb>,
+    /// The test picture each library image shows.
+    pictures: HashMap<PathBuf, usize>,
 }
 
 impl Shooter {
@@ -120,13 +135,30 @@ impl Shooter {
             .iter()
             .map(|loaded| analyze(&loaded.image, &loaded.image.color))
             .collect();
-        let renderer = Renderer::new(&device, FORMAT, [1, 1]);
+        let renderer = Renderer::new(&device, &queue, FORMAT, [1, 1]);
         let textures = images
             .iter()
             .map(|loaded| {
                 renderer
                     .upload(&device, &queue, &loaded.image)
                     .expect("fits")
+            })
+            .collect();
+        let thumbnails = images
+            .iter()
+            .map(|loaded| {
+                let thumbnail = make_thumbnail(&loaded.image, &loaded.image.color, THUMBNAIL_MAX);
+                let Entry::Made {
+                    facts,
+                    pixels: Some(pixels),
+                } = entry_of(&thumbnail, false)
+                else {
+                    unreachable!("a thumbnail has pixels");
+                };
+                let texture = renderer
+                    .upload_thumbnail(&device, &queue, facts.size, &pixels)
+                    .expect("fits");
+                (texture, facts)
             })
             .collect();
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/screenshots");
@@ -137,9 +169,137 @@ impl Shooter {
             images,
             analyses,
             textures,
+            thumbnails,
             renderer,
             folder,
+            library: Library::default(),
+            home_listing: None,
+            thumbs: HashMap::new(),
+            pictures: HashMap::new(),
         })
+    }
+
+    /// A library of captures: three game folders opened, the first with
+    /// two subfolders and 14 images of the test pictures. Some are HDR,
+    /// one couldn't be read and one is still being made.
+    fn fill_library(&mut self) {
+        let root = PathBuf::from(r"D:\Captures");
+        let games = ["Cyberpunk 2077", "Alan Wake 2", "Forza Horizon 5"];
+        let opened: Vec<PathBuf> = games.iter().map(|game| root.join(game)).collect();
+        let cyberpunk = opened[0].clone();
+        let mut images = Vec::new();
+        for index in 0..14u32 {
+            let minute = 18 + index / 3;
+            let second = (index * 17) % 60;
+            let extension = ["jxr", "avif", "png", "jxr", "jpg"][index as usize % 5];
+            let name = if index == 4 {
+                format!(
+                    "Cyberpunk 2077 Screenshot 2026.11.29 - 12.{minute:02}.{second:02}.11 photo mode enhanced.{extension}"
+                )
+            } else {
+                format!(
+                    "Cyberpunk 2077 Screenshot 2026.11.29 - 12.{minute:02}.{second:02}.11.{extension}"
+                )
+            };
+            images.push(ImageFile {
+                path: cyberpunk.join(name),
+                size: 3_000_000,
+                modified: u64::from(index) * 1_000_000_000,
+            });
+        }
+        let folder_tile =
+            |path: PathBuf, images: usize, folders: usize, cover: Option<PathBuf>| FolderTile {
+                path,
+                images,
+                folders,
+                cover,
+                newest: 0,
+                error: None,
+            };
+        let subfolders = vec![
+            folder_tile(
+                cyberpunk.join("Photo mode"),
+                48,
+                0,
+                Some(cyberpunk.join("Photo mode").join("a.jxr")),
+            ),
+            folder_tile(
+                cyberpunk.join("Benchmarks"),
+                12,
+                2,
+                Some(cyberpunk.join("Benchmarks").join("b.png")),
+            ),
+        ];
+        let roots = vec![
+            folder_tile(opened[0].clone(), 14, 2, Some(images[13].path.clone())),
+            folder_tile(
+                opened[1].clone(),
+                230,
+                0,
+                Some(root.join("Alan Wake 2").join("c.jxr")),
+            ),
+            folder_tile(opened[2].clone(), 0, 0, None),
+        ];
+        let mut library = Library {
+            opened: opened.clone(),
+            place: Place::Folder(cyberpunk.clone()),
+            ..Library::default()
+        };
+        library.listing = Some(Listing {
+            place: library.place.clone(),
+            folders: subfolders.clone(),
+            images: images.clone(),
+            error: None,
+        });
+        self.library = library;
+        self.home_listing = Some(Listing {
+            place: Place::Home,
+            folders: roots,
+            images: Vec::new(),
+            error: None,
+        });
+        self.thumbs.clear();
+        self.pictures.clear();
+        let covers = subfolders
+            .iter()
+            .chain(
+                self.home_listing
+                    .iter()
+                    .flat_map(|listing| &listing.folders),
+            )
+            .filter_map(|folder| folder.cover.clone());
+        for (index, path) in images
+            .iter()
+            .map(|image| image.path.clone())
+            .chain(covers)
+            .enumerate()
+        {
+            let picture = index % self.thumbnails.len();
+            let mut facts = self.thumbnails[picture].1;
+            // The JPEG XR captures are HDR, brighter than SDR white.
+            if path.extension().is_some_and(|extension| extension == "jxr") {
+                facts.hdr_file = true;
+                facts.relative = false;
+                facts.peak = 1_560.0 - 130.0 * (index % 4) as f32;
+            }
+            let thumb = match index {
+                // Not readable, and still being made.
+                9 => Thumb::Failed("the file ends early".to_owned()),
+                11 => continue,
+                _ => Thumb::Ready {
+                    facts,
+                    drawable: true,
+                },
+            };
+            self.thumbs.insert(path.clone(), thumb);
+            self.pictures.insert(path, picture);
+        }
+    }
+
+    /// Browse All folders.
+    fn library_home(&mut self) {
+        self.library.place = Place::Home;
+        self.library.listing = self.home_listing.clone();
     }
 
     fn session(&self, page: Page, count: usize) -> Session {
@@ -150,9 +310,30 @@ impl Shooter {
             .map(|loaded| loaded.image.path.clone())
             .collect();
         session.page = Page::Image;
-        session.marks = session.files[..count].to_vec();
-        if page == Page::Compare {
-            assert!(session.start_comparing());
+        let marked = session.files[..count].to_vec();
+        for file in &marked {
+            session.toggle_mark_of(file);
+        }
+        match page {
+            Page::Compare => assert!(session.start_comparing()),
+            Page::Library => session.page = Page::Library,
+            Page::Image => {}
+        }
+        session
+    }
+
+    /// The library page, with `marked` of the library's images marked.
+    fn library_session(&self, marked: &[usize]) -> Session {
+        let mut session = Session::new(Viewing::default());
+        let images = self
+            .library
+            .listing
+            .iter()
+            .flat_map(|listing| &listing.images)
+            .map(|image| image.path.clone())
+            .collect::<Vec<_>>();
+        for index in marked {
+            session.toggle_mark_of(&images[*index]);
         }
         session
     }
@@ -210,7 +391,10 @@ impl Shooter {
             };
             let images = &self.images;
             let analyses = &self.analyses;
+            let library = &mut self.library;
+            let thumbs = &self.thumbs;
             let mut panes = Vec::new();
+            let mut thumb_draws = Vec::new();
             let mut image_area = None;
             let output = ctx.run_ui(input, |ui| {
                 let compared: HashMap<PathBuf, Compared<'_>> = images
@@ -227,26 +411,26 @@ impl Shooter {
                     })
                     .collect();
                 let index = session.index;
+                // Thumbnails being made, in a folder of images.
+                let making = library
+                    .current_listing()
+                    .is_some_and(|listing| !listing.images.is_empty())
+                    .then_some([268, 312]);
                 let mut frame = Frame {
-                    session: &mut *session,
                     current: Current::Ready(&images[index]),
                     stats: Stats::Ready(&analyses[index]),
                     accent,
                     output: Output::Sdr,
-                    ui_white_nits: 203.0,
                     peak_nits: Some(203.0),
                     system_peak_nits: Some(993.5),
                     system_sdr_white: true,
-                    fullscreen: false,
-                    control_focused: false,
-                    notice: None,
-                    actions: Vec::new(),
-                    image_area: None,
                     compared,
-                    panes: Vec::new(),
+                    making,
+                    ..Frame::test(&mut *session, &mut *library, thumbs)
                 };
                 views::show(ui, &mut frame);
                 panes = std::mem::take(&mut frame.panes);
+                thumb_draws = std::mem::take(&mut frame.thumb_draws);
                 image_area = frame.image_area;
             });
             let jobs = ctx.tessellate(output.shapes, output.pixels_per_point);
@@ -299,7 +483,37 @@ impl Shooter {
                     area,
                 );
             }
-            let panel = [tone::PANEL.r(), tone::PANEL.g(), tone::PANEL.b()]
+            for draw in &thumb_draws {
+                let (Some(picture), Some(Thumb::Ready { facts, .. })) =
+                    (self.pictures.get(&draw.path), self.thumbs.get(&draw.path))
+                else {
+                    continue;
+                };
+                let left = draw.clip.left.max(0.0).round() as u32;
+                let top = draw.clip.top.max(0.0).round() as u32;
+                draws.push(ImageDraw {
+                    texture: &self.thumbnails[*picture].0,
+                    uniform: thumbnail_uniform(
+                        facts,
+                        draw.rect,
+                        session.viewing.sdr_white_nits,
+                        pixels,
+                        Output::Sdr,
+                    ),
+                    area: [
+                        left,
+                        top,
+                        ((draw.clip.left + draw.clip.width).round() as u32).saturating_sub(left),
+                        ((draw.clip.top + draw.clip.height).round() as u32).saturating_sub(top),
+                    ],
+                });
+            }
+            let background = if session.page == Page::Library {
+                tone::PAGE
+            } else {
+                tone::PANEL
+            };
+            let background = [background.r(), background.g(), background.b()]
                 .map(|channel| f64::from(theme::linear_from_srgb(channel)));
             self.renderer.render(
                 &self.device,
@@ -312,7 +526,7 @@ impl Shooter {
                     pixels_per_point: output.pixels_per_point,
                     images: draws,
                     ui_brightness: 1.0,
-                    background: panel,
+                    background,
                 },
             );
             textures_delta.clear();
@@ -376,13 +590,111 @@ fn hover(x: f32, y: f32) -> Vec<Event> {
 }
 
 fn click(x: f32, y: f32) -> Vec<Vec<Event>> {
-    let button = |pressed| Event::PointerButton {
+    click_with(x, y, PointerButton::Primary)
+}
+
+fn click_with(x: f32, y: f32, button: PointerButton) -> Vec<Vec<Event>> {
+    let press = |pressed| Event::PointerButton {
         pos: pos2(x, y),
-        button: PointerButton::Primary,
+        button,
         pressed,
         modifiers: Modifiers::NONE,
     };
-    vec![hover(x, y), vec![button(true)], vec![button(false)]]
+    vec![hover(x, y), vec![press(true)], vec![press(false)]]
+}
+
+fn key(key: Key) -> Vec<Event> {
+    vec![Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]
+}
+
+#[test]
+#[ignore = "writes screenshots for checking the layout by eye"]
+fn library_screenshots() {
+    let Some(mut shooter) = Shooter::new() else {
+        eprintln!("no GPU adapter: no screenshots");
+        return;
+    };
+    let size = [1440.0, 900.0];
+
+    // Nothing opened: All folders is the start page.
+    let mut session = shooter.session(Page::Library, 0);
+    shooter.shoot("library-start", &mut session, size, 1.0, Vec::new());
+
+    // All folders, one gone.
+    shooter.fill_library();
+    shooter.library_home();
+    if let Some(listing) = shooter.library.listing.as_mut() {
+        listing.folders[2].error = Some("The system cannot find the path specified.".to_owned());
+    }
+    let mut session = shooter.library_session(&[]);
+    shooter.shoot(
+        "library-home",
+        &mut session,
+        size,
+        1.0,
+        vec![hover(800.0, 300.0)],
+    );
+
+    // A folder: subfolders, then images, two marked, one hovered and the
+    // focus ring moved by the arrows.
+    shooter.fill_library();
+    let mut session = shooter.library_session(&[1, 3]);
+    shooter.shoot(
+        "library-folder",
+        &mut session,
+        size,
+        1.0,
+        vec![key(Key::End), key(Key::ArrowUp), hover(560.0, 560.0)],
+    );
+    // With every name, and its context menu.
+    shooter.library.names = true;
+    shooter.shoot(
+        "library-names-menu",
+        &mut session,
+        size,
+        1.0,
+        click_with(320.0, 420.0, PointerButton::Secondary),
+    );
+    // The sort.
+    shooter.library.names = false;
+    shooter.shoot("library-sort", &mut session, size, 1.0, click(1305.0, 19.0));
+
+    // Filtered by name, matches in bold.
+    shooter.fill_library();
+    shooter.library.filter = "12.2".to_owned();
+    let mut session = shooter.library_session(&[]);
+    shooter.shoot("library-filter", &mut session, size, 1.0, Vec::new());
+    // Nothing matches.
+    shooter.library.filter = "benchmark 4".to_owned();
+    shooter.shoot("library-filter-none", &mut session, size, 1.0, Vec::new());
+
+    // The narrowest window, at the largest tiles.
+    shooter.fill_library();
+    shooter.library.place = Place::Folder(PathBuf::from(r"D:\Captures\Cyberpunk 2077"));
+    shooter.library.tile_width = 480.0;
+    let mut session = shooter.library_session(&[0]);
+    shooter.shoot(
+        "library-narrowest",
+        &mut session,
+        [720.0, 480.0],
+        1.0,
+        Vec::new(),
+    );
+    // Small tiles at 150%.
+    shooter.library.tile_width = 160.0;
+    shooter.shoot(
+        "library-small-150",
+        &mut session,
+        [1280.0, 800.0],
+        1.5,
+        Vec::new(),
+    );
 }
 
 #[test]

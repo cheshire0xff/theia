@@ -842,6 +842,7 @@ pub(super) fn viewing_tab(ui: &mut Ui, frame: &mut Frame<'_>, with_show_as: bool
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Duration;
@@ -851,6 +852,7 @@ mod tests {
     use theia_core::color::{ColorOrigin, Output, Primaries, Transfer, Viewing};
 
     use super::*;
+    use crate::library::Library;
     use crate::session::Session;
 
     /// The Inspect and Viewing tabs draw in every state: measuring,
@@ -917,24 +919,15 @@ mod tests {
                     screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(width, 2000.0))),
                     ..RawInput::default()
                 };
+                let mut library = Library::default();
+                let thumbs = HashMap::new();
                 ctx.run_ui(input, |ui| {
                     let mut frame = Frame {
-                        session: &mut session,
                         current: Current::Ready(&loaded),
                         stats,
-                        accent: Accent::from_rgb([0x00, 0x78, 0xd4]),
                         output,
-                        ui_white_nits: 203.0,
                         peak_nits,
-                        system_peak_nits: None,
-                        system_sdr_white: false,
-                        fullscreen: false,
-                        control_focused: false,
-                        notice: None,
-                        actions: Vec::new(),
-                        image_area: None,
-                        compared: Default::default(),
-                        panes: Vec::new(),
+                        ..Frame::test(&mut session, &mut library, &thumbs)
                     };
                     show(ui, &mut frame);
                 })

@@ -20,7 +20,10 @@ Delete this file when phase 1 is done.
 * Step 5 was done on 2026-12-04, with the display-peak override in the
   Viewing tab as the user chose.
 * Step 6 was done on 2026-12-04.
-* Next: step 7.
+* Step 7 was done on 2026-12-05, after a try in a real window. It found a
+  flickering mark circle, HDR highlights outshining badges and names, and
+  the window lagging while dragged, all fixed.
+* Next: step 8.
 
 ## Decisions
 
@@ -217,6 +220,28 @@ The library and top bar of [design/README.md](design/README.md).
 * Tests: a cache entry made again when its file's size or modification time
   changes, a version mismatch rejected, the stored peak matching the
   statistics pass, and marks kept across a folder change.
+* Result: a 4K JPEG XR capture's thumbnail takes about 10 ms after its
+  144 ms decode, and its entry is 385 KB; a cached one reads back without
+  decoding. Thumbnails are drawn by the image pipeline, beneath the UI,
+  which leaves their rectangles uncovered. The library is in
+  `theia-gui/src/library.rs`, the cache in `thumbs.rs`, the watcher in
+  `watcher.rs`, and the view in `views/library.rs`. Headless screenshots
+  of the library are `cargo test -p theia-gui library_screenshots --
+  --ignored`.
+* Choices made while building it:
+  * Settings at the top bar's right end waits for step 8, which gives it
+    something to set.
+  * The watcher polls the place every two seconds instead of using file
+    system notifications: no new dependency, and nothing to miss on network
+    drives.
+  * Capture time is the file's modification time. Reading the capture date
+    from every file would mean opening each one.
+  * Stepping in the image view follows the library's sort and filter, so
+    the next image is the next tile.
+  * The mouse's back button goes up a folder.
+  * An opened folder's tile at All folders has "Remove from All folders" in
+    its menu; its files stay.
+  * Opening a single image adds its folder to All folders.
 
 ### 8. External Tools
 

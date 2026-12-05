@@ -174,8 +174,6 @@ pub fn numbers() -> FontId {
 
 /// Section headings in the details sidebar.
 pub const HEADING: f32 = 15.0;
-/// Page titles.
-pub const TITLE: f32 = 24.0;
 pub const BODY: f32 = 14.0;
 pub const SMALL: f32 = 13.0;
 

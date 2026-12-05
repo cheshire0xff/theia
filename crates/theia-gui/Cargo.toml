@@ -14,6 +14,8 @@ egui = "0.36.1"
 egui-wgpu = "0.36.1"
 egui-winit = "0.36.1"
 egui_extras = { version = "0.36.1", default-features = false, features = ["svg"] }
+# Deflate for the thumbnail cache; png already depends on it.
+miniz_oxide = "0.8"
 pollster = "0.4.0"
 rfd = "0.15"
 theia-codecs = { path = "../theia-codecs" }
@@ -31,4 +33,5 @@ png = "0.18"
 [target.'cfg(windows)'.dependencies]
 # DXGI, for the display's peak luminance; wgpu already builds this crate.
 windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
-windows-sys = { version = "0.61", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Registry"] }
+# The display's settings, and Shell and COM to show files selected in Explorer.
+windows-sys = { version = "0.61", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
