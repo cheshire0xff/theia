@@ -109,8 +109,61 @@ impl Tiles {
     }
 }
 
-/// Where the tiles go: columns at least the chosen width, 16:9 cells, the
-/// folders' rows taller by their card edges, images from a new row.
+/// The tile sizes the size slider offers at a grid width: one per column
+/// count, from as many columns as fit tiles of [`TILE_WIDTHS`]' start to as
+/// few as fit its end. Tiles stretch to fill the row, so each count is a
+/// size, and nothing between two counts is.
+struct Sizes {
+    width: f32,
+    fewest: usize,
+    most: usize,
+}
+
+impl Sizes {
+    fn new(width: f32) -> Self {
+        let fit = |tile: f32| (((width + GAP) / (tile + GAP)).floor() as usize).max(1);
+        Self {
+            width,
+            fewest: fit(*TILE_WIDTHS.end()),
+            most: fit(*TILE_WIDTHS.start()),
+        }
+    }
+
+    /// How many sizes the slider has.
+    fn count(&self) -> usize {
+        self.most - self.fewest + 1
+    }
+
+    /// A column's width when `columns` of them fill the row.
+    fn column(&self, columns: usize) -> f32 {
+        ((self.width - GAP * (columns - 1) as f32) / columns as f32).max(1.0)
+    }
+
+    /// The column count whose tiles come closest to `tile_width`.
+    fn columns(&self, tile_width: f32) -> usize {
+        (self.fewest..=self.most)
+            .min_by(|&a, &b| {
+                let off = |columns| (self.column(columns) - tile_width).abs();
+                off(a).total_cmp(&off(b))
+            })
+            .unwrap_or(self.fewest)
+    }
+
+    /// The slider's step for `tile_width`, 0 the smallest tiles.
+    fn step(&self, tile_width: f32) -> usize {
+        self.most - self.columns(tile_width)
+    }
+
+    /// The tile width at a step, clamped to the slider's.
+    fn width_at(&self, step: isize) -> f32 {
+        let step = step.clamp(0, self.count() as isize - 1) as usize;
+        self.column(self.most - step)
+    }
+}
+
+/// Where the tiles go: the size's columns stretched to fill the row, 16:9
+/// cells, the folders' rows taller by their card edges, images from a new
+/// row.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Grid {
     columns: usize,
@@ -124,8 +177,9 @@ struct Grid {
 
 impl Grid {
     fn new(width: f32, tile_width: f32, folders: usize, open_tile: bool, images: usize) -> Self {
-        let columns = (((width + GAP) / (tile_width + GAP)).floor() as usize).max(1);
-        let column = ((width - GAP * (columns - 1) as f32) / columns as f32).max(1.0);
+        let sizes = Sizes::new(width);
+        let columns = sizes.columns(tile_width);
+        let column = sizes.column(columns);
         Self {
             columns,
             column,
@@ -197,6 +251,16 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
         .frame(Panel::NONE)
         .show(ui, |ui| {
             let start = frame.library.opened.is_empty() && frame.library.place == Place::Home;
+            // The grid always leaves the scroll bar's column, shown or not.
+            // Laid out wider when the bar hides, its 16:9 rows would be
+            // taller too: a grid that only just overflows would show the
+            // bar, fit beside it, hide it, overflow again, and swap between
+            // the two layouts every frame.
+            let scroll_bar = ui.spacing().scroll.allocated_width();
+            frame.library.grid_width = (ui.available_width()
+                - f32::from(GRID_MARGIN.left + GRID_MARGIN.right)
+                - scroll_bar)
+                .max(1.0);
             toolbar(ui, frame, start);
             if start {
                 start_panel(ui, frame);
@@ -663,16 +727,18 @@ fn names_and_size(ui: &mut Ui, accent: Accent, library: &mut library::Library, h
                 widgets::label(ui, "Size", theme::text(theme::BODY), tone::MUTED);
             }
             Part::Slider => {
-                let mut width = library.tile_width;
+                // A step per column count, so each step changes the grid.
+                let sizes = Sizes::new(library.grid_width);
+                let mut step = sizes.step(library.tile_width) as f32;
                 let changed = ui
                     .scope(|ui| {
                         ui.set_width(SLIDER_WIDTH);
                         widgets::slider(
                             ui,
                             accent,
-                            &mut width,
-                            TILE_WIDTHS,
-                            8.0,
+                            &mut step,
+                            0.0..=(sizes.count() - 1) as f32,
+                            1.0,
                             widgets::SliderFill::Start,
                         )
                         .on_hover_text("Thumbnail size (Ctrl+wheel)")
@@ -680,7 +746,7 @@ fn names_and_size(ui: &mut Ui, accent: Accent, library: &mut library::Library, h
                     })
                     .inner;
                 if changed {
-                    library.tile_width = width;
+                    library.tile_width = sizes.width_at(step as isize);
                 }
             }
         }
@@ -1040,12 +1106,13 @@ enum TileAction {
 /// The tiles in a scrolling grid. Only those on screen are drawn.
 fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
     let home = frame.library.place == Place::Home;
-    // Ctrl+wheel sizes the tiles.
+    // Ctrl+wheel sizes the tiles, a size step per notch.
     let zoom = ui.ctx().input(|input| input.zoom_delta());
-    if zoom != 1.0 && ui.rect_contains_pointer(ui.available_rect_before_wrap()) {
-        frame.library.tile_width =
-            (frame.library.tile_width * zoom).clamp(*TILE_WIDTHS.start(), *TILE_WIDTHS.end());
-    }
+    let zoom_steps = if zoom != 1.0 && ui.rect_contains_pointer(ui.available_rect_before_wrap()) {
+        frame.library.zoom_steps(zoom)
+    } else {
+        0
+    };
     let id = ui
         .id()
         .with(("library grid", place_key(&frame.library.place)));
@@ -1055,7 +1122,12 @@ fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
         egui::ScrollArea::vertical().id_salt(id).auto_shrink(false),
         |ui| {
             Panel::NONE.inner_margin(GRID_MARGIN).show(ui, |ui| {
-                let width = ui.available_width();
+                let width = frame.library.grid_width;
+                if zoom_steps != 0 {
+                    let sizes = Sizes::new(width);
+                    let step = sizes.step(frame.library.tile_width) as isize + zoom_steps;
+                    frame.library.tile_width = sizes.width_at(step);
+                }
                 let grid = Grid::new(
                     width,
                     frame.library.tile_width,
@@ -2087,7 +2159,7 @@ mod tests {
 
     #[test]
     fn the_grid_fits_columns_and_starts_images_on_a_new_row() {
-        let grid = Grid::new(1392.0, 240.0, 2, false, 7);
+        let grid = Grid::new(1392.0, 270.0, 2, false, 7);
         assert_eq!(grid.columns, 5);
         assert!((grid.column - (1392.0 - 48.0) / 5.0).abs() < 1e-3);
         // Folders are taller by their card edges.
@@ -2101,10 +2173,38 @@ mod tests {
         let last = grid.tile_of(8);
         assert_eq!(last.bottom(), grid.height());
         // At All folders, the "Open folder…" tile follows the folders.
-        let home = Grid::new(1392.0, 240.0, 2, true, 0);
+        let home = Grid::new(1392.0, 270.0, 2, true, 0);
         assert_eq!(home.tile(2).left(), 2.0 * (home.column + GAP));
         // Narrower than one column: still one.
-        assert_eq!(Grid::new(100.0, 240.0, 0, false, 3).columns, 1);
+        assert_eq!(Grid::new(100.0, 270.0, 0, false, 3).columns, 1);
+    }
+
+    #[test]
+    fn each_size_step_is_a_column_count() {
+        // A 1440 px window's grid: 8 columns of the narrowest tiles to 2 of
+        // the widest, stretched to 698 px.
+        let sizes = Sizes::new(1408.0);
+        assert_eq!((sizes.fewest, sizes.most, sizes.count()), (2, 8, 7));
+        let widths: Vec<f32> = (0..7).map(|step| sizes.width_at(step)).collect();
+        assert!(widths.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!((widths[6] - 698.0).abs() < 1.0);
+        // Each step's width gives back its step and its column count.
+        for (step, &width) in widths.iter().enumerate() {
+            assert_eq!(sizes.step(width), step);
+            assert_eq!(Grid::new(1408.0, width, 0, false, 1).columns, 8 - step);
+        }
+        // Past either end, the end.
+        assert_eq!(sizes.width_at(-3), widths[0]);
+        assert_eq!(sizes.width_at(40), widths[6]);
+        // The default is 5 columns here.
+        assert_eq!(sizes.columns(library::DEFAULT_TILE_WIDTH), 5);
+        // A wider window keeps tiles about the size chosen: 3 columns of
+        // 461 px become 4 of 463 px at 1888 px.
+        assert_eq!(Sizes::new(1888.0).columns(widths[5]), 4);
+        // Too narrow for two of the narrowest: one size, one column.
+        let narrow = Sizes::new(300.0);
+        assert_eq!(narrow.count(), 1);
+        assert_eq!(narrow.width_at(1), 300.0);
     }
 
     /// Clicking the mark circle marks the image, however many frames the

@@ -181,10 +181,14 @@ Redesigned and approved on 2026-12-04.
   - **All, HDR or SDR:** HDR keeps images brighter than SDR white
     somewhere.
   - **The Names switch,** off by default.
-  - **Thumbnail size.**
+  - **Thumbnail size:** a slider with a step for each column count the
+    window fits, from tiles of at least 160 px to as few columns as fit
+    tiles of 480 px, so every step changes the grid. Ctrl+wheel moves a step
+    per notch. A resized window keeps the column count whose tiles are
+    closest to the size chosen.
   - A folder of folders has only the filter and the size.
-- **Grid** on the page tone: columns at least 240 px wide, set by the size,
-  and 12 px gaps, with the scroll bar.
+- **Grid** on the page tone: the size's columns stretched to fill the row,
+  five in a 1440 px window at first, and 12 px gaps, with the scroll bar.
 - **Folder tiles:**
   - Two card edges peek above each tile, so it reads as a folder before its
     name is read.
@@ -392,7 +396,7 @@ comparison is a few chosen shots, not a folder.
 | Input | Image view | Compare | Library |
 | --- | --- | --- | --- |
 | Wheel | zoom at the cursor | zoom every image | scroll |
-| Ctrl+wheel | | | thumbnail size |
+| Ctrl+wheel | | | thumbnail size, a step per notch |
 | Drag | pan | pan; the divider moves it | |
 | Double-click | Fit, or 1:1 | Fit, or 1:1 | open |
 | ← / → | previous, next image | in the split, the right side's previous, next candidate | move the focus ring |

@@ -261,9 +261,18 @@ pub fn stem(path: &Path) -> String {
         .unwrap_or_else(|| folder::file_name(path))
 }
 
-/// The smallest and largest column width the size slider sets, in points.
+/// The size slider's ends, in points: from as many columns as fit tiles of
+/// the first to as few as fit tiles of the second. Tiles stretch to fill
+/// the row, so they end up wider.
 pub const TILE_WIDTHS: std::ops::RangeInclusive<f32> = 160.0..=480.0;
-pub const DEFAULT_TILE_WIDTH: f32 = 240.0;
+/// The widest a tile is stretched to: about twice the widest end, since
+/// one more column would fit otherwise.
+pub const MAX_TILE_WIDTH: f32 = 2.0 * *TILE_WIDTHS.end();
+/// Five columns in a 1440 px window.
+pub const DEFAULT_TILE_WIDTH: f32 = 270.0;
+/// Ctrl+wheel's zoom for one notch of the wheel, as a natural log: egui
+/// turns a notch into 40 points of scrolling and zooms by e^(points / 200).
+const ZOOM_NOTCH: f32 = 0.2;
 
 pub struct Library {
     /// The folders opened, most recent first.
@@ -277,8 +286,11 @@ pub struct Library {
     pub kind: Kind,
     /// Names on every tile.
     pub names: bool,
-    /// The narrowest a column gets.
+    /// The tile width chosen. The grid takes the column count whose
+    /// stretched tiles come closest, so resizing the window keeps the size.
     pub tile_width: f32,
+    /// Ctrl+wheel's zoom not yet taken as a size step, as a natural log.
+    pub zoom: f32,
     /// The tile in the focus ring: the image last viewed, or where the
     /// arrows moved it.
     pub focus: Option<PathBuf>,
@@ -289,6 +301,9 @@ pub struct Library {
     pub seen: Option<PathBuf>,
     /// The grid's columns in the last frame, for ↑ and ↓.
     pub columns: usize,
+    /// The grid's width in the last frame, for the size slider drawn
+    /// before it.
+    pub grid_width: f32,
 }
 
 impl Default for Library {
@@ -302,10 +317,12 @@ impl Default for Library {
             kind: Kind::All,
             names: false,
             tile_width: DEFAULT_TILE_WIDTH,
+            zoom: 0.0,
             focus: None,
             reveal_focus: false,
             seen: None,
             columns: 1,
+            grid_width: 0.0,
         }
     }
 }
@@ -435,6 +452,16 @@ impl Library {
         tiles
     }
 
+    /// Size steps for Ctrl+wheel's zoom this frame, bigger tiles positive:
+    /// one per notch of the wheel, which egui spreads over a few frames. A
+    /// step is taken halfway through its notch.
+    pub fn zoom_steps(&mut self, factor: f32) -> isize {
+        self.zoom += factor.ln();
+        let steps = (self.zoom / ZOOM_NOTCH).round();
+        self.zoom -= steps * ZOOM_NOTCH;
+        steps as isize
+    }
+
     /// The library as saved between runs.
     pub fn to_text(&self) -> String {
         let mut text = String::from(
@@ -474,7 +501,7 @@ impl Library {
                 "names" => library.names = value == "on",
                 "size" => {
                     if let Ok(width) = value.parse::<f32>() {
-                        library.tile_width = width.clamp(*TILE_WIDTHS.start(), *TILE_WIDTHS.end());
+                        library.tile_width = width.clamp(*TILE_WIDTHS.start(), MAX_TILE_WIDTH);
                     }
                 }
                 _ => {}
@@ -702,7 +729,29 @@ mod tests {
         // A place outside every opened folder is dropped.
         let stray = Library::from_text("place=C:\\elsewhere\nsize=9999\nnonsense\n");
         assert_eq!(stray.place, Place::Home);
-        assert_eq!(stray.tile_width, *TILE_WIDTHS.end());
+        assert_eq!(stray.tile_width, MAX_TILE_WIDTH);
+    }
+
+    #[test]
+    fn a_wheel_notch_is_one_size_step() {
+        let mut library = Library::default();
+        // egui spreads a notch over frames: e^0.2 in all.
+        let frames = [0.08, 0.06, 0.04, 0.02];
+        let up: isize = frames
+            .iter()
+            .map(|log: &f32| library.zoom_steps(log.exp()))
+            .sum();
+        assert_eq!(up, 1);
+        let down: isize = frames
+            .iter()
+            .chain(&frames)
+            .map(|log| library.zoom_steps((-log).exp()))
+            .sum();
+        assert_eq!(down, -2);
+        // A pinch's small steady zoom adds up the same way: ln 1.05 ten
+        // times is 2.4 notches.
+        let pinch: isize = (0..10).map(|_| library.zoom_steps(1.05)).sum();
+        assert_eq!(pinch, 2);
     }
 
     #[test]
