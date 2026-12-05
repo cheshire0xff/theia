@@ -4,6 +4,7 @@
 //! GPU adapter is available; an adapter that can't start a device fails.
 
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use half::f16;
 
@@ -24,9 +25,22 @@ struct Gpu {
     /// PQ curve is off by about 1.5e-3 there, against 2e-6 on a GPU. A
     /// shader bug is far larger than either.
     slack: f32,
+    /// Held until the test ends; declared last, so the device goes first.
+    _turn: MutexGuard<'static, ()>,
+}
+
+/// One GPU test at a time. Mesa's software driver (lavapipe), which CI
+/// uses, sometimes crashed with several tests at work on their own devices
+/// at once (seen 2026-12-05).
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// Wait for this test's turn. A test that panicked still hands it on.
+fn turn() -> MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn gpu() -> Option<Gpu> {
+    let turn = turn();
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
@@ -51,6 +65,7 @@ fn gpu() -> Option<Gpu> {
         device,
         queue,
         slack,
+        _turn: turn,
     })
 }
 
