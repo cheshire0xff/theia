@@ -115,7 +115,9 @@ cargo test --workspace
 
 ## Commits
 
-- Commit only when the user asks, straight to `main`.
+- Commit only when the user asks, and never on `main`: the CI pipeline
+  blocks pushes to it. Commit on a new branch, push it, open a pull
+  request and merge it once CI passes.
 - The subject is one sentence, ending with a full stop, saying what
   changed for the user: "Compare goes back to where it was opened from."
 - The body says what changed and why, in prose wrapped at 72 columns. A
