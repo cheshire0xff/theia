@@ -486,7 +486,7 @@ pub fn tabs(ui: &mut Ui, accent: Accent, labels: &[&str], selected: usize) -> Op
         };
         let galley = ui
             .painter()
-            .layout_no_wrap((*label).to_owned(), font, color);
+            .layout_no_wrap((*label).to_owned(), font, Color32::PLACEHOLDER);
         let rect = Rect::from_min_size(pos2(x, bar.top()), vec2(galley.size().x, 48.0));
         let response = ui.interact(rect, ui.id().with(("tab", index)), Sense::click());
         let color = if !on && response.hovered() {

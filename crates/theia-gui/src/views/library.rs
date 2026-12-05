@@ -775,8 +775,11 @@ fn path_trail(ui: &mut Ui, frame: &mut Frame<'_>, reserve: f32) {
                 ui.add(egui::Label::new(galley))
                     .on_hover_text(path.display().to_string());
             } else {
-                let mut job =
-                    LayoutJob::simple_singleline(name.clone(), theme::text(15.0), tone::MUTED);
+                let mut job = LayoutJob::simple_singleline(
+                    name.clone(),
+                    theme::text(15.0),
+                    Color32::PLACEHOLDER,
+                );
                 // An opened folder's long name gives way to the place's.
                 job.wrap = TextWrapping::truncate_at_width(240.0);
                 let galley = ui.painter().layout_job(job);

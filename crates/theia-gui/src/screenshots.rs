@@ -635,8 +635,9 @@ fn library_screenshots() {
     };
     let size = [1440.0, 900.0];
 
-    // Nothing opened: All folders is the start page.
-    let mut session = shooter.session(Page::Library, 0);
+    // Nothing opened: All folders is the start page, and Image and Compare
+    // are faint.
+    let mut session = Session::new(Viewing::default());
     shooter.shoot("library-start", &mut session, size, 1.0, Vec::new());
 
     // All folders, one gone.

@@ -3,7 +3,8 @@
 //! shows, and the view's controls and the output at its right end.
 
 use egui::{
-    CornerRadius, CursorIcon, Frame as Panel, Margin, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2,
+    Color32, CornerRadius, CursorIcon, Frame as Panel, Margin, Rect, Sense, Stroke, Ui, Vec2, pos2,
+    vec2,
 };
 use theia_core::color::Output;
 
@@ -93,7 +94,7 @@ impl Tabs {
                 };
                 let galley = (!narrow).then(|| {
                     ui.painter()
-                        .layout_no_wrap(tab.label().to_owned(), font, tone::TEXT)
+                        .layout_no_wrap(tab.label().to_owned(), font, Color32::PLACEHOLDER)
                 });
                 let badge = (tab == Tab::Compare && self.marks > 0).then(|| {
                     ui.painter().layout_no_wrap(

@@ -240,8 +240,6 @@ Redesigned and approved on 2026-12-04.
   at this folder only, and Clear the filter.
 - **Watching:** the open folder is watched, so new captures appear without
   reopening it.
-- **Until step 7 is built,** the start page is the whole library. Opening a
-  file goes to the image view, and Esc returns to the start page.
 
 ### Image View (step 3)
 
