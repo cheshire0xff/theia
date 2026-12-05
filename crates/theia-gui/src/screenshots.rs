@@ -691,7 +691,7 @@ fn library_screenshots() {
     // The narrowest window, at the largest tiles.
     shooter.fill_library();
     shooter.library.place = Place::Folder(PathBuf::from(r"D:\Captures\Cyberpunk 2077"));
-    shooter.library.tile_width = 480.0;
+    shooter.library.tile_width = crate::library::MAX_TILE_WIDTH;
     let mut session = shooter.library_session(&[0]);
     shooter.shoot(
         "library-narrowest",

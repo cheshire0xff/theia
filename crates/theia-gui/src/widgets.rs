@@ -258,7 +258,9 @@ pub fn slider(
     let (low, high) = (*range.start(), *range.end());
     let left = rect.left() + 9.0;
     let right = rect.right() - 9.0;
-    let x_of = |v: f32| left + (v.clamp(low, high) - low) / (high - low) * (right - left);
+    // A range of one value keeps the knob at the left end.
+    let span = (high - low).max(f32::MIN_POSITIVE);
+    let x_of = |v: f32| left + (v.clamp(low, high) - low) / span * (right - left);
     if let Some(pointer) = response.interact_pointer_pos()
         && (response.dragged() || response.clicked())
     {
