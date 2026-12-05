@@ -88,7 +88,13 @@ fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) 
             };
             let reading = loaded.zip(at).and_then(|(loaded, [x, y])| {
                 let [r, g, b, _] = loaded.image.pixel(x, y)?;
-                Some(loaded.image.color.read([r, g, b], sdr_white))
+                let gain = loaded.image.hdr_pixel_gain(x, y);
+                Some(
+                    loaded
+                        .image
+                        .color
+                        .read_with_gain([r, g, b], gain, sdr_white),
+                )
             });
             PixelRow { index, at, reading }
         })
@@ -121,6 +127,7 @@ fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) 
                 &loaded.image.color,
                 &frame.session.viewing,
                 frame.output,
+                frame.peak_nits,
                 at,
             )
         });

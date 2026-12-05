@@ -21,8 +21,8 @@ its progress.
 * **Compare view:** up to 8 images, up to 4 at once in a split, side by side
   or a grid, or flipped between in place.
 * **Formats:** JPEG XR (NVIDIA and Windows HDR captures, scRGB), AVIF
-  including HDR PQ and HLG, PNG including HDR PQ, JPEG and WebP. Ultra HDR
-  JPEGs open as SDR until gain maps land (step 9 of the plan).
+  including HDR PQ and HLG, PNG including HDR PQ, Ultra HDR JPEG (gain maps),
+  JPEG and WebP.
 
 ## Building and Running
 

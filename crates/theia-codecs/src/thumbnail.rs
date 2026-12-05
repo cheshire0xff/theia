@@ -83,6 +83,11 @@ pub fn make_thumbnail(image: &DecodedImage, color: &ColorDescription, max: [u32;
                         let Some((linear, alpha)) = reader.read(&image.samples, &tables, at) else {
                             continue;
                         };
+                        // A gain-map image shows its HDR rendition in full.
+                        let linear = match image.hdr_pixel_gain(x as u32, y as u32) {
+                            Some(gain) => gain.apply(linear),
+                            None => linear,
+                        };
                         peak = peak.max(reader.luminance(linear));
                         for channel in 0..3 {
                             sum[channel] += f64::from(linear[channel]);
@@ -327,6 +332,7 @@ mod tests {
             height: 4,
             samples,
             color,
+            gain_map: None,
             source: SourceInfo::new(SourceFormat::Png, 8),
         };
         let white = gray(

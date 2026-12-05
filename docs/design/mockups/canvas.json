@@ -199,6 +199,24 @@
       "w": 1440,
       "x": 3040,
       "y": 5700
+    },
+    "ImageGainMap.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "w": 1440,
+      "x": 0,
+      "y": 7200,
+      "title": "Image view, an Ultra HDR image, Viewing: Full gain map, under SDR preview. Off, the gain map is fitted to the display's headroom, as other viewers show it"
+    },
+    "ImageGainMapColor.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "w": 1440,
+      "x": 1520,
+      "y": 7200,
+      "title": "Image view, an Ultra HDR image, Image tab: Color says how strong the gain map is, the headroom it needs to apply in full (its HDR capacity), and how much of it shows on this display"
     }
   },
   "createdOnFiles": {
@@ -231,6 +249,13 @@
       "text": "Go to folder, approved on 2026-12-05",
       "x": 0,
       "y": 5400
+    },
+    "gainmap": {
+      "kind": "title1",
+      "maxW": 2960,
+      "text": "Gain maps, step 9, approved on 2026-12-05",
+      "x": 0,
+      "y": 6900
     }
   },
   "order": [
@@ -255,7 +280,9 @@
     "LibraryNarrow.dc.html",
     "LibraryGoTo.dc.html",
     "LibraryGoToSearch.dc.html",
-    "LibraryGoToPath.dc.html"
+    "LibraryGoToPath.dc.html",
+    "ImageGainMap.dc.html",
+    "ImageGainMapColor.dc.html"
   ],
   "pages": [],
   "title": "Theia UI mockups"

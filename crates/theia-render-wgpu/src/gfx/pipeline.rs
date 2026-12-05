@@ -1,3 +1,4 @@
+use theia_codecs::{DecodedImage, GainMap};
 use theia_core::color::{ColorDescription, Output, Transfer, Viewing};
 
 use super::texture::GfxTexture;
@@ -33,7 +34,18 @@ pub struct ImageUniform {
     /// Image texels per target pixel: above 1 the image is shrunk and the
     /// shader averages the texels each pixel covers.
     pub texels_per_pixel: f32,
-    pub _padding: [u32; 3],
+    /// How much of the gain map applies: 0 for none, or no map.
+    pub gain_weight: f32,
+    /// 1 when the gain map has one channel for all three.
+    pub gain_one_channel: u32,
+    pub _padding: u32,
+    /// The gain map's numbers per channel, the fourth unused: the gain in
+    /// stops at map values 0 and 1, one over its gamma, and the offsets.
+    pub gain_min: [f32; 4],
+    pub gain_max: [f32; 4],
+    pub gain_inverse_gamma: [f32; 4],
+    pub gain_offset_base: [f32; 4],
+    pub gain_offset_alternate: [f32; 4],
 }
 
 /// The whole target, with one texel per pixel.
@@ -62,7 +74,47 @@ impl ImageUniform {
             output_limit: viewing.output_limit(output).unwrap_or(0.0),
             placement: FULL_TARGET,
             texels_per_pixel: 1.0,
-            _padding: [0; 3],
+            gain_weight: 0.0,
+            gain_one_channel: 0,
+            _padding: 0,
+            gain_min: [0.0; 4],
+            gain_max: [0.0; 4],
+            gain_inverse_gamma: [1.0; 4],
+            gain_offset_base: [0.0; 4],
+            gain_offset_alternate: [0.0; 4],
+        }
+    }
+
+    /// Apply as much of `image`'s gain map as `viewing` shows on a display
+    /// peaking at `peak_nits` (SDR white on an SDR surface). An image
+    /// without a gain map is drawn as before.
+    pub fn with_gain_map_of(
+        self,
+        image: &DecodedImage,
+        viewing: &Viewing,
+        peak_nits: Option<f32>,
+    ) -> Self {
+        match &image.gain_map {
+            Some(map) => self.with_gain_map(map, viewing.gain_map_weight(&map.params, peak_nits)),
+            None => self,
+        }
+    }
+
+    /// Apply `weight` of an image's gain map, 0 to 1, as
+    /// `Viewing::gain_map_weight` gives it. The map itself is in the
+    /// image's texture's bind group.
+    pub fn with_gain_map(self, map: &GainMap, weight: f32) -> Self {
+        let params = &map.params;
+        let four = |values: [f32; 3]| [values[0], values[1], values[2], 0.0];
+        Self {
+            gain_weight: weight,
+            gain_one_channel: u32::from(map.channels == 1),
+            gain_min: four(params.min_stops),
+            gain_max: four(params.max_stops),
+            gain_inverse_gamma: four(params.gamma.map(|gamma| 1.0 / gamma)),
+            gain_offset_base: four(params.offset_base),
+            gain_offset_alternate: four(params.offset_alternate),
+            ..self
         }
     }
 
@@ -304,14 +356,28 @@ mod tests {
                     "texels_per_pixel".to_owned(),
                     offset_of!(ImageUniform, texels_per_pixel)
                 ),
-                ("_padding0".to_owned(), offset_of!(ImageUniform, _padding)),
                 (
-                    "_padding1".to_owned(),
-                    offset_of!(ImageUniform, _padding) + 4
+                    "gain_weight".to_owned(),
+                    offset_of!(ImageUniform, gain_weight)
                 ),
                 (
-                    "_padding2".to_owned(),
-                    offset_of!(ImageUniform, _padding) + 8
+                    "gain_one_channel".to_owned(),
+                    offset_of!(ImageUniform, gain_one_channel)
+                ),
+                ("_padding0".to_owned(), offset_of!(ImageUniform, _padding)),
+                ("gain_min".to_owned(), offset_of!(ImageUniform, gain_min)),
+                ("gain_max".to_owned(), offset_of!(ImageUniform, gain_max)),
+                (
+                    "gain_inverse_gamma".to_owned(),
+                    offset_of!(ImageUniform, gain_inverse_gamma)
+                ),
+                (
+                    "gain_offset_base".to_owned(),
+                    offset_of!(ImageUniform, gain_offset_base)
+                ),
+                (
+                    "gain_offset_alternate".to_owned(),
+                    offset_of!(ImageUniform, gain_offset_alternate)
                 ),
             ]
         );

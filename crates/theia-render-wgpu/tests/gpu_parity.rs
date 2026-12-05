@@ -8,8 +8,13 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use half::f16;
 
-use theia_codecs::{DecodedImage, Samples, SourceFormat, SourceInfo, load_image_from_path};
-use theia_core::color::{ColorDescription, ColorOrigin, Output, Primaries, Transfer, Viewing};
+use theia_codecs::{
+    DecodedImage, GainMap, GainMapMetadata, Samples, SourceFormat, SourceInfo, load_image_from_path,
+};
+use theia_core::color::{
+    ColorDescription, ColorOrigin, GainMapParams, Output, Primaries, SCRGB_WHITE_NITS, Transfer,
+    Viewing,
+};
 use theia_render_wgpu::gfx::pipeline::{HdrPipeline, ImageUniform};
 use theia_render_wgpu::gfx::texture::{GfxTexture, PackedUploader, optional_features};
 
@@ -167,6 +172,7 @@ fn test_image(samples: Samples, color: ColorDescription) -> DecodedImage {
         height: 1,
         samples,
         color,
+        gain_map: None,
         source: SourceInfo {
             has_alpha: true,
             ..SourceInfo::new(SourceFormat::Png, 16)
@@ -253,6 +259,7 @@ fn shader_matches_cpu_reference() {
         sdr_white_nits: 250.0,
         exposure_stops: 0.5,
         sdr_preview: false,
+        full_gain_map: false,
     };
     let tagged =
         |primaries, transfer| ColorDescription::new(primaries, transfer, ColorOrigin::Embedded);
@@ -437,6 +444,7 @@ fn packed_thumbnails_match_cpu_reference() {
             sdr_white_nits: 300.0,
             exposure_stops: (300.0f32 / 203.0).log2(),
             sdr_preview: false,
+            full_gain_map: false,
         },
     ] {
         for output in [Output::ScRgb, Output::Sdr] {
@@ -459,4 +467,194 @@ fn packed_thumbnails_match_cpu_reference() {
             }
         }
     }
+}
+
+/// A gain map `width` pixels wide over the test row, with `channels`
+/// channels of distinct values and numbers that exercise every part of the
+/// formula: gamma, negative gain and unequal offsets.
+fn test_gain_map(width: u32, channels: u8) -> GainMap {
+    let value = |index: u32, channel: u32| ((index * 255 / (width - 1) + channel * 70) % 256) as u8;
+    let samples = (0..width)
+        .flat_map(|index| match channels {
+            1 => vec![value(index, 0)],
+            _ => vec![value(index, 0), value(index, 1), value(index, 2), 255],
+        })
+        .collect();
+    GainMap {
+        width,
+        height: 1,
+        channels,
+        samples,
+        params: GainMapParams {
+            min_stops: [-0.5, 0.0, 0.25],
+            max_stops: [3.0, 4.0, 5.0],
+            gamma: [0.5, 1.0, 2.0],
+            offset_base: [1.0 / 64.0, 0.02, 0.01],
+            offset_alternate: [1.0 / 64.0, 0.01, 0.03],
+            base_headroom: 0.0,
+            alternate_headroom: 4.0,
+        },
+        metadata: GainMapMetadata::Iso,
+    }
+}
+
+/// Render `image` with `weight` of its gain map and compare every pixel
+/// with the CPU reference.
+fn check_gain(
+    gpu: &Gpu,
+    name: &str,
+    image: &DecodedImage,
+    weight: f32,
+    output: Output,
+    tolerance: f32,
+) {
+    let viewing = Viewing {
+        sdr_white_nits: 250.0,
+        exposure_stops: 0.5,
+        ..Viewing::default()
+    };
+    let map = image.gain_map.as_ref().expect("the test image has a map");
+    let uniform = ImageUniform::new(&image.color, &viewing, output).with_gain_map(map, weight);
+    let rendered = render(gpu, image, &uniform, image.width);
+    let mut worst = 0.0f32;
+    for (pixel, gpu_value) in rendered.iter().enumerate() {
+        let input = gpu_input(gpu, &image.samples, pixel);
+        let expected = image.color.display_with_gain(
+            [input[0], input[1], input[2]],
+            image.pixel_gain(pixel as u32, 0, weight),
+            &viewing,
+            output,
+        );
+        for channel in 0..3 {
+            let error = (gpu_value[channel] - expected[channel]).abs()
+                / expected[channel].abs().max(1.0e-2);
+            worst = worst.max(error);
+            assert!(
+                error <= tolerance * gpu.slack,
+                "{name}, pixel {pixel} channel {channel}: GPU {} vs CPU {}",
+                gpu_value[channel],
+                expected[channel]
+            );
+        }
+    }
+    println!("{name}: worst relative error {worst:.2e}");
+}
+
+/// FR-1.7: the shader applies a gain map as `GainMapParams::apply` does.
+#[test]
+fn gain_maps_match_cpu_reference() {
+    let Some(gpu) = gpu() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let base = |map: GainMap| DecodedImage {
+        gain_map: Some(map),
+        ..test_image(
+            u8_samples(),
+            ColorDescription::new(Primaries::DISPLAY_P3, Transfer::Srgb, ColorOrigin::Embedded),
+        )
+    };
+    for (name, image) in [
+        ("three channels", base(test_gain_map(WIDTH, 3))),
+        ("one channel", base(test_gain_map(WIDTH, 1))),
+    ] {
+        for weight in [1.0, 0.4] {
+            for output in [Output::ScRgb, Output::Sdr] {
+                check_gain(&gpu, name, &image, weight, output, 1.0e-3);
+            }
+        }
+    }
+    // A map a quarter of the image's width is blended between its pixels.
+    // GPUs blend with a few bits of precision, so the tolerance is wider.
+    let image = base(test_gain_map(WIDTH / 4, 3));
+    check_gain(
+        &gpu,
+        "quarter-width map",
+        &image,
+        1.0,
+        Output::ScRgb,
+        1.0e-2,
+    );
+}
+
+/// FR-1.7: the HDR chart's Ultra HDR file shows its 1000-nit word near
+/// 1000 nits when the display has room for the whole map, and fitted to the
+/// display, as other viewers show it, on a 1000-nit display.
+#[test]
+fn ultra_hdr_chart_word_reaches_1000_nits() {
+    let Some(gpu) = gpu() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test_assets");
+    let ultra = load_image_from_path(&assets.join("hdr-chart-ultrahdr.jpg")).expect("decodes");
+    let pq = load_image_from_path(&assets.join("hdr-chart-pq.png")).expect("decodes");
+    let map = ultra.gain_map.as_ref().expect("the chart has a map");
+    assert_eq!((map.width, map.height), (ultra.width, ultra.height));
+    let width = ultra.width;
+    let pq_nits = |x: u32, y: u32| {
+        let [r, g, b, _] = pq.pixel(x, y).unwrap();
+        pq.color.read([r, g, b], 203.0).nits
+    };
+    let at_1000 = |x: u32, y: u32| (pq_nits(x, y) - 1000.0).abs() < 10.0;
+    // The row through most of the word.
+    let row = (0..ultra.height)
+        .max_by_key(|&y| (0..width).filter(|&x| at_1000(x, y)).count())
+        .unwrap();
+    let start = (row * width) as usize;
+    let Samples::U8(samples) = &ultra.samples else {
+        panic!("an 8-bit JPEG")
+    };
+    let line = DecodedImage {
+        path: "chart row".into(),
+        width,
+        height: 1,
+        samples: Samples::U8(samples[start * 4..(start + width as usize) * 4].to_vec()),
+        color: ultra.color.clone(),
+        gain_map: Some(GainMap {
+            height: 1,
+            samples: map.samples[start..start + width as usize].to_vec(),
+            ..map.clone()
+        }),
+        source: ultra.source.clone(),
+    };
+    // Pixels well inside the word's 1000-nit strokes.
+    let inside: Vec<u32> = (2..width - 2)
+        .filter(|&x| (x - 2..=x + 2).all(|x| at_1000(x, row)))
+        .collect();
+    assert!(inside.len() > 20, "{} pixels at 1000 nits", inside.len());
+
+    let viewing = Viewing::default();
+    let median_nits = |peak: f32| {
+        let weight = viewing.gain_map_weight(&map.params, Some(peak));
+        let uniform =
+            ImageUniform::new(&line.color, &viewing, Output::ScRgb).with_gain_map(map, weight);
+        let rendered = render(&gpu, &line, &uniform, width);
+        let weights = Primaries::SRGB.luminance_weights();
+        let mut nits: Vec<f32> = inside
+            .iter()
+            .map(|&x| {
+                let [r, g, b, _] = rendered[x as usize];
+                SCRGB_WHITE_NITS
+                    * (r * weights[0] as f32 + g * weights[1] as f32 + b * weights[2] as f32)
+            })
+            .collect();
+        nits.sort_by(f32::total_cmp);
+        nits[nits.len() / 2]
+    };
+    // Room for all 5.6 stops: the word at its own brightness.
+    let full = median_nits(10_000.0);
+    println!("word: {full} nits with full headroom");
+    assert!(
+        (full - 1000.0).abs() < 15.0,
+        "{full} nits with full headroom"
+    );
+    // A 1000-nit display has 2.3 of the 5.6 stops, so 41% of each pixel's
+    // gain applies: (1 + 1/64) x 2^(2.275 x 0.411) - 1/64 of SDR white.
+    let fitted = median_nits(1000.0);
+    println!("word: {fitted} nits on a 1000-nit display");
+    assert!(
+        (fitted - 391.0).abs() < 8.0,
+        "{fitted} nits on a 1000-nit display"
+    );
 }

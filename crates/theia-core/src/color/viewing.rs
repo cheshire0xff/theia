@@ -1,3 +1,4 @@
+use super::gain_map::GainMapParams;
 use super::transfer::Luminance;
 
 /// Linear scRGB's 1.0, and Windows' default SDR white.
@@ -16,6 +17,9 @@ pub struct Viewing {
     pub exposure_stops: f32,
     /// Limit output to SDR white, to preview the image on an SDR display.
     pub sdr_preview: bool,
+    /// Show gain-map images' HDR rendition in full, whatever the display's
+    /// headroom, as a conversion check needs.
+    pub full_gain_map: bool,
 }
 
 impl Default for Viewing {
@@ -24,6 +28,7 @@ impl Default for Viewing {
             sdr_white_nits: DEFAULT_SDR_WHITE_NITS,
             exposure_stops: 0.0,
             sdr_preview: false,
+            full_gain_map: false,
         }
     }
 }
@@ -66,6 +71,25 @@ impl Viewing {
         match output {
             Output::ScRgb => self.sdr_white_nits / SCRGB_WHITE_NITS,
             Output::Sdr => 1.0,
+        }
+    }
+
+    /// How much of an image's gain map to apply (FR-1.7). SDR preview
+    /// shows the SDR rendition, Full gain map the HDR one in full, and
+    /// otherwise the display's headroom decides, as in other viewers: its
+    /// peak over SDR white. `peak_nits` is SDR white on an SDR surface, so
+    /// it shows the SDR rendition too; an unknown peak counts as room for
+    /// the HDR rendition. Exposure doesn't change it.
+    pub fn gain_map_weight(&self, params: &GainMapParams, peak_nits: Option<f32>) -> f32 {
+        if self.sdr_preview {
+            return params.weight(0.0);
+        }
+        if self.full_gain_map {
+            return params.hdr_weight();
+        }
+        match peak_nits {
+            Some(peak) => params.weight((peak / self.sdr_white_nits).log2()),
+            None => params.hdr_weight(),
         }
     }
 

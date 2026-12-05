@@ -3,12 +3,14 @@
 //! displayed light. The GPU shader mirrors these functions.
 
 mod description;
+mod gain_map;
 mod matrix;
 mod primaries;
 mod transfer;
 mod viewing;
 
 pub use description::{ColorDescription, ColorOrigin, ProfilePreset};
+pub use gain_map::{GainMapParams, PixelGain};
 pub use matrix::Matrix3;
 pub use primaries::{Chromaticity, D50, D65, Primaries, WhitePoint, chromatic_adaptation};
 pub use transfer::{

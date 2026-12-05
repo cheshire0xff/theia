@@ -1084,13 +1084,21 @@ impl Running {
                 self.gpu.size(),
                 image_area,
                 output,
+                peak_nits,
             )
             .into_iter()
             .collect(),
             Page::Compare => panes
                 .iter()
                 .filter_map(|pane| {
-                    pane_draw(pane, &self.session, &self.images, self.gpu.size(), output)
+                    pane_draw(
+                        pane,
+                        &self.session,
+                        &self.images,
+                        self.gpu.size(),
+                        output,
+                        peak_nits,
+                    )
                 })
                 .collect(),
             Page::Library => thumb_draws
@@ -1226,13 +1234,15 @@ impl Running {
     }
 }
 
-/// An image's samples in bytes: as much again on the GPU.
+/// An image's samples in bytes, with its gain map's: as much again on the
+/// GPU.
 fn image_bytes(image: &DecodedImage) -> usize {
-    match &image.samples {
+    let samples = match &image.samples {
         Samples::U8(samples) => samples.len(),
         Samples::U16(samples) => samples.len() * 2,
         Samples::F16(samples) => samples.len() * 2,
-    }
+    };
+    samples + image.gain_map.as_ref().map_or(0, |map| map.samples.len())
 }
 
 /// Of the images held, each with its bytes and when it was last wanted,
@@ -1326,7 +1336,8 @@ pub fn thumbnail_uniform(
         } else {
             0.0
         },
-        sdr_preview: false,
+        // Thumbnails are packed PQ: a gain map is already in them.
+        ..Viewing::default()
     };
     ImageUniform::new(&color, &viewing, output).placed(
         [
@@ -1340,13 +1351,15 @@ pub fn thumbnail_uniform(
     )
 }
 
-/// The image to draw under the UI, placed in its area.
+/// The image to draw under the UI, placed in its area. `peak_nits` sets
+/// how much of a gain map shows.
 fn image_draw<'a>(
     session: &Session,
     images: &'a HashMap<PathBuf, Slot>,
     target: [u32; 2],
     area: Option<Area>,
     output: Output,
+    peak_nits: Option<f32>,
 ) -> Option<ImageDraw<'a>> {
     let area = area?;
     let path = session.current()?;
@@ -1358,11 +1371,9 @@ fn image_draw<'a>(
         .viewport
         .placement(area, [image.width, image.height]);
     let color = active_color(session, &shown.loaded);
-    let uniform = ImageUniform::new(&color, &session.viewing, output).placed(
-        placement.rectangle(),
-        target,
-        placement.scale,
-    );
+    let uniform = ImageUniform::new(&color, &session.viewing, output)
+        .with_gain_map_of(image, &session.viewing, peak_nits)
+        .placed(placement.rectangle(), target, placement.scale);
     Some(ImageDraw {
         texture: &shown.texture,
         uniform,
@@ -1377,15 +1388,15 @@ fn pane_draw<'a>(
     images: &'a HashMap<PathBuf, Slot>,
     target: [u32; 2],
     output: Output,
+    peak_nits: Option<f32>,
 ) -> Option<ImageDraw<'a>> {
     let Some(Slot::Ready(shown)) = images.get(&pane.path) else {
         return None;
     };
-    let uniform = ImageUniform::new(&shown.loaded.image.color, &session.viewing, output).placed(
-        pane.placement.rectangle(),
-        target,
-        pane.placement.scale,
-    );
+    let image = &shown.loaded.image;
+    let uniform = ImageUniform::new(&image.color, &session.viewing, output)
+        .with_gain_map_of(image, &session.viewing, peak_nits)
+        .placed(pane.placement.rectangle(), target, pane.placement.scale);
     Some(ImageDraw {
         texture: &shown.texture,
         uniform,

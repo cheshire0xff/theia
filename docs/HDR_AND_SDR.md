@@ -201,6 +201,16 @@ Because it is relative, its brightness follows the viewer's SDR white. A file
 made with W = 160 matches the original only where SDR white is 160 nits.
 Raising the slider brightens everything, shadows included, and leaves less
 headroom, so the gain map is applied only partly and the image looks flat.
+
+How much is "partly" is up to the file. It names the headroom at which the
+whole map applies, and below it the map is scaled down in stops. hdrshot
+names the content's brightest gain, so a capture with 10,000-nit lights
+needs about 5.6 stops of headroom at W = 203 to show in full. A 1000-nit
+display has 2.3, so it shows 41% of the map, in stops: a 1000-nit sign
+shows at about 391 nits, and everything bright is compressed alike. Theia
+does the same by default, as other viewers do; its Full gain map switch in
+Viewing applies all of the map and clips at the display's peak instead, to
+see the capture as it was.
 That suits phones and sharing; for exact comparison, PQ is the right format.
 Measured on game captures, Ultra HDR keeps the full brightness range, even
 10,000-nit lights, with small local errors where AVIF q98 has almost none.

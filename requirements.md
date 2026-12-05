@@ -119,6 +119,9 @@ to run hdrshot from the viewer as an external tool (section 7).
   smooth zoom and pan.
 * **FR-3.7 (Display Peak):** Know the display's peak luminance: read it from
   the system where the system reports it, and let the user override it.
+* **FR-3.8 (Tone-Curve SDR Preview):** Let SDR preview roll highlights off
+  toward white with hdrshot's SDR tone curve, instead of clipping them, to
+  preview the SDR copies hdrshot makes of a capture.
 
 ### 4. Library View (viewer)
 

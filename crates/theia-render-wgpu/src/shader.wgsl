@@ -1,6 +1,6 @@
 // Draws one image into a rectangle of the target: decodes its samples to
-// linear light, converts them to linear scRGB with the gamut matrix, and
-// scales them for the output surface. This mirrors
+// linear light, applies its gain map if it has one, converts them to linear
+// scRGB with the gamut matrix, and scales them for the output surface. This mirrors
 // `ColorDescription::display` in theia-core, and a test checks that both
 // agree. Filtering happens after decoding, in linear light.
 
@@ -36,9 +36,18 @@ struct ImageUniform {
     placement: vec4<f32>,
     // Image texels per target pixel: above 1 the image is shrunk.
     texels_per_pixel: f32,
+    // How much of the gain map applies; 0 for none, or no map.
+    gain_weight: f32,
+    // 1 when the gain map has one channel for all three.
+    gain_one_channel: u32,
     _padding0: u32,
-    _padding1: u32,
-    _padding2: u32,
+    // The gain map's numbers per channel (w unused): the gain in stops at
+    // map values 0 and 1, one over its gamma, and the offsets.
+    gain_min: vec4<f32>,
+    gain_max: vec4<f32>,
+    gain_inverse_gamma: vec4<f32>,
+    gain_offset_base: vec4<f32>,
+    gain_offset_alternate: vec4<f32>,
 };
 
 @group(0) @binding(0)
@@ -53,6 +62,10 @@ var image_sampler: sampler;
 // ICC tone curves, one row of RGBA texels.
 @group(1) @binding(2)
 var transfer_lut: texture_2d<f32>;
+
+// The gain map as stored, or one unused texel.
+@group(1) @binding(3)
+var gain_map: texture_2d<f32>;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -162,11 +175,32 @@ fn decode(e: vec3<f32>) -> vec3<f32> {
     }
 }
 
+// The gain map's part in a texel's light, at `uv` in the image. The map
+// is often smaller; the linear filter blends its stored values, as the CPU
+// does. This mirrors `GainMapParams::apply` in theia-core.
+fn apply_gain(base: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+    let stored = textureSampleLevel(gain_map, image_sampler, uv, 0.0);
+    var map = stored.rgb;
+    if image.gain_one_channel != 0u {
+        map = stored.rrr;
+    }
+    let share = pow(clamp(map, vec3<f32>(0.0), vec3<f32>(1.0)), image.gain_inverse_gamma.xyz);
+    let stops = mix(image.gain_min.xyz, image.gain_max.xyz, share);
+    // Light below 0, from a map value rounded below black's, is clipped.
+    return max((base + image.gain_offset_base.xyz) * exp2(stops * image.gain_weight)
+        - image.gain_offset_alternate.xyz, vec3<f32>(0.0));
+}
+
 // One texel in linear scRGB, with its alpha.
 fn texel(position: vec2<i32>) -> vec4<f32> {
-    let last = vec2<i32>(textureDimensions(image_texture)) - vec2<i32>(1);
-    let sample = textureLoad(image_texture, clamp(position, vec2<i32>(0), last), 0);
-    return vec4<f32>(image.to_scrgb * decode(sample.rgb), sample.a);
+    let size = vec2<i32>(textureDimensions(image_texture));
+    let at = clamp(position, vec2<i32>(0), size - vec2<i32>(1));
+    let sample = textureLoad(image_texture, at, 0);
+    var light = decode(sample.rgb);
+    if image.gain_weight > 0.0 {
+        light = apply_gain(light, (vec2<f32>(at) + vec2<f32>(0.5)) / vec2<f32>(size));
+    }
+    return vec4<f32>(image.to_scrgb * light, sample.a);
 }
 
 // A texel premultiplied by its alpha, for averaging.

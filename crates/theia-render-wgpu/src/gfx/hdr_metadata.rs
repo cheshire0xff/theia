@@ -13,6 +13,8 @@
 //! compositor (on Wayland, through `wp_color_management_v1`). Windows
 //! uses scRGB on DirectX 12, which needs none.
 
+use super::ui_layer::PQ_MAX_NITS;
+
 /// Create the device; on Vulkan, with HDR metadata when the driver offers
 /// it. The flag says whether `send` can work with this device.
 pub async fn request_device(
@@ -27,11 +29,22 @@ pub async fn request_device(
     Ok((device, queue, false))
 }
 
+/// The content peak as sent, in PQ nits: whole nits, rounded down, so a
+/// compositor that rounds up never sees content brighter than the display,
+/// and no more than PQ's 10,000. Beyond that the mastering range leaves
+/// the PQ surface's own, which the protocol lets a compositor refuse: with
+/// the display peak set to 4000 nits at SDR white 81, 10,024 nits went out
+/// and the window stopped showing right (2026-12-05).
+pub fn content_peak(nits: f32) -> f32 {
+    nits.floor().min(PQ_MAX_NITS)
+}
+
 /// Tell the compositor the brightest the surface's content gets, in PQ
-/// nits. Call after each `configure`, which makes a new swapchain, and
-/// only for a PQ surface on a device from `request_device` that can.
-/// Returns whether it was sent.
+/// nits, as [`content_peak`] gives it. Call after each `configure`, which
+/// makes a new swapchain, and only for a PQ surface on a device from
+/// `request_device` that can. Returns whether it was sent.
 pub fn send(device: &wgpu::Device, surface: &wgpu::Surface<'_>, max_nits: f32) -> bool {
+    let max_nits = content_peak(max_nits);
     #[cfg(target_os = "linux")]
     {
         vulkan::send(device, surface, max_nits)
@@ -112,5 +125,18 @@ mod vulkan {
             metadata.set_hdr_metadata(&[swapchain], &[values]);
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn content_peak_stays_inside_pq() {
+        assert_eq!(content_peak(9_999.6), 9_999.0);
+        // 4000 nits at SDR white 81, in PQ nits.
+        assert_eq!(content_peak(4_000.0 * 203.0 / 81.0), PQ_MAX_NITS);
+        assert_eq!(content_peak(1_000.0), 1_000.0);
     }
 }

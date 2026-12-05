@@ -339,3 +339,121 @@ fn jpeg_xr_capture_statistics_match_windows_decode() {
     );
     assert_eq!(analysis.non_finite_samples, 0);
 }
+
+/// A pixel's luminance in nits, reading a gain-map image as its HDR
+/// rendition in full, with relative content's white at `sdr_white`.
+fn nits_at(image: &DecodedImage, x: u32, y: u32, sdr_white: f32) -> f32 {
+    let [r, g, b, _] = image.pixel(x, y).expect("pixel inside the image");
+    image
+        .color
+        .read_with_gain([r, g, b], image.hdr_pixel_gain(x, y), sdr_white)
+        .nits
+}
+
+/// The median and 99th percentile of the per-pixel luminance error of
+/// `image` against `reference`, over every `step`th pixel each way that the
+/// reference shows at `from_nits` or more.
+fn luminance_errors(
+    image: &DecodedImage,
+    reference: &DecodedImage,
+    sdr_white: f32,
+    step: u32,
+    from_nits: f32,
+) -> (f32, f32) {
+    assert_eq!(
+        (image.width, image.height),
+        (reference.width, reference.height)
+    );
+    let mut errors = Vec::new();
+    for y in (0..image.height).step_by(step as usize) {
+        for x in (0..image.width).step_by(step as usize) {
+            let expected = nits_at(reference, x, y, sdr_white);
+            if expected >= from_nits {
+                let read = nits_at(image, x, y, sdr_white);
+                errors.push((read - expected).abs() / expected);
+            }
+        }
+    }
+    errors.sort_by(f32::total_cmp);
+    let at = |share: f32| errors[((errors.len() - 1) as f32 * share) as usize];
+    (at(0.5), at(0.99))
+}
+
+/// FR-1.7: the chart's Ultra HDR file, made by hdrshot at SDR white 203,
+/// gives back the PQ chart's nits when its gain map applies in full, up
+/// to 10,000 nits.
+#[test]
+fn ultra_hdr_chart_matches_the_pq_chart() {
+    let ultra = load("hdr-chart-ultrahdr.jpg");
+    let pq = load("hdr-chart-pq.png");
+    assert!(ultra.gain_map.is_some());
+    assert_eq!(ultra.source.gain_map_problem, None);
+    // An 8-bit SDR base holds dark levels to within a few percent: the
+    // 5-nit background is 2% off.
+    let (median, p99) = luminance_errors(&ultra, &pq, 203.0, 2, 1.0);
+    eprintln!("chart from 1 nit: median error {median:.4}, 99th percentile {p99:.4}");
+    assert!(median < 0.03, "median error {median}");
+    assert!(p99 < 0.1, "99th percentile error {p99}");
+    // Above SDR white the gain map carries the light. Its JPEG compression
+    // smears the sharp edges of the word and circles, which make the
+    // worst percent.
+    let (median, p99) = luminance_errors(&ultra, &pq, 203.0, 2, 250.0);
+    eprintln!("chart from 250 nits: median error {median:.4}, 99th percentile {p99:.4}");
+    assert!(median < 0.01, "median error {median}");
+    assert!(p99 < 0.15, "99th percentile error {p99}");
+
+    // The statistics read the HDR rendition: the peak is the PQ chart's.
+    let ultra_peak = analyze(&ultra, &ultra.color).maximum[LUMINANCE] * 203.0;
+    let pq_peak = analyze(&pq, &pq.color).maximum[LUMINANCE] * SCRGB_WHITE_NITS;
+    assert!(
+        (ultra_peak - pq_peak).abs() < pq_peak * 0.02,
+        "peak {ultra_peak} against {pq_peak}"
+    );
+}
+
+/// FR-1.7: Zonerama's Ultra HDR made from an AVIF upload has a Rec.2020
+/// base with the BT.709 curve in its ICC profile, which hdrshot 2.5.0
+/// ignored. Read through it, the file matches its AVIF about as well as
+/// hdrshot's own Ultra HDR of the same capture does.
+///
+/// The files are too large for the repository. Set
+/// `THEIA_ULTRA_HDR_SAMPLES` to the folder holding `02a tlou2 Ultra HDR
+/// white203.jpg`, `02b tlou2 AVIF q98.avif` and `02c tlou2 Zonerama Ultra
+/// HDR from AVIF.jpg`, and run with `--ignored`.
+#[test]
+#[ignore = "needs THEIA_ULTRA_HDR_SAMPLES"]
+fn zonerama_ultra_hdr_decodes_as_well_as_hdrshots() {
+    let folder = PathBuf::from(
+        std::env::var_os("THEIA_ULTRA_HDR_SAMPLES").expect("THEIA_ULTRA_HDR_SAMPLES is set"),
+    );
+    let open = |name: &str| {
+        load_image_from_path(&folder.join(name))
+            .unwrap_or_else(|error| panic!("{name} should decode: {error}"))
+    };
+    let avif = open("02b tlou2 AVIF q98.avif");
+    let hdrshot = open("02a tlou2 Ultra HDR white203.jpg");
+    let zonerama = open("02c tlou2 Zonerama Ultra HDR from AVIF.jpg");
+    let primaries = zonerama
+        .color
+        .primaries
+        .expect("the ICC profile has primaries");
+    assert_eq!(primaries.name(), Some("Rec.2020"), "{primaries:?}");
+    assert!(matches!(zonerama.color.transfer, Transfer::Icc(_)));
+    let map = zonerama
+        .gain_map
+        .as_ref()
+        .expect("Zonerama's file has a map");
+    assert_eq!(map.channels, 3);
+
+    let (hdrshot_median, hdrshot_p99) = luminance_errors(&hdrshot, &avif, 203.0, 3, 1.0);
+    let (zonerama_median, zonerama_p99) = luminance_errors(&zonerama, &avif, 203.0, 3, 1.0);
+    eprintln!(
+        "against the AVIF: hdrshot median {hdrshot_median:.4}, 99th {hdrshot_p99:.4}; \
+         Zonerama median {zonerama_median:.4}, 99th {zonerama_p99:.4}"
+    );
+    assert!(zonerama_median < 0.05, "Zonerama median {zonerama_median}");
+    assert!(
+        zonerama_median < hdrshot_median * 1.5,
+        "Zonerama median {zonerama_median} against hdrshot's {hdrshot_median}"
+    );
+}

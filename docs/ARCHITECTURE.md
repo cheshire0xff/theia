@@ -73,6 +73,9 @@ tests:
   embedded in the file, a format default, or unknown.
 * **Raw source metadata,** such as CICP values and the ICC profile, for display
   in the metadata panel.
+* **A gain map,** for Ultra HDR and ISO 21496-1 JPEGs: the map's 8-bit
+  values as stored, often smaller than the image, and the numbers that turn
+  them into gains.
 
 There is no full-size linear copy. The pixel inspector converts one pixel on
 demand, and the viewer uploads the native samples to the GPU and converts them
@@ -85,11 +88,15 @@ equals 80 nits and values above 1.0 are HDR headroom.
 
 ```text
 Display (GPU, every pixel):
-  native samples -> transfer decode -> luminance scaling -> gamut matrix -> scRGB surface
+  native samples -> transfer decode -> gain map -> luminance scaling -> gamut matrix -> scRGB surface
 
 Pixel inspector (CPU, one pixel):
-  native sample -> transfer decode -> gamut matrix -> linear value and nits
+  native sample -> transfer decode -> gain map -> gamut matrix -> linear value and nits
 ```
+
+The gain map step applies only to images that have one. The display weighs
+it by the display's headroom; the inspector, the statistics and the
+thumbnails apply all of it, so they read the full HDR picture.
 
 Luminance scaling depends on the kind of content:
 
@@ -183,7 +190,7 @@ Built in steps 3, 7 and 7b.
   neighbors or the comparison's, are always kept, decoded and on the GPU.
   Images stepped away from stay too, so going back is instant, until those
   not wanted pass 1 GiB (as much again on the GPU, where each is uploaded
-  at its own depth); then the longest unwanted go first. An image written
+  at its own depth, with its gain map); then the longest unwanted go first. An image written
   again in the library's folder, seen by its size or modification time, is
   read again.
 * **Thumbnail cache.** Thumbnails are stored on disk in the platform's cache
@@ -255,7 +262,8 @@ Surface selection is the only behavior allowed to differ between platforms.
   Linux takes scRGB rather than SDR. With PQ, Theia also sends HDR
   metadata saying its content peaks at the display's peak; without it
   KWin assumes 10,000 nits and tone-maps the whole window, dimming SDR
-  white by about half. wgpu doesn't send it, so `gfx::hdr_metadata`
+  white by about half. The peak goes out in PQ nits and never above
+  10,000, PQ's own limit, which a compositor may enforce. wgpu doesn't send it, so `gfx::hdr_metadata`
   turns on `VK_EXT_hdr_metadata` when it creates the device and calls it
   on wgpu's swapchain, through wgpu's `as_hal`.
 * **Elsewhere** the viewer falls back to an SDR surface and shows the active
@@ -311,7 +319,7 @@ reference.
 | AVIF, 8 to 12-bit, CICP | hdrshot output, other HDR AVIF | Implemented with `rav1d` (BSD-2) and a container reader adapted from hdrshot (Apache-2.0). Reads CICP, ICC, content light level, mastering display, grids, rotation, mirroring and alpha. |
 | PNG, 8 and 16-bit | SDR images, HDR with `cICP` | Implemented, including `cICP`, ICC, sRGB and gAMA chunks. |
 | JPEG, WebP | SDR images | Implemented. |
-| Ultra HDR gain-map JPEG | hdrshot sharing copies, phone HDR photos | Shown as SDR today. Applying the gain map is planned, last in phase 1. |
+| Ultra HDR gain-map JPEG | hdrshot sharing copies, phone HDR photos | Implemented with a reader adapted from hdrshot (Apache-2.0). Reads ISO 21496-1 and `hdrgm` XMP metadata, and the base through its ICC profile. The map stays as stored and the shader applies it, weighted by the display's headroom. Apple's own gain maps are left out. |
 | Gain-map AVIF | Phone HDR photos | Deferred. |
 
 ## Current Code Versus Target
@@ -319,6 +327,7 @@ reference.
 | Area | Current code | Target | Requirement |
 | --- | --- | --- | --- |
 | External tools | None | Custom commands with an hdrshot preset | FR-7.1 to FR-7.4 |
+| SDR preview | Clips at SDR white | A choice of clipping or hdrshot's SDR tone curve | FR-3.8 |
 
 ## Related Documents
 

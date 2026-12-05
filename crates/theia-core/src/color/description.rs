@@ -1,5 +1,6 @@
 use std::fmt::{Display, Formatter};
 
+use super::gain_map::PixelGain;
 use super::matrix::Matrix3;
 use super::primaries::Primaries;
 use super::transfer::{Luminance, Transfer};
@@ -101,20 +102,41 @@ impl ColorDescription {
         self.transfer.decode(encoded, self.luminance_weights())
     }
 
+    /// The transfer stage and then a gain map, if the image has one: linear
+    /// light in the source primaries.
+    pub fn linearize_with_gain(&self, encoded: [f32; 3], gain: Option<PixelGain>) -> [f32; 3] {
+        let base = self.linearize(encoded);
+        match gain {
+            Some(gain) => gain.apply(base),
+            None => base,
+        }
+    }
+
     /// Encoded values to linear light in sRGB primaries, before any
     /// brightness scaling: the part shared by the display and the inspector.
-    fn to_linear_scrgb_primaries(&self, encoded: [f32; 3]) -> [f32; 3] {
+    fn to_linear_scrgb_primaries(&self, encoded: [f32; 3], gain: Option<PixelGain>) -> [f32; 3] {
         self.to_scrgb_matrix()
-            .multiply_vector_f32(self.linearize(encoded))
+            .multiply_vector_f32(self.linearize_with_gain(encoded, gain))
     }
 
     /// The CPU reference for the image shader: the value written to the
     /// output surface for one encoded sample. The shader mirrors this, and a
     /// test checks that both agree.
     pub fn display(&self, encoded: [f32; 3], viewing: &Viewing, output: Output) -> [f32; 3] {
+        self.display_with_gain(encoded, None, viewing, output)
+    }
+
+    /// [`Self::display`] for a pixel of a gain-map image.
+    pub fn display_with_gain(
+        &self,
+        encoded: [f32; 3],
+        gain: Option<PixelGain>,
+        viewing: &Viewing,
+        output: Output,
+    ) -> [f32; 3] {
         let scale = viewing.display_scale(self.luminance(), output);
         let shown = self
-            .to_linear_scrgb_primaries(encoded)
+            .to_linear_scrgb_primaries(encoded, gain)
             .map(|channel| channel * scale);
         match viewing.output_limit(output) {
             Some(limit) => shown.map(|channel| channel.clamp(0.0, limit)),
@@ -127,7 +149,19 @@ impl ColorDescription {
     /// an SDR surface clips everything outside black to SDR white. A display
     /// may still clip HDR values above its own peak.
     pub fn on_screen(&self, encoded: [f32; 3], viewing: &Viewing, output: Output) -> [f32; 3] {
-        let shown = self.display(encoded, viewing, Output::ScRgb);
+        self.on_screen_with_gain(encoded, None, viewing, output)
+    }
+
+    /// [`Self::on_screen`] for a pixel of a gain-map image, with as much of
+    /// the map as the window shows.
+    pub fn on_screen_with_gain(
+        &self,
+        encoded: [f32; 3],
+        gain: Option<PixelGain>,
+        viewing: &Viewing,
+        output: Output,
+    ) -> [f32; 3] {
+        let shown = self.display_with_gain(encoded, gain, viewing, Output::ScRgb);
         match output {
             Output::ScRgb => shown,
             Output::Sdr => {
@@ -141,9 +175,20 @@ impl ColorDescription {
     /// changes it. Relative content needs an SDR white to have nits at all,
     /// so its reading depends on `sdr_white_nits`; absolute content ignores it.
     pub fn read(&self, encoded: [f32; 3], sdr_white_nits: f32) -> PixelReading {
+        self.read_with_gain(encoded, None, sdr_white_nits)
+    }
+
+    /// [`Self::read`] for a pixel of a gain-map image. The inspector reads
+    /// the HDR rendition in full, so `gain` has the map's HDR weight.
+    pub fn read_with_gain(
+        &self,
+        encoded: [f32; 3],
+        gain: Option<PixelGain>,
+        sdr_white_nits: f32,
+    ) -> PixelReading {
         let unit_nits = self.luminance().unit_nits(sdr_white_nits);
         let linear_scrgb = self
-            .to_linear_scrgb_primaries(encoded)
+            .to_linear_scrgb_primaries(encoded, gain)
             .map(|channel| channel * unit_nits / SCRGB_WHITE_NITS);
         let weights = Primaries::SRGB.luminance_weights();
         let nits = SCRGB_WHITE_NITS

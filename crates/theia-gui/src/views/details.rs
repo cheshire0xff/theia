@@ -86,6 +86,7 @@ fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
             &color,
             &frame.session.viewing,
             frame.output,
+            frame.peak_nits,
             position,
         )
     });
@@ -152,10 +153,14 @@ fn pixel_section(
                 ),
             ],
         );
-        muted_note(
-            ui,
-            inspect::pixel_note(color, &frame.session.viewing, frame.output),
-        );
+        let viewing = &frame.session.viewing;
+        let gain = loaded.image.gain_map.as_ref().map(|map| {
+            (
+                &map.params,
+                viewing.gain_map_weight(&map.params, frame.peak_nits),
+            )
+        });
+        muted_note(ui, inspect::pixel_note(color, viewing, frame.output, gain));
     });
 }
 
@@ -342,6 +347,7 @@ fn pins_section(
                     color,
                     &frame.session.viewing,
                     frame.output,
+                    frame.peak_nits,
                     pin.at,
                 )
                 .map(|table| (*pin, table))
@@ -634,7 +640,14 @@ fn image_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
             });
         });
         let shown_as = frame.session.show_as.map(ProfilePreset::label);
-        facts(ui, &inspect::color_rows(image, shown_as));
+        let mut rows = inspect::color_rows(image, shown_as);
+        rows.extend(inspect::gain_map_rows(
+            image,
+            &frame.session.viewing,
+            frame.output,
+            frame.peak_nits,
+        ));
+        facts(ui, &rows);
     });
 
     section(ui, true, |ui| {
@@ -832,6 +845,26 @@ pub(super) fn viewing_tab(ui: &mut Ui, frame: &mut Frame<'_>, with_show_as: bool
                 widgets::switch(ui, accent, &mut viewing.sdr_preview);
             });
         });
+        ui.add_space(10.0);
+
+        // Full gain map (FR-1.7). Next to SDR preview: both choose how much
+        // of the HDR range shows.
+        ui.horizontal(|ui| {
+            let switch_width = 44.0 + 16.0;
+            ui.vertical(|ui| {
+                ui.set_max_width(ui.available_width() - switch_width);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                widgets::label(ui, "Full gain map", theme::text(theme::BODY), tone::TEXT);
+                muted_note(
+                    ui,
+                    "Gain-map images as captured, clipped at the display's peak. Off, \
+                     they're fitted to the display, as other viewers show them",
+                );
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                widgets::switch(ui, accent, &mut viewing.full_gain_map);
+            });
+        });
         if !with_show_as {
             return;
         }
@@ -862,7 +895,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use egui::RawInput;
+    use egui::{Event, Modifiers, PointerButton, RawInput};
     use theia_codecs::{DecodedImage, SourceFormat, SourceInfo, analyze};
     use theia_core::color::{ColorOrigin, Output, Primaries, Transfer, Viewing};
 
@@ -889,6 +922,7 @@ mod tests {
             height: 1,
             samples: Samples::F16(samples),
             color: color.clone(),
+            gain_map: None,
             source: SourceInfo::new(SourceFormat::JpegXr, 16),
         };
         let analysis = analyze(&image, &color);
@@ -952,5 +986,76 @@ mod tests {
                 .clear();
             }
         }
+    }
+
+    /// The Full gain map switch sits below SDR preview and turns on the
+    /// full map, leaving SDR preview alone.
+    #[test]
+    fn full_gain_map_switch_turns_the_full_map_on() {
+        let image = DecodedImage {
+            path: PathBuf::from("capture.jpg"),
+            width: 1,
+            height: 1,
+            samples: Samples::U8(vec![255, 255, 255, 255]),
+            color: ColorDescription::srgb(ColorOrigin::Embedded),
+            gain_map: None,
+            source: SourceInfo::new(SourceFormat::Jpeg, 8),
+        };
+        let loaded = LoadedImage {
+            image: Arc::new(image),
+            file_bytes: 1,
+            decode_time: Duration::ZERO,
+        };
+        let ctx = egui::Context::default();
+        theme::install(&ctx, Accent::from_rgb([0x00, 0x78, 0xd4]));
+        let mut session = Session::new(Viewing::default());
+        session.tab = DetailsTab::Viewing;
+        let mut library = Library::default();
+        let thumbs = HashMap::new();
+        let mut run = |session: &mut Session, events: Vec<Event>| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(420.0, 2000.0))),
+                events,
+                ..RawInput::default()
+            };
+            ctx.run_ui(input, |ui| {
+                let mut frame = Frame {
+                    current: Current::Ready(&loaded),
+                    ..Frame::test(session, &mut library, &thumbs)
+                };
+                show(ui, &mut frame);
+            })
+            .textures_delta
+            .clear();
+        };
+        run(&mut session, Vec::new());
+        // The switches are the 44 × 24 widgets, top to bottom.
+        let mut switches: Vec<Rect> = ctx.viewport(|viewport| {
+            viewport
+                .prev_pass
+                .widgets
+                .layers()
+                .flat_map(|(_, widgets)| widgets.iter())
+                .filter(|widget| widget.rect.size() == vec2(44.0, 24.0))
+                .map(|widget| widget.rect)
+                .collect()
+        });
+        switches.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        assert_eq!(switches.len(), 2, "SDR preview and Full gain map");
+        let at = switches[1].center();
+        run(&mut session, vec![Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            run(
+                &mut session,
+                vec![Event::PointerButton {
+                    pos: at,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+        assert!(session.viewing.full_gain_map);
+        assert!(!session.viewing.sdr_preview);
     }
 }

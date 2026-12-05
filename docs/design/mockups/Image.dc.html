@@ -441,6 +441,17 @@ body{margin:0}
                 </button>
               </div>
 
+              <div style="display: flex; align-items: center; gap: 16px">
+                <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 2px">
+                  <span id="full-gain-label">Full gain map</span>
+                  <span style="font-size: 13px; color: #c4c4c4">Gain-map images as captured, clipped at the display's peak. Off, they're fitted to the display, as other viewers show them</span>
+                </div>
+                <button type="button" role="switch" aria-checked="{{fullGainPressed}}" aria-labelledby="full-gain-label" onClick="{{toggleFullGain}}" style="position: relative; width: 44px; height: 24px; flex-shrink: 0; border: 0; padding: 0; background: transparent; cursor: pointer">
+                  <span style="position: absolute; left: 3px; right: 3px; top: 6px; height: 12px; border-radius: 6px; background: {{fullGainTrack}}"></span>
+                  <span style="position: absolute; left: {{fullGainKnobLeft}}px; top: 0; width: 24px; height: 24px; border-radius: 12px; background: {{fullGainKnob}}"></span>
+                </button>
+              </div>
+
               <div style="display: flex; flex-direction: column; gap: 6px">
                 <label for="show-as">Show as</label>
                 <div style="position: relative">
@@ -463,7 +474,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"detailsOpen":{"editor":"boolean","default":false},"marked":{"editor":"int","default":0,"min":0,"max":8},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"detailsOpen":{"editor":"boolean","default":false},"marked":{"editor":"int","default":0,"min":0,"max":8},"image":{"editor":"int","default":0,"min":0,"max":3},"tab":{"editor":"enum","options":["Inspect","Image","Viewing"],"default":"Inspect"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const accent = '#40acff';
@@ -494,6 +505,7 @@ class Component extends DCLogic {
       return Math.pow((0.8359375 + 18.8515625 * p) / (1 + 18.6875 * p), 78.84375);
     };
     const srgbEncode = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
+    const srgbDecode = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
 
     // Histogram shapes over log10 of nits (absolute) or of the value relative to SDR white.
     const g = (t, mu, sd) => Math.exp(-0.5 * Math.pow((t - mu) / sd, 2));
@@ -531,9 +543,11 @@ class Component extends DCLogic {
         name: 'Screenshot 2026.11.29 - 12.15.44.03.jpg', summary: 'Ultra HDR JPEG · 3840 × 2160', position: 11, width: 3840,
         filter: 'hue-rotate(170deg)', space: P3, absolute: false, gainMap: true, cursor: '2214, 1260',
         codeLabel: 'Base', bits: 8, code: [0.7021, 0.8130, 0.9058], linear: [1.2180, 1.6905, 2.1577],
-        note: 'Linear in Display P3 primaries, 1.0 = SDR white, with the gain map applied for this display. Base is the SDR image as stored.',
+        note: 'Linear in Display P3 primaries, 1.0 = SDR white: the full HDR picture, with the whole gain map. Base is the SDR image as stored.',
         format: 'JPEG with a gain map', size: '3840 × 2160 · 2.9 MB', tagged: true,
-        color: [['Primaries', 'Display P3'], ['Transfer', 'sRGB, gain map up to 4 stops'], ['From', 'ICC profile and gain map']],
+        // Up to 4 stops of gain, in full from 4 stops of headroom, as hdrshot writes it.
+        gainStops: 4, capacity: 4, gainFrom: 'Ultra HDR',
+        color: [['Primaries', 'Display P3'], ['Transfer', 'sRGB'], ['From', 'ICC profile']],
         gamut: 'Image, Display P3', pixelXy: [0.262, 0.318],
         shape: gainShape, shifts: [-0.25, 0.02, 0.08],
         stats: { min: [0, 0, 0], avg: [0.2410, 0.2991, 0.3655], max: [3.1250, 3.4102, 3.6875] },
@@ -553,15 +567,16 @@ class Component extends DCLogic {
       }
     ];
 
-    const index = Math.min(Math.max(this.state.index ?? 0, 0), files.length - 1);
+    const index = Math.min(Math.max(this.state.index ?? (this.props.image ?? 0), 0), files.length - 1);
     const raw = files[index];
     const open = this.state.open ?? (this.props.detailsOpen ?? false);
     const zoom = this.state.zoom ?? 'fit';
     const sdr = this.state.sdr ?? false;
     const exposure = this.state.exposure ?? 0.5;
     const white = this.state.white ?? 203;
-    const tab = this.state.tab ?? 'Inspect';
+    const tab = this.state.tab ?? (this.props.tab ?? 'Inspect');
     const scale = this.state.scale ?? 'Linear';
+    const fullGain = this.state.fullGain ?? false;
     const pins = this.state.pins ?? [1, 2];
     // The marked images are the comparison, in the order marked; C or the Compare tab shows it.
     const marks = this.state.marks ?? Array.from({ length: this.props.marked ?? 0 }, (_, i) => i);
@@ -578,7 +593,12 @@ class Component extends DCLogic {
     const code = raw.code ?? raw.linear.map(raw.encode);
     const sourceNits = nitsOf(raw.linear);
     const gain = Math.pow(2, exposure);
-    let screen = raw.space.toScrgb.map((row) => dot(raw.linear, row) * (unit / 80) * gain);
+    // A gain map applies in full from its capacity's headroom (ISO 21496-1), unless Full gain map is on.
+    // SDR preview shows the SDR base. Linear and the statistics read the full HDR picture; only the screen weighs it.
+    const headroomStops = Math.log2(displayPeak / white);
+    const weight = !raw.gainMap ? 1 : sdr ? 0 : fullGain ? 1 : Math.min(Math.max(headroomStops / raw.capacity, 0), 1);
+    const shown = raw.gainMap ? code.map(srgbDecode).map((base, c) => base * Math.pow(raw.linear[c] / base, weight)) : raw.linear;
+    let screen = raw.space.toScrgb.map((row) => dot(shown, row) * (unit / 80) * gain);
     if (sdr) screen = screen.map((v) => Math.min(Math.max(v, 0), white / 80));
     const px = {
       code: { r: codeText(code[0]), g: codeText(code[1]), b: codeText(code[2]) },
@@ -598,7 +618,7 @@ class Component extends DCLogic {
       const s = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
       return s - Math.floor(s);
     };
-    const cap = raw.absolute ? raw.cap : raw.gainMap ? Math.log10(Math.min(16, displayPeak / white)) : 0;
+    const cap = raw.absolute ? raw.cap : raw.gainMap ? Math.log10(Math.pow(2, raw.gainStops)) : 0;
     const channel = (shift, k) => Array.from({ length: bins }, (_, i) => {
       const x = raw.absolute ? logAt(i) : logAt(i) - Math.log10(white);
       if (x > cap) return 0;
@@ -724,9 +744,20 @@ class Component extends DCLogic {
       bLabel: { x: pb.x - 14, y: pb.y + 12 }
     };
 
+    const percentApplied = Math.round(weight * 100) + '%';
+    const gainRows = raw.gainMap ? [
+      ['Gain map', 'Up to ' + raw.gainStops.toFixed(1) + ' stops (×' + Math.pow(2, raw.gainStops) + '), ' + raw.gainFrom],
+      // The headroom at which the whole map applies, in nits at the current SDR white.
+      ['HDR capacity', raw.capacity.toFixed(1) + ' stops (' + Math.round(white * Math.pow(2, raw.capacity)).toLocaleString('en-US') + ' nits)'],
+      ['Applied', sdr ? 'None: SDR preview shows the SDR image'
+        : fullGain ? 'All of it: Full gain map is on'
+        : headroomStops >= raw.capacity ? 'All of it: the display has ' + headroomStops.toFixed(1) + ' stops'
+        : percentApplied + ': the display has ' + headroomStops.toFixed(1) + ' of the ' + raw.capacity.toFixed(1) + ' stops']
+    ] : [];
     const file = {
       ...raw,
-      colorRows: raw.color.map(([label, value]) => ({ label, value })),
+      note: raw.gainMap ? raw.note + ' On screen, ' + (sdr ? 'none of it' : percentApplied + ' of it') + ', after exposure.' : raw.note,
+      colorRows: [...raw.color, ...gainRows].map(([label, value]) => ({ label, value })),
       badge: raw.tagged ? 'Tagged' : 'Assumed',
       badgeBg: raw.tagged ? accentFill : 'rgba(255, 184, 107, 0.16)',
       badgeColor: raw.tagged ? accent : '#ffb86b'
@@ -780,6 +811,11 @@ class Component extends DCLogic {
       switchTrack: sdr ? 'rgba(64, 172, 255, 0.45)' : '#373737',
       switchKnob: sdr ? accent : '#c4c4c4',
       switchKnobLeft: sdr ? 20 : 0,
+      fullGainPressed: fullGain ? 'true' : 'false',
+      toggleFullGain: () => this.setState({ fullGain: !fullGain }),
+      fullGainTrack: fullGain ? 'rgba(64, 172, 255, 0.45)' : '#373737',
+      fullGainKnob: fullGain ? accent : '#c4c4c4',
+      fullGainKnobLeft: fullGain ? 20 : 0,
       zooms,
       zoomText: zoom === 'fit' ? '36%' : '100%',
       sceneTransform: zoomed ? 'scale(2.4)' : 'none',

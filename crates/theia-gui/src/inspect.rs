@@ -4,8 +4,8 @@
 use theia_codecs::analysis::LUMINANCE;
 use theia_codecs::{Analysis, DecodedImage, Samples};
 use theia_core::color::{
-    ColorDescription, ColorOrigin, Luminance, Output, Primaries, SCRGB_WHITE_NITS, Transfer,
-    Viewing,
+    ColorDescription, ColorOrigin, GainMapParams, Luminance, Output, Primaries, SCRGB_WHITE_NITS,
+    Transfer, Viewing,
 };
 
 /// The pixel table: one pixel's stored, linear and displayed values.
@@ -24,21 +24,32 @@ pub struct PixelTable {
 }
 
 impl PixelTable {
+    /// One pixel of `image`. A gain-map image's linear values are its HDR
+    /// rendition in full; on screen has as much of the map as the window
+    /// shows, on a display peaking at `peak_nits`.
     pub fn read(
         image: &DecodedImage,
         color: &ColorDescription,
         viewing: &Viewing,
         output: Output,
+        peak_nits: Option<f32>,
         position: [u32; 2],
     ) -> Option<Self> {
-        let [r, g, b, _] = image.pixel(position[0], position[1])?;
+        let [x, y] = position;
+        let [r, g, b, _] = image.pixel(x, y)?;
         let stored = [r, g, b];
-        let screen = color.on_screen(stored, viewing, output);
+        let hdr = image.hdr_pixel_gain(x, y);
+        let shown = image.gain_map.as_ref().and_then(|map| {
+            image.pixel_gain(x, y, viewing.gain_map_weight(&map.params, peak_nits))
+        });
+        let screen = color.on_screen_with_gain(stored, shown, viewing, output);
         Some(Self {
             position,
             stored,
-            linear: color.linearize(stored),
-            linear_nits: color.read(stored, viewing.sdr_white_nits).nits,
+            linear: color.linearize_with_gain(stored, hdr),
+            linear_nits: color
+                .read_with_gain(stored, hdr, viewing.sdr_white_nits)
+                .nits,
             screen,
             screen_nits: scrgb_nits(screen),
         })
@@ -178,8 +189,11 @@ pub fn pins_note(shown: usize, hidden: usize, pins_size: Option<[u32; 2]>) -> St
 }
 
 /// "Stored" for floating-point samples, which hold light directly;
-/// "Encoded" for integer codes.
+/// "Encoded" for integer codes; "Base" for the image under a gain map.
 pub fn stored_label(image: &DecodedImage) -> &'static str {
+    if image.gain_map.is_some() {
+        return "Base";
+    }
     match image.samples {
         Samples::F16(_) => "Stored",
         Samples::U8(_) | Samples::U16(_) => "Encoded",
@@ -204,9 +218,22 @@ pub fn stored_values(image: &DecodedImage, stored: [f32; 3]) -> [String; 3] {
 }
 
 /// The note under the pixel table: what the linear row's numbers mean and
-/// what the screen row includes.
-pub fn pixel_note(color: &ColorDescription, viewing: &Viewing, output: Output) -> String {
+/// what the screen row includes. `gain` is the image's gain map and how
+/// much of it the screen shows.
+pub fn pixel_note(
+    color: &ColorDescription,
+    viewing: &Viewing,
+    output: Output,
+    gain: Option<(&GainMapParams, f32)>,
+) -> String {
     let primaries = primaries_name(color.display_primaries());
+    let picture = match gain {
+        None => ".",
+        Some((params, _)) if params.base_is_sdr() => {
+            ": the full HDR picture, with the whole gain map. Base is the SDR image as stored."
+        }
+        Some(_) => ": the HDR picture, as Base stores it. The gain map turns it into an SDR one.",
+    };
     let mut note = match (&color.transfer, color.luminance()) {
         (Transfer::LinearScrgb, _) => "scRGB: sRGB primaries, 1.0 = 80 nits, absolute. Values \
             below 0 or above 1 hold colors outside sRGB and HDR."
@@ -216,7 +243,7 @@ pub fn pixel_note(color: &ColorDescription, viewing: &Viewing, output: Output) -
              come from the file."
         ),
         (_, Luminance::Relative) => {
-            format!("Linear in {primaries} primaries, 1.0 = SDR white.")
+            format!("Linear in {primaries} primaries, 1.0 = SDR white{picture}")
         }
     };
     match color.origin {
@@ -229,11 +256,26 @@ pub fn pixel_note(color: &ColorDescription, viewing: &Viewing, output: Output) -
         }
         ColorOrigin::Override => note.push_str(" Read as you chose in Show as."),
     }
-    note.push_str(match (output, viewing.sdr_preview) {
-        (Output::Sdr, _) => " On screen is scRGB as the SDR output shows it, up to SDR white.",
-        (Output::ScRgb, true) => " On screen is scRGB after exposure and SDR preview.",
-        (Output::ScRgb, false) => " On screen is scRGB after exposure.",
-    });
+    let after = match (output, viewing.sdr_preview) {
+        (Output::Sdr, _) => "as the SDR output shows it, up to SDR white",
+        (Output::ScRgb, true) => "after exposure and SDR preview",
+        (Output::ScRgb, false) => "after exposure",
+    };
+    match gain {
+        None => note.push_str(&format!(" On screen is scRGB {after}.")),
+        Some((_, weight)) => {
+            let share = if weight <= 0.0 {
+                "none".to_owned()
+            } else if weight >= 1.0 {
+                "all".to_owned()
+            } else {
+                format!("{:.0}%", weight * 100.0)
+            };
+            note.push_str(&format!(
+                " On screen is scRGB with {share} of the gain map, {after}."
+            ));
+        }
+    }
     note
 }
 
@@ -366,6 +408,98 @@ pub fn color_rows(image: &DecodedImage, shown_as: Option<&str>) -> Vec<(&'static
     rows
 }
 
+/// The Color section's gain-map rows (FR-1.7): how strong the map is, the
+/// headroom it needs to apply in full (its HDR capacity), and how much of
+/// it the window shows on a display peaking at `peak_nits`. A map the file
+/// announces but doesn't hold gets one row saying so.
+pub fn gain_map_rows(
+    image: &DecodedImage,
+    viewing: &Viewing,
+    output: Output,
+    peak_nits: Option<f32>,
+) -> Vec<(&'static str, String)> {
+    let Some(map) = &image.gain_map else {
+        return match &image.source.gain_map_problem {
+            Some(problem) => vec![(
+                "Gain map",
+                format!("{}; shown as SDR", capitalized(problem)),
+            )],
+            None => Vec::new(),
+        };
+    };
+    let params = &map.params;
+    let stops = params.max_gain_stops();
+    let factor = stops.exp2();
+    let factor = if factor < 10.0 {
+        format!("{factor:.1}")
+    } else {
+        format!("{factor:.0}")
+    };
+    let strength = format!(
+        "Up to {stops:.1} stops (×{factor}), {}",
+        map.metadata.label()
+    );
+    // The HDR rendition's headroom, and the other one's: 0 for an SDR base.
+    let full = params.alternate_headroom.max(params.base_headroom);
+    let least = params.alternate_headroom.min(params.base_headroom);
+    let white = viewing.sdr_white_nits;
+    let nits = |stops: f32| grouped(white * stops.exp2());
+    let capacity = if least > 0.0 {
+        format!(
+            "{least:.1} to {full:.1} stops ({} to {} nits)",
+            nits(least),
+            nits(full)
+        )
+    } else {
+        format!("{full:.1} stops ({} nits)", nits(full))
+    };
+    let weight = viewing.gain_map_weight(params, peak_nits);
+    let applied = match peak_nits {
+        _ if viewing.sdr_preview => "None: SDR preview shows the SDR image".to_owned(),
+        _ if viewing.full_gain_map => "All of it: Full gain map is on".to_owned(),
+        _ if output == Output::Sdr => "None: the output is SDR".to_owned(),
+        None => "All of it: the display's peak is unknown".to_owned(),
+        Some(peak) => {
+            let headroom = (peak / white).log2();
+            if headroom <= 0.0 {
+                "None: the display has no room above SDR white".to_owned()
+            } else if !params.base_is_sdr() {
+                format!(
+                    "{:.0}%: the display has {headroom:.1} stops",
+                    weight * 100.0
+                )
+            } else if weight >= 1.0 {
+                format!("All of it: the display has {headroom:.1} stops")
+            } else if weight <= 0.0 {
+                format!("None: the display has {headroom:.1} of the {least:.1} stops it starts at")
+            } else {
+                format!(
+                    "{:.0}%: the display has {headroom:.1} of the {full:.1} stops",
+                    weight * 100.0
+                )
+            }
+        }
+    };
+    vec![
+        ("Gain map", strength),
+        ("HDR capacity", capacity),
+        ("Applied", applied),
+    ]
+}
+
+/// A whole number with commas between thousands, as in "3,248".
+fn grouped(value: f32) -> String {
+    let digits = format!("{:.0}", value.max(0.0));
+    let mut grouped = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
 /// An image's color in one line, for the compare view's Images tab, then
 /// where it came from: "Rec.2020, PQ · …", or "sRGB, assumed · …" where
 /// the primaries and the transfer share a name.
@@ -442,7 +576,7 @@ fn capitalized(text: &str) -> String {
 mod tests {
     use std::path::PathBuf;
 
-    use theia_codecs::{SourceFormat, SourceInfo};
+    use theia_codecs::{GainMap, GainMapMetadata, SourceFormat, SourceInfo};
 
     use super::*;
 
@@ -458,6 +592,7 @@ mod tests {
             height: 1,
             samples,
             color,
+            gain_map: None,
             source: SourceInfo::new(SourceFormat::Avif, 10),
         }
     }
@@ -485,6 +620,7 @@ mod tests {
             height: 1,
             samples: Samples::U8(vec![0, 0, 0, 255]),
             color: ColorDescription::srgb(ColorOrigin::FormatDefault),
+            gain_map: None,
             source: theia_codecs::SourceInfo::new(theia_codecs::SourceFormat::Png, 8),
         };
         image.source.color_evidence = "no color metadata; sRGB is the PNG default".to_owned();
@@ -516,7 +652,8 @@ mod tests {
             exposure_stops: 1.0,
             ..Viewing::default()
         };
-        let table = PixelTable::read(&image, &color, &viewing, Output::ScRgb, [0, 0]).unwrap();
+        let table =
+            PixelTable::read(&image, &color, &viewing, Output::ScRgb, None, [0, 0]).unwrap();
         assert!(table.linear.iter().all(|v| (v - 12.5).abs() < 0.02));
         assert!((table.linear_nits - 1000.0).abs() < 1.0);
         assert!(table.screen.iter().all(|v| (v - 25.0).abs() < 0.04));
@@ -534,7 +671,7 @@ mod tests {
                 .iter()
                 .all(|nits| (nits - 1000.0).abs() < 2.0)
         );
-        assert!(PixelTable::read(&image, &color, &viewing, Output::ScRgb, [1, 0]).is_none());
+        assert!(PixelTable::read(&image, &color, &viewing, Output::ScRgb, None, [1, 0]).is_none());
     }
 
     #[test]
@@ -571,15 +708,169 @@ mod tests {
         let pq = ColorDescription::new(Primaries::REC2020, Transfer::Pq, ColorOrigin::Embedded);
         let viewing = Viewing::default();
         assert_eq!(
-            pixel_note(&pq, &viewing, Output::ScRgb),
+            pixel_note(&pq, &viewing, Output::ScRgb, None),
             "Linear in Rec.2020 primaries, 1.0 = 80 nits. PQ is absolute: the nits come from \
              the file. On screen is scRGB after exposure."
         );
         let assumed = ColorDescription::srgb(ColorOrigin::FormatDefault);
         assert_eq!(
-            pixel_note(&assumed, &viewing, Output::Sdr),
+            pixel_note(&assumed, &viewing, Output::Sdr, None),
             "Linear in sRGB primaries, 1.0 = SDR white. The file has no color tags, so sRGB is \
              assumed. On screen is scRGB as the SDR output shows it, up to SDR white."
+        );
+    }
+
+    /// An sRGB JPEG's white pixel under a one-channel map that adds up to
+    /// 2 stops, in full from 2 stops of headroom.
+    fn gain_map_white() -> DecodedImage {
+        let color = ColorDescription::srgb(ColorOrigin::Embedded);
+        let mut image = image(Samples::U8(vec![255, 255, 255, 255]), color);
+        image.gain_map = Some(GainMap {
+            width: 1,
+            height: 1,
+            channels: 1,
+            samples: vec![255],
+            params: GainMapParams {
+                min_stops: [0.0; 3],
+                max_stops: [2.0; 3],
+                gamma: [1.0; 3],
+                offset_base: [0.0; 3],
+                offset_alternate: [0.0; 3],
+                base_headroom: 0.0,
+                alternate_headroom: 2.0,
+            },
+            metadata: GainMapMetadata::UltraHdrXmp,
+        });
+        image
+    }
+
+    /// Linear is the full HDR picture; on screen is what the display shows.
+    /// A 406-nit display at SDR white 203 has 1 of the 2 stops: half the map.
+    #[test]
+    fn gain_map_pixel_reads_the_full_picture() {
+        let image = gain_map_white();
+        let color = image.color.clone();
+        let viewing = Viewing::default();
+        let read = |viewing: &Viewing, peak| {
+            PixelTable::read(&image, &color, viewing, Output::ScRgb, peak, [0, 0]).unwrap()
+        };
+        let table = read(&viewing, Some(406.0));
+        assert!(table.linear.iter().all(|v| (v - 4.0).abs() < 1.0e-4));
+        assert!((table.linear_nits - 812.0).abs() < 0.5);
+        assert!((table.screen_nits - 406.0).abs() < 0.5);
+        let full = Viewing {
+            full_gain_map: true,
+            ..viewing
+        };
+        assert!((read(&full, Some(406.0)).screen_nits - 812.0).abs() < 0.5);
+        let preview = Viewing {
+            sdr_preview: true,
+            ..viewing
+        };
+        let table = read(&preview, Some(406.0));
+        assert!((table.linear_nits - 812.0).abs() < 0.5);
+        assert!((table.screen_nits - 203.0).abs() < 0.5);
+        assert_eq!(stored_label(&image), "Base");
+        assert_eq!(stored_values(&image, table.stored), ["255", "255", "255"]);
+    }
+
+    #[test]
+    fn gain_map_rows_say_how_much_is_shown() {
+        let image = gain_map_white();
+        let viewing = Viewing::default();
+        let applied = |viewing: &Viewing, output, peak| {
+            let rows = gain_map_rows(&image, viewing, output, peak);
+            assert_eq!(
+                rows[0],
+                ("Gain map", "Up to 2.0 stops (×4.0), Ultra HDR".to_owned())
+            );
+            assert_eq!(rows[1].0, "HDR capacity");
+            assert_eq!(rows[2].0, "Applied");
+            rows[2].1.clone()
+        };
+        assert_eq!(
+            gain_map_rows(&image, &viewing, Output::ScRgb, None)[1].1,
+            "2.0 stops (812 nits)"
+        );
+        assert_eq!(
+            applied(&viewing, Output::ScRgb, Some(406.0)),
+            "50%: the display has 1.0 of the 2.0 stops"
+        );
+        assert_eq!(
+            applied(&viewing, Output::ScRgb, Some(1000.0)),
+            "All of it: the display has 2.3 stops"
+        );
+        assert_eq!(
+            applied(&viewing, Output::ScRgb, Some(203.0)),
+            "None: the display has no room above SDR white"
+        );
+        assert_eq!(
+            applied(&viewing, Output::ScRgb, None),
+            "All of it: the display's peak is unknown"
+        );
+        assert_eq!(
+            applied(&viewing, Output::Sdr, Some(203.0)),
+            "None: the output is SDR"
+        );
+        let full = Viewing {
+            full_gain_map: true,
+            ..viewing
+        };
+        assert_eq!(
+            applied(&full, Output::Sdr, Some(203.0)),
+            "All of it: Full gain map is on"
+        );
+        let preview = Viewing {
+            sdr_preview: true,
+            ..full
+        };
+        assert_eq!(
+            applied(&preview, Output::ScRgb, Some(406.0)),
+            "None: SDR preview shows the SDR image"
+        );
+        // A map that starts above SDR white names both ends.
+        let mut late = gain_map_white();
+        late.gain_map.as_mut().unwrap().params.base_headroom = 0.5;
+        let rows = gain_map_rows(&late, &viewing, Output::ScRgb, Some(250.0));
+        assert_eq!(rows[1].1, "0.5 to 2.0 stops (287 to 812 nits)");
+        assert_eq!(
+            rows[2].1,
+            "None: the display has 0.3 of the 0.5 stops it starts at"
+        );
+        // No map: no rows, unless the file announced one.
+        let mut plain = gain_map_white();
+        plain.gain_map = None;
+        assert!(gain_map_rows(&plain, &viewing, Output::ScRgb, None).is_empty());
+        plain.source.gain_map_problem =
+            Some("announced, but the file holds no gain map".to_owned());
+        assert_eq!(
+            gain_map_rows(&plain, &viewing, Output::ScRgb, None),
+            [(
+                "Gain map",
+                "Announced, but the file holds no gain map; shown as SDR".to_owned()
+            )]
+        );
+        assert_eq!(grouped(812.4), "812");
+        assert_eq!(grouped(9846.0), "9,846");
+        assert_eq!(grouped(1_234_567.0), "1,234,567");
+    }
+
+    #[test]
+    fn gain_map_note_says_what_linear_holds() {
+        let image = gain_map_white();
+        let params = &image.gain_map.as_ref().unwrap().params;
+        let viewing = Viewing::default();
+        assert_eq!(
+            pixel_note(&image.color, &viewing, Output::ScRgb, Some((params, 0.5))),
+            "Linear in sRGB primaries, 1.0 = SDR white: the full HDR picture, with the whole \
+             gain map. Base is the SDR image as stored. On screen is scRGB with 50% of the \
+             gain map, after exposure."
+        );
+        assert!(
+            pixel_note(&image.color, &viewing, Output::Sdr, Some((params, 0.0))).ends_with(
+                "On screen is scRGB with none of the gain map, as the SDR output \
+                            shows it, up to SDR white."
+            )
         );
     }
 

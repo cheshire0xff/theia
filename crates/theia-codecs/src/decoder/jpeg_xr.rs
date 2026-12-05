@@ -124,6 +124,7 @@ fn decode(path: &Path, bytes: &[u8]) -> Result<DecodedImage> {
         height,
         samples,
         color,
+        gain_map: None,
         source,
     })
 }
