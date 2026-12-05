@@ -155,6 +155,15 @@ Built in steps 3 and 7.
 * **Redraws** happen on input, when a decode, thumbnail or measurement
   completes, when the folder changes on disk, and during animations only.
   The viewer does not redraw every frame.
+* **Layouts settle.** A frame's layout must not change what it lays out.
+  Something whose height shrinks with its width, such as the library's 16:9
+  tiles, takes its width from outside its scroll area, leaving the scroll
+  bar's column whether the bar shows or not. Laid out inside, a grid that
+  only just overflows shows the bar, fits beside it, hides it and overflows
+  again, every frame: two layouts at once on screen, never in a screenshot.
+  Wrapped text is safe, because narrower makes it taller. When egui asks for
+  frame after frame for two seconds with nothing else asking, the app warns
+  and names the code that asked (`repaint_loop.rs`).
 
 ### Caches
 
