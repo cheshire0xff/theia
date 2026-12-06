@@ -10,7 +10,7 @@ use theia_core::color::Output;
 
 use super::{Frame, go_to};
 use crate::icons::Icon;
-use crate::session::Page;
+use crate::session::{Missing, Page};
 use crate::theme::{self, Accent, tone};
 use crate::widgets;
 
@@ -46,14 +46,22 @@ impl Tab {
     }
 }
 
+/// The Compare tab: the comparison's image count, for its badge, and why
+/// a click would not open the compare view. It is faint when a click
+/// would do nothing, such as in the library's Home, which has no images.
+#[derive(Clone, Copy, Debug)]
+pub struct Compare {
+    pub marks: usize,
+    pub missing: Option<Missing>,
+}
+
 /// What the tabs show this frame.
 struct Tabs {
     current: Tab,
     accent: Accent,
-    /// Whether an image has been opened: Image and Compare are faint until
-    /// then.
+    /// Whether an image has been opened: Image is faint until then.
     image_open: bool,
-    marks: usize,
+    compare: Compare,
 }
 
 impl Tabs {
@@ -61,18 +69,28 @@ impl Tabs {
         match tab {
             Tab::Library => true,
             Tab::Image => self.image_open,
-            Tab::Compare => self.image_open || self.marks >= 2,
+            Tab::Compare => self.compare.missing.is_none(),
         }
     }
 
     fn hint(&self, tab: Tab) -> &'static str {
+        let marks = self.compare.marks;
         match (tab, self.usable(tab)) {
             (Tab::Library, _) => "Library: the folders and their images",
             (Tab::Image, true) => "Image: the one you were viewing",
             (Tab::Image, false) => "Image: open one first",
-            (Tab::Compare, false) => "Compare: open an image first",
-            (Tab::Compare, true) if self.marks >= 2 => "Compare the marked images (C)",
+            (Tab::Compare, true) if marks >= 2 => "Compare the marked images (C)",
             (Tab::Compare, true) => "Compare with its other format or the next image (C)",
+            (Tab::Compare, false) => match self.compare.missing {
+                Some(Missing::Image) if self.current != Tab::Library => {
+                    "Compare: open an image first"
+                }
+                Some(Missing::Image) if marks == 1 => {
+                    "Compare: select an image in a folder to compare with the marked one"
+                }
+                Some(Missing::Image) => "Compare: select an image in a folder, or mark two (M)",
+                _ => "Compare: there is no other image to compare with",
+            },
         }
     }
 
@@ -96,9 +114,9 @@ impl Tabs {
                     ui.painter()
                         .layout_no_wrap(tab.label().to_owned(), font, Color32::PLACEHOLDER)
                 });
-                let badge = (tab == Tab::Compare && self.marks > 0).then(|| {
+                let badge = (tab == Tab::Compare && self.compare.marks > 0).then(|| {
                     ui.painter().layout_no_wrap(
-                        self.marks.to_string(),
+                        self.compare.marks.to_string(),
                         theme::strong(12.0),
                         tone::PAGE,
                     )
@@ -190,13 +208,13 @@ impl Tabs {
 /// The 56 px top bar on the page tone. Go to folder follows the tabs: its
 /// field in the library, its icon elsewhere. `left` adds what follows,
 /// left to right; `right` adds the view's controls right to left, before
-/// the output. `marks` is the comparison's image count, and `line` draws
-/// the library's line under the bar.
+/// the output. `compare` is the Compare tab's state, and `line` draws the
+/// library's line under the bar.
 pub fn show<L>(
     ui: &mut Ui,
     frame: &mut Frame<'_>,
     current: Tab,
-    marks: usize,
+    compare: Compare,
     line: bool,
     left: impl FnOnce(&mut Ui, bool) -> L,
     right: impl FnOnce(&mut Ui, &mut Frame<'_>, bool),
@@ -208,7 +226,7 @@ pub fn show<L>(
         current,
         accent: frame.accent,
         image_open: frame.session.current().is_some(),
-        marks,
+        compare,
     };
     let output = frame.output;
     let sdr_white = frame.session.viewing.sdr_white_nits;
@@ -267,7 +285,7 @@ pub fn show<L>(
         Some(Tab::Library) => frame.session.page = Page::Library,
         Some(Tab::Image) => frame.session.page = Page::Image,
         Some(Tab::Compare) => {
-            if marks >= 2 {
+            if compare.marks >= 2 {
                 frame.session.show_compare();
             } else if current == Tab::Library {
                 super::library::compare(frame);
@@ -298,4 +316,39 @@ fn output_status(ui: &mut Ui, output: Output, sdr_white: f32, narrow: bool) {
         ui.painter().circle_filled(rect.center(), 4.0, color);
         response.on_hover_text(&tooltip);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A faint Compare says what is missing, never what is already there.
+    #[test]
+    fn faint_compare_says_what_is_missing() {
+        let hint = |current, marks, missing| {
+            Tabs {
+                current,
+                accent: Accent::from_rgb([0x00, 0x78, 0xd4]),
+                image_open: true,
+                compare: Compare { marks, missing },
+            }
+            .hint(Tab::Compare)
+        };
+        assert_eq!(
+            hint(Tab::Library, 0, Some(Missing::Image)),
+            "Compare: select an image in a folder, or mark two (M)"
+        );
+        assert_eq!(
+            hint(Tab::Library, 1, Some(Missing::Image)),
+            "Compare: select an image in a folder to compare with the marked one"
+        );
+        // A focused image alone in its folder: selecting it again won't help.
+        for (current, marks) in [(Tab::Library, 0), (Tab::Library, 1), (Tab::Image, 0)] {
+            assert_eq!(
+                hint(current, marks, Some(Missing::Partner)),
+                "Compare: there is no other image to compare with"
+            );
+        }
+        assert_eq!(hint(Tab::Library, 2, None), "Compare the marked images (C)");
+    }
 }

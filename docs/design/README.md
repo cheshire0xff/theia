@@ -145,7 +145,10 @@ buttons.
   - **Compare:** the comparison, with its image count on an accent badge.
     With nothing marked, it compares the current image with its other
     format or the next image, as C does.
-  - Image and Compare are faint until an image has been opened.
+  - Image is faint until an image has been opened. Compare is faint
+    whenever a click would do nothing (since 2026-12-06): in the library's
+    Home, which has no images, with no image focused, or with an image
+    that has nothing to compare with. Its tooltip says what is missing.
 - **Go to folder follows the tabs** (since 2026-12-05): a field in the
   library, a 40 px icon in the image and compare views. See Go to Folder
   below.

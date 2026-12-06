@@ -146,12 +146,15 @@ pub(super) fn count_text(comparison: &Comparison) -> String {
 fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
     let accent = frame.accent;
     let count = count_text(comparison);
-    let marks = comparison.images.len();
+    let compare = top_bar::Compare {
+        marks: comparison.images.len(),
+        missing: None,
+    };
     let list = top_bar::show(
         ui,
         frame,
         Tab::Compare,
-        marks,
+        compare,
         false,
         |ui, _| {
             // Only where it fits: the Compare tab's badge has the count too.
