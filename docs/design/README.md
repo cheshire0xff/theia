@@ -79,7 +79,7 @@ Photos. Dark only.
   | accent fill | accent at 14% | a pressed toggle or selected item |
   | ok | `#6ccb5f` | the output status dot, a finished tool |
   | warning | `#ffb86b` | the Assumed color badge, a tool's problem |
-  | error | `#ff7b7b` | a failed tool (also the histogram's red) |
+  | error | `#ff99a4` | a file that can't be read, a failed tool |
 
 - **Accent:** the system's accent where it can be read (Windows), lightened
   until readable on the page. A toggle that is on shows an accent icon on the

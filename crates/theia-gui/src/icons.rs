@@ -29,6 +29,11 @@ pub enum Icon {
     GoToFolder,
     AddFolder,
     Warning,
+    Tools,
+    Edit,
+    OwnWindow,
+    Done,
+    Failed,
 }
 
 impl Icon {
@@ -58,6 +63,11 @@ impl Icon {
             Self::GoToFolder => include_image!("../assets/icons/folder-search.svg"),
             Self::AddFolder => include_image!("../assets/icons/folder-plus.svg"),
             Self::Warning => include_image!("../assets/icons/triangle-alert.svg"),
+            Self::Tools => include_image!("../assets/icons/wrench.svg"),
+            Self::Edit => include_image!("../assets/icons/pencil.svg"),
+            Self::OwnWindow => include_image!("../assets/icons/square-arrow-out-up-right.svg"),
+            Self::Done => include_image!("../assets/icons/circle-check.svg"),
+            Self::Failed => include_image!("../assets/icons/circle-x.svg"),
         }
     }
 

@@ -20,6 +20,9 @@ its progress.
   scale, statistics and pinned pixels.
 * **Compare view:** up to 8 images, up to 4 at once in a split, side by side
   or a grid, or flipped between in place.
+* **External tools:** command lines in a file, run on an image from the
+  Tools menu (T), such as hdrshot converting a capture to AVIF or Ultra HDR.
+  A finished tool's output opens in the compare view beside the image.
 * **Formats:** JPEG XR (NVIDIA and Windows HDR captures, scRGB), AVIF
   including HDR PQ and HLG, PNG including HDR PQ, Ultra HDR JPEG (gain maps),
   JPEG and WebP.

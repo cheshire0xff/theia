@@ -1,6 +1,7 @@
 //! The top bar of every view (docs/design/README.md, Top Bar): the
 //! Library, Image and Compare tabs from its left edge, then what the view
-//! shows, and the view's controls and the output at its right end.
+//! shows, and the view's controls, the output and Settings' gear at its
+//! right end.
 
 use egui::{
     Color32, CornerRadius, CursorIcon, Frame as Panel, Margin, Rect, Sense, Stroke, Ui, Vec2, pos2,
@@ -57,7 +58,8 @@ pub struct Compare {
 
 /// What the tabs show this frame.
 struct Tabs {
-    current: Tab,
+    /// None in Settings, which is no tab's.
+    current: Option<Tab>,
     accent: Accent,
     /// Whether an image has been opened: Image is faint until then.
     image_open: bool,
@@ -82,7 +84,7 @@ impl Tabs {
             (Tab::Compare, true) if marks >= 2 => "Compare the marked images (C)",
             (Tab::Compare, true) => "Compare with its other format or the next image (C)",
             (Tab::Compare, false) => match self.compare.missing {
-                Some(Missing::Image) if self.current != Tab::Library => {
+                Some(Missing::Image) if self.current != Some(Tab::Library) => {
                     "Compare: open an image first"
                 }
                 Some(Missing::Image) if marks == 1 => {
@@ -103,7 +105,7 @@ impl Tabs {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             for tab in Tab::ALL {
-                let on = tab == self.current;
+                let on = Some(tab) == self.current;
                 let usable = self.usable(tab);
                 let font = if on {
                     theme::strong(15.0)
@@ -208,12 +210,13 @@ impl Tabs {
 /// The 56 px top bar on the page tone. Go to folder follows the tabs: its
 /// field in the library, its icon elsewhere. `left` adds what follows,
 /// left to right; `right` adds the view's controls right to left, before
-/// the output. `compare` is the Compare tab's state, and `line` draws the
-/// library's line under the bar.
+/// the output and the gear. `current` is None in Settings, which has no
+/// controls of its own. `compare` is the Compare tab's state, and `line`
+/// draws a line under the bar, as in the library.
 pub fn show<L>(
     ui: &mut Ui,
     frame: &mut Frame<'_>,
-    current: Tab,
+    current: Option<Tab>,
     compare: Compare,
     line: bool,
     left: impl FnOnce(&mut Ui, bool) -> L,
@@ -262,7 +265,7 @@ pub fn show<L>(
                     |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         let clicked = tabs.show(ui, narrow);
-                        if current == Tab::Library {
+                        if current == Some(Tab::Library) {
                             go_to::field(ui, accent, &mut go_to);
                         } else {
                             go_to::icon(ui, accent, &mut go_to);
@@ -272,8 +275,11 @@ pub fn show<L>(
                     |ui| {
                         // Laid out right to left.
                         ui.spacing_mut().item_spacing.x = 8.0;
+                        settings_button(ui, frame);
                         output_status(ui, output, sdr_white, narrow);
-                        widgets::bar_separator(ui);
+                        if current.is_some() {
+                            widgets::bar_separator(ui);
+                        }
                         right(ui, frame, narrow);
                     },
                 );
@@ -287,7 +293,7 @@ pub fn show<L>(
         Some(Tab::Compare) => {
             if compare.marks >= 2 {
                 frame.session.show_compare();
-            } else if current == Tab::Library {
+            } else if current == Some(Tab::Library) {
                 super::library::compare(frame);
             } else {
                 frame.session.start_comparing();
@@ -296,6 +302,23 @@ pub fn show<L>(
         None => {}
     }
     left
+}
+
+/// Settings' gear, lit while Settings shows; then it goes back.
+fn settings_button(ui: &mut Ui, frame: &mut Frame<'_>) {
+    let shown = frame.session.page == Page::Settings;
+    let tooltip = if shown {
+        "Close settings, back to where you were (Esc)"
+    } else {
+        "Settings"
+    };
+    if widgets::icon_button(ui, frame.accent, Icon::Options, tooltip, shown).clicked() {
+        if shown {
+            frame.session.leave_settings();
+        } else {
+            frame.session.open_settings();
+        }
+    }
 }
 
 /// "● HDR" or "● SDR": what the window outputs (FR-3.2), with SDR white in
@@ -327,7 +350,7 @@ mod tests {
     fn faint_compare_says_what_is_missing() {
         let hint = |current, marks, missing| {
             Tabs {
-                current,
+                current: Some(current),
                 accent: Accent::from_rgb([0x00, 0x78, 0xd4]),
                 image_open: true,
                 compare: Compare { marks, missing },

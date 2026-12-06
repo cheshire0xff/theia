@@ -6,7 +6,7 @@ use egui::{
 };
 
 use super::top_bar::{self, Tab};
-use super::{Action, Current, Frame, details};
+use super::{Action, Current, Frame, details, tools};
 use crate::folder;
 use crate::icons::Icon;
 use crate::inspect;
@@ -72,6 +72,28 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
     if pressed(Key::C) {
         session.start_comparing();
     }
+    if pressed(Key::T) {
+        egui::Popup::toggle_id(ctx, tools::menu_id());
+    }
+    // While the Tools menu is open, 1 to 9 run its tools, before 1 zooms.
+    if egui::Popup::is_id_open(ctx, tools::menu_id()) {
+        const NUMBERS: [Key; 9] = [
+            Key::Num1,
+            Key::Num2,
+            Key::Num3,
+            Key::Num4,
+            Key::Num5,
+            Key::Num6,
+            Key::Num7,
+            Key::Num8,
+            Key::Num9,
+        ];
+        if let Some(index) = NUMBERS.iter().position(|key| pressed(*key)) {
+            egui::Popup::close_id(ctx, tools::menu_id());
+            tools::run(frame, index);
+        }
+    }
+    let session = &mut *frame.session;
     // Pins only while the details show them, so none are added unseen.
     if session.details_open
         && pressed(Key::P)
@@ -101,7 +123,7 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>) {
     top_bar::show(
         ui,
         frame,
-        Tab::Image,
+        Some(Tab::Image),
         compare,
         false,
         |ui, _| heading.show(ui),
@@ -122,6 +144,8 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>) {
             {
                 session.details_open = !session.details_open;
             }
+            tools::menu_button(ui, frame);
+            let session = &mut *frame.session;
             let letter = session
                 .current()
                 .and_then(|current| session.mark_letter(current));

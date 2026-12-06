@@ -23,9 +23,11 @@ use crate::compare::Layout;
 use crate::gpu::{FrameDraw, ImageDraw, Renderer};
 use crate::library::{FolderTile, ImageFile, Library, Listing, Place};
 use crate::loader::{LoadedImage, decode};
+use crate::runs::{End, RunView};
 use crate::session::{CompareTab, DetailsTab, Page, Session};
 use crate::theme::{self, Accent, tone};
 use crate::thumbs::{Entry, Facts, entry_of, is_hdr_file};
+use crate::tools::{self, ToolsFile};
 use crate::views::{self, Compared, Current, Frame, Stats, Thumb};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -112,11 +114,19 @@ struct Shooter {
     /// The output and peak the views are told the window has. The pictures
     /// still draw in SDR.
     display: (Output, Option<f32>),
+    /// The tools file and the runs' notices the views show.
+    tools: ToolsFile,
+    runs: Vec<RunView>,
 }
 
 impl Shooter {
     /// The test pictures, shot into `target/screenshots`.
     fn new() -> Option<Self> {
+        Self::in_folder("")
+    }
+
+    /// The test pictures, named as if in `folder`.
+    fn in_folder(folder: &str) -> Option<Self> {
         let images = NAMES
             .iter()
             .zip(TINTS)
@@ -124,7 +134,7 @@ impl Shooter {
             .map(|(index, (name, tint))| {
                 // One smaller shot, as a 2560-wide capture beside 3840-wide ones.
                 let size = if index == 2 { [640, 360] } else { [960, 540] };
-                picture(name, size, tint)
+                picture(&format!("{folder}{name}"), size, tint)
             })
             .collect();
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/screenshots");
@@ -197,6 +207,8 @@ impl Shooter {
             pictures: HashMap::new(),
             making: None,
             display: (Output::Sdr, Some(203.0)),
+            tools: ToolsFile::default(),
+            runs: Vec::new(),
         })
     }
 
@@ -363,6 +375,7 @@ impl Shooter {
         match page {
             Page::Compare => assert!(session.start_comparing()),
             Page::Library => session.page = Page::Library,
+            Page::Settings => session.open_settings(),
             Page::Image => {}
         }
         session
@@ -454,6 +467,8 @@ impl Shooter {
             let thumbs = &self.thumbs;
             let covers = &covers;
             let making = self.making;
+            let tools = &self.tools;
+            let runs = &self.runs[..];
             let (output_kind, peak_nits) = self.display;
             let mut panes = Vec::new();
             let mut thumb_draws = Vec::new();
@@ -490,6 +505,8 @@ impl Shooter {
                     compared,
                     making,
                     covers,
+                    tools,
+                    runs,
                     ..Frame::test(&mut *session, &mut *library, thumbs)
                 };
                 views::show(ui, &mut frame);
@@ -575,10 +592,9 @@ impl Shooter {
                     ],
                 });
             }
-            let background = if session.page == Page::Library {
-                tone::PAGE
-            } else {
-                tone::PANEL
+            let background = match session.page {
+                Page::Library | Page::Settings => tone::PAGE,
+                Page::Image | Page::Compare => tone::PANEL,
             };
             let background = [background.r(), background.g(), background.b()]
                 .map(|channel| f64::from(theme::linear_from_srgb(channel)));
@@ -966,6 +982,137 @@ fn screenshots() {
     );
     session.compare_tab = CompareTab::Viewing;
     shooter.shoot("compare-viewing", &mut session, size, 1.0, Vec::new());
+}
+
+/// External tools: the Tools menu, the runs' notices, Settings and the
+/// library's tile menu.
+#[test]
+#[ignore = "writes screenshots for checking the layout by eye"]
+fn tools_screenshots() {
+    let Some(mut shooter) = Shooter::in_folder(r"D:\Captures\Cyberpunk 2077\") else {
+        eprintln!("no GPU adapter: no screenshots");
+        return;
+    };
+    let size = [1440.0, 900.0];
+    shooter.tools = ToolsFile::parse(&format!(
+        r#"{}
+[[tool]]
+name = "Upscale 2×"
+command = "python upscale.py ${{input}} ${{output}}"
+output = "${{input.dir}}/upscaled/${{input.stem}}.png"
+
+[[tool]]
+name = "Open in Krita"
+command = "krita ${{input}}"
+detached = true
+"#,
+        tools::READY_MADE
+    ));
+    shooter.tools.path = Some(PathBuf::from(
+        r"C:\Users\you\AppData\Roaming\Theia\tools.toml",
+    ));
+
+    // The Tools menu, opened by T.
+    let mut session = shooter.session(Page::Image, 0);
+    shooter.shoot(
+        "tools-menu",
+        &mut session,
+        size,
+        1.0,
+        vec![key(Key::T), hover(1000.0, 140.0)],
+    );
+
+    // A notice in each state: running, done, failed, and done without its
+    // output.
+    let input = shooter.images[0].image.path.clone();
+    let folder = input.parent().unwrap().to_owned();
+    let stem = input.file_stem().unwrap().to_string_lossy().into_owned();
+    let run = |id, name: &str, output: Option<PathBuf>, end| {
+        RunView {
+        id,
+        name: name.to_owned(),
+        input: input.clone(),
+        output,
+        elapsed: Duration::from_millis(2400),
+        last_line: "Encoding the gain map: 62%".to_owned(),
+        errors: "Traceback (most recent call last):\n  File \"upscale.py\", line 12, in <module>\n    model = load(\"x2.pth\")\nFileNotFoundError: x2.pth".to_owned(),
+        printed_any: true,
+        end,
+    }
+    };
+    shooter.runs = vec![
+        run(
+            1,
+            "Upscale 2×",
+            Some(folder.join("upscaled").join(format!("{stem}.png"))),
+            Some(End::NotWritten),
+        ),
+        run(
+            2,
+            "Upscale 2×",
+            Some(folder.join("upscaled").join(format!("{stem}.png"))),
+            Some(End::Failed(Some(1))),
+        ),
+        run(
+            3,
+            "Ultra HDR to share",
+            Some(
+                folder
+                    .join("conversions-ultra-hdr")
+                    .join(format!("{stem}.jpg")),
+            ),
+            Some(End::Done),
+        ),
+        run(
+            4,
+            "AVIF to keep",
+            Some(folder.join("conversions-avif").join(format!("{stem}.avif"))),
+            None,
+        ),
+    ];
+    shooter.shoot("tools-notices", &mut session, size, 1.0, Vec::new());
+    // In the library, they sit at the window's corner.
+    shooter.fill_library();
+    let mut library = shooter.library_session(&[]);
+    shooter.shoot("tools-notices-library", &mut library, size, 1.0, Vec::new());
+    shooter.runs.clear();
+
+    // The library's tile menu, with the tools.
+    shooter.shoot(
+        "tools-library-menu",
+        &mut library,
+        size,
+        1.0,
+        click_with(320.0, 420.0, PointerButton::Secondary),
+    );
+
+    // Settings, the first tool open, and the narrowest window.
+    let mut session = shooter.session(Page::Settings, 0);
+    shooter.shoot("settings", &mut session, size, 1.0, Vec::new());
+    session.settings_tool = Some(2);
+    shooter.shoot(
+        "settings-narrowest",
+        &mut session,
+        [720.0, 480.0],
+        1.0,
+        Vec::new(),
+    );
+
+    // A file TOML can't read: Settings and the Tools menu say why.
+    let path = shooter.tools.path.clone();
+    shooter.tools = ToolsFile::parse(
+        "[[tool]]\nname = \"Upscale\"\ncommand = \"C:\\Tools\\upscale.exe ${input}\"\n",
+    );
+    shooter.tools.path = path;
+    shooter.shoot("settings-problem", &mut session, size, 1.0, Vec::new());
+    let mut session = shooter.session(Page::Image, 0);
+    shooter.shoot(
+        "tools-menu-problem",
+        &mut session,
+        size,
+        1.0,
+        vec![key(Key::T)],
+    );
 }
 
 /// The Ultra HDR chart with the details open on each tab, as on a 1000-nit

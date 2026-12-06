@@ -19,6 +19,24 @@ pub fn letter(index: usize) -> char {
     char::from(b'A' + (index.min(25)) as u8)
 }
 
+/// The scale that lines up two images when one is a whole multiple of the
+/// other's size, such as an upscale: `Some((false, 2))` when the second is
+/// twice the first, so the first is shown at 200%; `true` when the first is
+/// the larger. `None` for the same size or sizes that aren't multiples.
+pub fn multiple(a: [u32; 2], b: [u32; 2]) -> Option<(bool, u32)> {
+    let whole = |small: [u32; 2], large: [u32; 2]| {
+        let factor = large[0].checked_div(small[0])?;
+        (factor >= 2
+            && factor as f32 <= Alignment::MAX_SCALE
+            && small[0] * factor == large[0]
+            && small[1] * factor == large[1])
+            .then_some(factor)
+    };
+    whole(a, b)
+        .map(|factor| (false, factor))
+        .or_else(|| whole(b, a).map(|factor| (true, factor)))
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Layout {
     /// Two candidates with a divider.
@@ -155,6 +173,9 @@ pub struct Comparison {
     /// A pane's image area in the last frame, for controls laid out before
     /// the panes, such as the zoom readout.
     pub last_pane: Option<Area>,
+    /// An image and a tool's output, to line up by scale once both have
+    /// been read: see [`multiple`].
+    pub align_on_load: Option<(PathBuf, PathBuf)>,
 }
 
 impl Comparison {
@@ -184,6 +205,7 @@ impl Comparison {
             inspect_at: None,
             canvas: None,
             last_pane: None,
+            align_on_load: None,
         })
     }
 
@@ -430,6 +452,35 @@ impl Comparison {
         self.flipping = false;
     }
 
+    /// Show two of the images split side by side: both become candidates,
+    /// leaving out others when four already are. Returns whether both are
+    /// in the comparison.
+    pub fn show_pair(&mut self, left: &Path, right: &Path) -> bool {
+        let find = |path: &Path| self.images.iter().position(|entry| entry.path == path);
+        let (Some(left), Some(right)) = (find(left), find(right)) else {
+            return false;
+        };
+        for index in [left, right] {
+            if !self.images[index].candidate {
+                if self.candidates().len() >= MAX_CANDIDATES
+                    && let Some(other) = self
+                        .candidates()
+                        .into_iter()
+                        .rev()
+                        .find(|other| *other != left && *other != right)
+                {
+                    self.images[other].candidate = false;
+                }
+                self.images[index].candidate = true;
+            }
+        }
+        self.layout = Some(Layout::Split);
+        self.split = [left, right];
+        self.flipping = false;
+        self.picked = right;
+        true
+    }
+
     pub fn swap_sides(&mut self) {
         let [left, right] = self.sides();
         self.split = [right, left];
@@ -541,6 +592,35 @@ mod tests {
         (0..count)
             .map(|index| PathBuf::from(format!("Game - 12.18.{index:02}.jxr")))
             .collect()
+    }
+
+    #[test]
+    fn whole_multiples_line_up() {
+        assert_eq!(multiple([1920, 1080], [3840, 2160]), Some((false, 2)));
+        assert_eq!(multiple([3840, 2160], [1280, 720]), Some((true, 3)));
+        assert_eq!(multiple([1920, 1080], [1920, 1080]), None);
+        assert_eq!(
+            multiple([2560, 1440], [3840, 2160]),
+            None,
+            "150% is not whole"
+        );
+        assert_eq!(multiple([1920, 1080], [3840, 2100]), None, "cropped");
+        assert_eq!(multiple([100, 100], [1000, 1000]), None, "past 800%");
+        assert_eq!(multiple([0, 0], [10, 10]), None);
+    }
+
+    /// Five images, four candidates: a pair split side by side takes the
+    /// place of a candidate when it has to.
+    #[test]
+    fn a_pair_is_split_side_by_side() {
+        let mut comparison = Comparison::new(paths(5)).unwrap();
+        let all = paths(5);
+        assert!(!comparison.images[4].candidate);
+        assert!(comparison.show_pair(&all[4], &all[0]));
+        assert_eq!(comparison.layout_shown(), Layout::Split);
+        assert_eq!(comparison.sides(), [4, 0]);
+        assert_eq!(comparison.candidates().len(), MAX_CANDIDATES);
+        assert!(!comparison.show_pair(&all[0], Path::new("not there.png")));
     }
 
     fn comparison(count: usize) -> Comparison {

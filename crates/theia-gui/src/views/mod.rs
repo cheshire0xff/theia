@@ -7,6 +7,8 @@ mod go_to;
 mod histogram;
 mod image;
 mod library;
+mod settings;
+mod tools;
 mod top_bar;
 
 use std::collections::HashMap;
@@ -17,9 +19,11 @@ use theia_core::color::{ColorDescription, Output};
 
 use crate::library::Library;
 use crate::loader::LoadedImage;
+use crate::runs::RunView;
 use crate::session::{Page, Session};
 use crate::theme::Accent;
 use crate::thumbs::Facts;
+use crate::tools::ToolsFile;
 use crate::viewport::{Area, Placement};
 
 /// The image the view shows, as far as it has arrived.
@@ -124,6 +128,10 @@ pub struct Frame<'a> {
     pub thumbs_wanted: Vec<PathBuf>,
     /// The covers Go to folder shows this frame, made or not.
     pub covers_shown: Vec<PathBuf>,
+    /// The tools file as last read (step 8).
+    pub tools: &'a ToolsFile,
+    /// The tools' runs, oldest first, until each notice is closed.
+    pub runs: &'a [RunView],
 }
 
 /// Things a view asks the app to do after the frame.
@@ -136,6 +144,23 @@ pub enum Action {
     SetFullscreen(bool),
     /// Show files or folders in the file manager, selected.
     ShowInExplorer(Vec<PathBuf>),
+    /// Run a tool, by its place in the tools file, on an image.
+    RunTool {
+        tool: usize,
+        input: PathBuf,
+    },
+    /// End a run's tool.
+    StopRun(u64),
+    /// Close a run's notice.
+    DismissRun(u64),
+    /// Compare a run's image with its output.
+    CompareRun(u64),
+    /// Copy all a run's tool printed.
+    CopyRunOutput(u64),
+    /// Open an image in the image view, such as a tool's output.
+    OpenImage(PathBuf),
+    /// Open the tools file in the default editor.
+    EditToolsFile,
 }
 
 #[cfg(test)]
@@ -170,6 +195,8 @@ impl<'a> Frame<'a> {
             thumb_draws: Vec::new(),
             thumbs_wanted: Vec::new(),
             covers_shown: Vec::new(),
+            tools: Box::leak(Box::default()),
+            runs: &[],
         }
     }
 }
@@ -191,7 +218,9 @@ pub fn show(ui: &mut egui::Ui, frame: &mut Frame<'_>) {
         Page::Library => library::show(ui, frame),
         Page::Image => image::show(ui, frame),
         Page::Compare => compare::show(ui, frame),
+        Page::Settings => settings::show(ui, frame),
     }
+    tools::notices(ui, frame);
     go_to::panel(ui, frame);
 }
 

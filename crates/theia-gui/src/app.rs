@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use egui_winit::State as EguiWinitState;
@@ -27,17 +27,20 @@ use winit::monitor::MonitorHandle;
 use winit::window::{Fullscreen, WindowAttributes, WindowId};
 
 use crate::app_icon;
+use crate::compare::{self, Alignment};
 use crate::display_info::{DisplayInfo, DisplayReader};
 use crate::gpu::{self, FrameDraw, Gpu, ImageDraw};
 use crate::indexer::Indexer;
 use crate::library::{Library, Place};
 use crate::loader::{Analyzer, LoadedImage, Loader, Measured, ThumbJob, Thumbed};
 use crate::repaint_loop::{self, RepaintLoop};
+use crate::runs::Runs;
 use crate::session::{Page, Session};
 use crate::theme::{self, Accent, tone};
 use crate::thumbs::{self, Cache, Entry, Facts, Stamp};
 use crate::timings::{self, FrameParts, Timings};
 use crate::title_bar;
+use crate::tools::{self, ToolsFile};
 use crate::viewport::Area;
 use crate::views::{self, Action, Compared, Current, PaneDraw, Stats, Thumb, ThumbDraw};
 use crate::watcher::Watcher;
@@ -68,6 +71,8 @@ pub enum AppEvent {
     Indexed,
     /// The system says the window's display changed (Linux).
     DisplayChanged,
+    /// A tool's run printed a line or ended.
+    Ran,
 }
 
 /// A decoded image, uploaded and ready to show, or why it can't be.
@@ -116,6 +121,8 @@ pub struct App {
     proxy: EventLoopProxy<AppEvent>,
     options: Options,
     running: Option<Running>,
+    /// The tools' runs once the window has closed, for [`App::finish_tools`].
+    closed_runs: Option<Runs>,
 }
 
 impl App {
@@ -124,6 +131,16 @@ impl App {
             proxy,
             options,
             running: None,
+            closed_runs: None,
+        }
+    }
+
+    /// After the window has closed, wait for tools still running. Theia
+    /// reads what they print: were it to end, their next line would end
+    /// them, half done (SIGPIPE on Linux, a broken pipe on Windows).
+    pub fn finish_tools(&mut self) {
+        if let Some(runs) = self.closed_runs.take() {
+            runs.wait_for_all();
         }
     }
 }
@@ -185,6 +202,13 @@ struct Running {
     timings: Option<Timings>,
     /// Warns of frames egui keeps asking for while nothing happens.
     repaint_loop: RepaintLoop,
+    /// The tools file, read again when it changes on disk.
+    tools: ToolsFile,
+    /// When the tools file was last looked at, to look at most once a
+    /// second.
+    tools_checked: Instant,
+    /// The tools running and their notices.
+    runs: Runs,
 }
 
 impl ApplicationHandler<AppEvent> for App {
@@ -263,6 +287,19 @@ impl ApplicationHandler<AppEvent> for App {
         let library_saved = library.to_text();
         // Go to folder's index is read at start, so it is ready when asked.
         indexer.read(&library.opened);
+        let tools = dirs::config_dir()
+            .map(|dir| {
+                let path = dir.join(tools::FILE_NAME);
+                tools::write_ready_made(&path);
+                ToolsFile::load(path)
+            })
+            .unwrap_or_default();
+        let proxy = Mutex::new(self.proxy.clone());
+        let runs = Runs::new(Arc::new(move || {
+            if let Ok(proxy) = proxy.lock() {
+                proxy.send_event(AppEvent::Ran).ok();
+            }
+        }));
         let index_asked = library.opened.clone();
         let mut running = Running {
             gpu,
@@ -303,6 +340,9 @@ impl ApplicationHandler<AppEvent> for App {
             frames: 0,
             timings: self.options.timings.then(Timings::default),
             repaint_loop: RepaintLoop::default(),
+            tools,
+            tools_checked: Instant::now(),
+            runs,
         };
         if let Some(path) = self.options.open_at_start.take() {
             running.open(&path);
@@ -400,6 +440,7 @@ impl ApplicationHandler<AppEvent> for App {
                 }
             }
             AppEvent::DisplayChanged => running.check_display(),
+            AppEvent::Ran => running.redraw("tool"),
         }
     }
 
@@ -424,9 +465,12 @@ impl ApplicationHandler<AppEvent> for App {
     /// Lets go of the window and everything tied to it while the event
     /// loop still runs. On Wayland, egui's clipboard has a thread that
     /// uses winit's display connection; dropped after `run_app` returns,
-    /// when that connection is closed, the thread crashes.
+    /// when that connection is closed, the thread crashes. The tools' runs
+    /// stay, for [`App::finish_tools`].
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-        self.running = None;
+        if let Some(running) = self.running.take() {
+            self.closed_runs = Some(running.runs);
+        }
     }
 }
 
@@ -955,6 +999,10 @@ impl Running {
             }
         }
 
+        self.settle_alignment();
+        self.check_tools();
+        self.forget_written();
+
         let wanted_before = self.session.wanted();
         let raw_input = self.egui_state.take_egui_input(&self.gpu.window);
         let output = self.output();
@@ -979,6 +1027,7 @@ impl Running {
             _ => HashMap::new(),
         };
         let making = self.making();
+        let runs = self.runs.views();
         let mut view = views::Frame {
             session: &mut self.session,
             library: &mut self.library,
@@ -997,6 +1046,8 @@ impl Running {
             fullscreen: self.fullscreen,
             control_focused: self.egui.memory(|memory| memory.focused().is_some()),
             notice: self.notice.as_deref(),
+            tools: &self.tools,
+            runs: &runs,
             actions: Vec::new(),
             image_area: None,
             compared,
@@ -1068,12 +1119,11 @@ impl Running {
             }),
             Output::Sdr => PQ_REFERENCE_WHITE_NITS,
         });
-        // The library's tiles sit on the page tone; the views' images on
-        // the panel's.
-        let background = if self.session.page == Page::Library {
-            tone::PAGE
-        } else {
-            tone::PANEL
+        // The library's tiles and Settings sit on the page tone; the views'
+        // images on the panel's.
+        let background = match self.session.page {
+            Page::Library | Page::Settings => tone::PAGE,
+            Page::Image | Page::Compare => tone::PANEL,
         };
         let background = [background.r(), background.g(), background.b()]
             .map(|channel| f64::from(theme::linear_from_srgb(channel) * ui_brightness));
@@ -1114,6 +1164,7 @@ impl Running {
                     )
                 })
                 .collect(),
+            Page::Settings => Vec::new(),
         };
         let result = self.gpu.render(FrameDraw {
             paint_jobs: &paint_jobs,
@@ -1220,8 +1271,109 @@ impl Running {
                     .set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
             }
             Action::ShowInExplorer(paths) => reveal::show_in_file_manager(paths),
+            Action::RunTool { tool, input } => {
+                if let Some(tool) = self.tools.tools.get(tool) {
+                    match tools::prepare(tool, &input) {
+                        Ok(prepared) => self.runs.start(prepared),
+                        Err(why) => self.runs.not_started(&tool.name, &input, why),
+                    }
+                }
+            }
+            Action::StopRun(id) => self.runs.stop(id),
+            Action::DismissRun(id) => self.runs.dismiss(id),
+            Action::CompareRun(id) => {
+                if let Some((input, Some(output))) = self.runs.paths(id)
+                    && self.session.compare_pair(&input, &output)
+                {
+                    self.request_wanted();
+                }
+            }
+            Action::CopyRunOutput(id) => {
+                if let Some(printed) = self.runs.printed(id) {
+                    self.egui_state.set_clipboard_text(printed);
+                }
+            }
+            Action::OpenImage(path) => self.open(&path),
+            Action::EditToolsFile => {
+                if let Some(path) = &self.tools.path {
+                    // Deleted since: the ready-made file again, to edit.
+                    tools::write_ready_made(path);
+                    reveal::open_in_default_app(path.clone());
+                }
+            }
         }
         self.redraw("action");
+    }
+
+    /// Read the tools file again when it changed on disk, looking at most
+    /// once a second. Settings asks for a frame each second, so its list
+    /// follows edits while it shows.
+    fn check_tools(&mut self) {
+        if self.tools_checked.elapsed() < Duration::from_secs(1) {
+            return;
+        }
+        self.tools_checked = Instant::now();
+        if self.tools.changed()
+            && let Some(path) = self.tools.path.clone()
+        {
+            info!(path = %path.display(), "tools file changed");
+            self.tools = ToolsFile::load(path);
+        }
+    }
+
+    /// A tool's output written again: forget what was read of it before,
+    /// so Compare, Open and the library show the new file. Its folder is
+    /// often not the library's, whose watch would catch it, and hdrshot
+    /// gives the file its input's modified time, which hides the change.
+    fn forget_written(&mut self) {
+        let written = self.runs.take_written();
+        if written.is_empty() {
+            return;
+        }
+        let mut forgot = false;
+        for path in &written {
+            info!(path = %path.display(), "a tool wrote it: read it again");
+            self.forget_thumbnail(path);
+            self.loader.forget_stored_thumbnail(path);
+            forgot |= self.images.remove(path).is_some();
+            self.image_used.remove(path);
+        }
+        if forgot {
+            self.request_wanted();
+        }
+    }
+
+    /// Once both images of a tool's comparison are read, scale the smaller
+    /// up when the other is a whole multiple of its size, such as an
+    /// upscale's 2×. An alignment set by hand stays.
+    fn settle_alignment(&mut self) {
+        let Some(comparison) = self.session.comparison.as_mut() else {
+            return;
+        };
+        let Some((image, output)) = comparison.align_on_load.clone() else {
+            return;
+        };
+        let size = |shown: &Shown| [shown.loaded.image.width, shown.loaded.image.height];
+        let sizes = match (self.images.get(&image), self.images.get(&output)) {
+            (Some(Slot::Ready(a)), Some(Slot::Ready(b))) => Some((size(a), size(b))),
+            // Still being read.
+            (None, _) | (_, None) => return,
+            // One can't be read: nothing to line up.
+            _ => None,
+        };
+        comparison.align_on_load = None;
+        let Some((first_larger, factor)) = sizes.and_then(|(a, b)| compare::multiple(a, b)) else {
+            return;
+        };
+        let smaller = if first_larger { &output } else { &image };
+        if let Some(entry) = comparison
+            .images
+            .iter_mut()
+            .find(|entry| entry.path == *smaller)
+            && entry.alignment == Alignment::default()
+        {
+            entry.alignment.scale = factor as f32;
+        }
     }
 
     /// Where the open dialogs start: the library's folder in the library,

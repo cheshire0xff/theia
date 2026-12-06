@@ -41,7 +41,10 @@ Delete this file when phase 1 is done.
 * Step 8 was designed and its mockup approved on 2026-12-06: a tool is a
   command line in a file, and anything more complex goes in a script.
   Settings, new with it, is a view of its own behind the gear.
-* Next: step 8.
+* Step 8 was built and tried in a real window on Windows on
+  2026-12-06. The try found hdrshot refusing a `--name` without `{name}`
+  and a problem's warning icon over its text, both fixed.
+* Next: step 10.
 
 ## Decisions
 
@@ -263,7 +266,7 @@ The library and top bar of [design/README.md](design/README.md).
     its menu; its files stay.
   * Opening a single image adds its folder to All folders.
 
-### 7b. Go to Folder
+### 7b. Go to Folder (Done)
 
 FR-4.1, FR-4.4
 
@@ -316,15 +319,15 @@ Go to Folder in [design/README.md](design/README.md).
   * In full screen, where the top bar hides, the list hangs from the top of
     the window and has its own field.
 
-### 8. External Tools
+### 8. External Tools (Done)
 
 FR-7.1 to FR-7.4
 
-Designed and approved on 2026-12-06 (the design README has the screens).
-A tool is one command line in a file the user
-edits. Anything more complex, such as settings to ask for, several steps or
-temporary files, goes in a script the command runs. Theia then needs no
-parameter forms, pipelines or template logic.
+Designed and approved on 2026-12-06 (the design README has the screens),
+then built and tried in a real window the same day. A tool is one command
+line in a file the user edits. Anything more complex, such as settings to
+ask for, several steps or temporary files, goes in a script the command
+runs. Theia then needs no parameter forms, pipelines or template logic.
 
 * **The tools file:** `tools.toml` in the config folder, next to
   `library.txt` (`%APPDATA%\Theia`, `~/.config/theia`). Each machine keeps
@@ -334,12 +337,12 @@ parameter forms, pipelines or template logic.
   ```toml
   [[tool]]
   name = "Ultra HDR to share"
-  command = "hdrshot-cli --hdr --format ultrahdr --sdr-white 203 --overwrite -o ${output.dir} --name ${output.stem} ${input}"
+  command = "hdrshot-cli --hdr --format ultrahdr --sdr-white 203 --overwrite -o ${output.dir} --name {name} ${input}"
   output = "${input.dir}/conversions-ultra-hdr/${input.stem}.jpg"
 
   [[tool]]
   name = "DLSS 5, keeping HDR"
-  command = "conhost.exe python C:/Users/me/scripts/dlss5_hdr.py ${input} ${output}"
+  command = 'cmd /c start "" /wait python C:/Users/me/scripts/dlss5_hdr.py ${input} ${output}'
   output = "${input.dir}/dlss5/${input.stem}.avif"
 
   [[tool]]
@@ -351,26 +354,28 @@ parameter forms, pipelines or template logic.
 * **Placeholders:** `${input}` is the image's full path, with its parts
   `${input.dir}`, `${input.name}`, `${input.stem}` and `${input.ext}`
   (without the dot). `${output}` and the same parts come from the tool's
-  `output`. `$$` is a
-  literal `$`. The `$` leaves hdrshot's own `--name` pattern, `{name}`,
-  alone. A tool that works on the folder passes `${input.dir}`. There is
-  nothing else: no parameters, steps, conditions or arithmetic.
+  `output`. `$$` is a literal `$`. The `$` leaves hdrshot's own `--name`
+  pattern, `{name}`, alone. A tool that works on the folder passes
+  `${input.dir}`. There is nothing else: no parameters, steps, conditions
+  or arithmetic.
 * **Scripts and terminals:** a script asks for its own settings, in a
   terminal or a window of its own. To give it a terminal, the command opens
-  one, and Theia doesn't know: `conhost.exe python …` on Windows,
-  `konsole --separate -e python3 …` on KDE. Both wait for the script, so
-  Theia still knows when it ends. `wt.exe` returns at once, so a tool
-  started through it must be `detached`.
+  one, and Theia doesn't know: `cmd /c start "" /wait python …` on
+  Windows, `konsole --separate -e python3 …` on KDE. Both wait for the
+  script, so Theia still knows when it ends. `wt.exe` returns at once, so a
+  tool started through it must be `detached`.
 * **No shell:** Theia splits the command into arguments by its quotes
   first, then fills in each placeholder inside its own argument. A path
   with spaces, `'` or `&` stays one argument and can't add more. Backslashes
-  are kept as written, so Windows paths work. The first word is the
+  are kept as written, so Windows paths work; shell-style splitters treat
+  `\` as an escape, so the splitter is Theia's own. The first word is the
   program: a full path, or a name found on PATH.
-* **Running:** on a worker thread, several at once if started so. Theia
-  sets `PYTHONUNBUFFERED=1`, so a script's lines arrive as it prints them.
-  The last line shows while it runs. hdrshot prints one line, input and
-  output, when it is done, so its notice shows only the time until then.
-  Stop ends the process.
+* **Running:** on a worker thread, several at once if started so, in the
+  image's folder. Theia makes the output's folder first, so a script can
+  write straight into it, and sets `PYTHONUNBUFFERED=1` and
+  `PYTHONIOENCODING=utf-8`, so a script's lines arrive as it prints them
+  and a non-English name doesn't stop its `print`. The last line shows
+  while it runs; hdrshot prints one line, when it is done.
 * **Detached tools** start and are left alone: no waiting, no output read,
   no compare. On Linux they start in their own session, so closing the
   terminal Theia was started from doesn't close them.
@@ -379,18 +384,24 @@ parameter forms, pipelines or template logic.
   and `\` and `..`, and ignores letter case on Windows (FR-7.2). It can't
   stop a tool from touching files it wasn't given: hdrshot's
   `--trash-originals` moves the source to the Recycle Bin.
-* **Success** is exit code 0 and the output there. A terminal command
-  passes on its own exit code, not the script's: conhost returned 0 for a
-  command that exited with 3 (measured on 2026-12-06). So the output
-  decides: exit 0 without it says "Finished without writing …", which also
-  covers a script that was cancelled. A non-zero code shows the end of the
-  error output. An output left by an earlier run counts as written.
+* **Success** is exit code 0 and the output written. A terminal command
+  passes on its own exit code, not the script's: `cmd /c start "" /wait`
+  returned 0 for a script that exited with 3 (measured on 2026-12-06). So
+  the output decides: exit 0 without writing it says "Finished without
+  writing …", which also covers a script that was cancelled. A non-zero
+  code shows the end of the error output. Written means the output's size,
+  modified time or change time differs from before the run. hdrshot gives
+  its file the input's modified time, so only the change time, which every
+  write moves (`ctime` on Linux, NTFS's change time on Windows), tells a
+  rerun that wrote the same size. A FAT drive has no change time, so there
+  such a rerun reads as not written.
 * **Compare** (FR-7.3) is a button on the finished notice. It marks the
-  image and its output and opens compare. An output that is a whole
-  multiple of the source's size, such as an upscale, gets the scale in
-  compare that lines the two up.
-* **Ready-made tools** (FR-7.4): with no tools file, Theia writes one with
-  the two hdrshot commands from
+  image and its output and splits them, the output on the right. Once both
+  are read, the smaller is scaled up by a whole multiple, such as an
+  upscale's, unless its alignment was already changed. When the comparison
+  has room for only one of the two, it marks neither.
+* **Ready-made tools** (FR-7.4): started without a tools file, Theia writes
+  one with the two hdrshot commands from
   [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md): AVIF q98 to keep,
   Ultra HDR with white 203 to share. They run `hdrshot-cli` from PATH;
   otherwise its full path is the one thing to change. They pass
@@ -399,35 +410,64 @@ parameter forms, pipelines or template logic.
   `conversions-ultra-hdr` next to the image, which the user can change.
   hdrshot reads every HDR format Theia does, AVIF and Ultra HDR included,
   so they work on more than JPEG XR captures.
-* **On screen** (approved on 2026-12-06):
-  * **Tools** in the image view's top bar (T), and the same list in the
-    library's right-click menu. Each row says where its output goes, or
-    that the tool opens in its own window. While the menu is open, 1 to 9
-    run a tool. Edit tools… opens Settings.
-  * **The run notice** at the bottom right: while running, the tool, the
-    image, the time and the last line, with Stop; when done, the output
-    with Compare, Open and Show in Explorer; when failed, the exit code and
-    the end of the error output, with Copy output. One notice per run.
-  * **Settings,** new in this step, is a view of its own under the same
-    top bar, not a dialog. The gear opens it and stays lit while it shows;
-    the gear again, Esc or a tab goes back. It has a Tools section:
-    the file's path, with Edit tools file (opens it in the default editor)
-    and Show in Explorer; each tool as read, with its problem if it has
-    one (a line that doesn't parse, an unknown key, a program not found);
-    for the tool picked, the arguments it would get for the current image,
-    each in its own box; and the placeholders. Theia reloads the file when
-    it changes.
-* **Code:** reading the file, splitting, filling in and the checks in
-  `theia-gui/src/tools.rs`, away from the UI so they can be tested; the
-  runs on worker threads; the menu, notice and Settings in
-  `views/tools.rs`. The `toml` crate (MIT or Apache-2.0) reads the file.
-  The splitter is Theia's own, because shell-style splitters treat `\` as
-  an escape.
-* **Tests:** splitting and filling in (spaces, both quotes, `&`, `'`, `$$`,
-  backslashes, an unknown placeholder); an output that is the source
-  refused through `/`, `..` and letter case; errors in the file with their
-  line; a helper program that prints lines, writes an output, or fails
-  with error output; a detached tool not waited for.
+* **On screen,** as the design README shows: Tools (T) in the image view's
+  top bar and in the library's right-click menu, a notice for each run at
+  the bottom right, and Settings, a view of its own behind the gear, with
+  the tools as Theia read them.
+* **Tests:** splitting, filling in and the output checks; problems in the
+  file; real runs through the system's shell (`cmd`, `sh`) that write,
+  fail, stop and outlive the window; and the menu, the notices and
+  Settings, headlessly.
+* **Choices made while building:**
+  * `toml_edit` reads the file, in place of `toml`: it was already in the
+    build (MIT or Apache-2.0), and it keeps each table's place, so a
+    problem names its line.
+  * A Windows path in `"…"` is TOML's trap: a `\` starts a code, so
+    `"C:\Tools"` breaks the file and `"C:\tools"` holds a tab. Theia says so
+    in plain words, in place of TOML's message for the first, and as the
+    tool's problem for the second: any code other than `\\` and `\"` in a
+    command or an output. The ready-made file says to write paths in
+    `'…'`, or with `\\` or `/`.
+  * A tool with a problem is listed with it but doesn't run, from the
+    menu, its number key or the library's menu.
+  * Stop ends the tool and everything it started: on Windows the tool
+    runs in a job object, which Stop ends; on Linux in a process group of
+    its own, sent SIGTERM, then SIGKILL after 2 s. The SIGKILL also goes
+    to what is left when the tool itself ended of SIGTERM but a program it
+    started ignored it, so that program can't go on writing the output.
+  * Theia is a console program on Windows, so a captured tool starts
+    without a window (`CREATE_NO_WINDOW`), and a detached one with a
+    console window of its own (`CREATE_NEW_CONSOLE`). That window stays
+    empty: a detached tool's input and output are empty, so a console
+    program that needs a terminal opens one in its command. On Linux a
+    detached tool calls `setsid`.
+  * `conhost.exe python …`, which the design gave for a terminal, doesn't
+    work from Theia. When its input and output aren't a console, conhost
+    serves them as a pseudo console: it reads the end of Theia's empty
+    input and closes within 80 ms, before the script has run (tried on
+    2026-12-06). `cmd /c start "" /wait python …` opens a console window
+    and waits for it; the empty `""` is the window's title.
+  * When a run is done, the app forgets what it read of the output: the
+    decoded image and the thumbnail, the stored one included, so Compare,
+    Open and the library show the new file. The output's folder is often
+    not the library's, whose watch would catch the change.
+  * Tools still running when Theia's window closes are left to finish:
+    Theia's process stays, without its window, reading what they print
+    until they end. Ended at once, it would end them at their next line,
+    half done: SIGPIPE on Linux, a broken pipe on Windows.
+  * Theia looks at the tools file at most once a second, as it draws,
+    and reads it again when its time changed. Settings asks for a frame
+    each second, so it follows the file while it shows. It writes the
+    ready-made file only at start, or when Edit tools file finds none:
+    deleting the file takes the tools away, and an editor that saves by
+    deleting and writing again never finds Theia's file in its place.
+  * Edit tools file opens the file with the system's app for it; on
+    Windows a `.toml` with no app opens in Notepad, and on Linux
+    `xdg-open` picks the editor. On Windows it sets up COM on its thread
+    first, as the shell's documentation asks.
+  * Compare opened from Settings goes back to the page Settings was
+    opened from. Otherwise, with Settings opened from Compare, going back
+    would bounce between the two and never reach the library.
 * **Left out:** parameters drawn by Theia, steps, several images in one
   run, and tools in the compare view. Scripts cover the first three.
 

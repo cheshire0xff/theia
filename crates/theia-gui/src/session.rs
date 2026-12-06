@@ -15,6 +15,8 @@ pub enum Page {
     Library,
     Image,
     Compare,
+    /// Settings, a view of its own behind the gear (since 2026-12-06).
+    Settings,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -106,6 +108,10 @@ pub struct Session {
     pub compare_tab: CompareTab,
     /// Whether the Images tab lists the folder's images to add.
     pub compare_adding: bool,
+    /// The page Settings was opened from, which leaving it goes back to.
+    pub settings_from: Page,
+    /// The tool Settings shows the arguments of, by its place in the file.
+    pub settings_tool: Option<usize>,
 }
 
 impl Session {
@@ -131,6 +137,8 @@ impl Session {
             compare_details_open: false,
             compare_tab: CompareTab::Inspect,
             compare_adding: false,
+            settings_from: Page::Library,
+            settings_tool: Some(0),
         }
     }
 
@@ -332,10 +340,17 @@ impl Session {
         }
     }
 
-    /// Show the compare view, keeping the page it was opened from.
+    /// Show the compare view, keeping the page it was opened from. Opened
+    /// from Settings, it keeps the page Settings was opened from instead,
+    /// unless that was Compare: going back from Compare to Settings, and
+    /// from Settings to Compare, would never reach the library.
     pub fn show_compare(&mut self) {
-        if self.page != Page::Compare {
-            self.compare_from = self.page;
+        let from = match self.page {
+            Page::Settings => self.settings_from,
+            page => page,
+        };
+        if from != Page::Compare {
+            self.compare_from = from;
         }
         self.page = Page::Compare;
     }
@@ -343,6 +358,57 @@ impl Session {
     /// Go back from the compare view to the page it was opened from.
     pub fn leave_compare(&mut self) {
         self.page = self.compare_from;
+    }
+
+    /// Show Settings, keeping the page it was opened from.
+    pub fn open_settings(&mut self) {
+        if self.page != Page::Settings {
+            self.settings_from = self.page;
+        }
+        self.page = Page::Settings;
+    }
+
+    /// Go back from Settings to the page it was opened from.
+    pub fn leave_settings(&mut self) {
+        if self.page == Page::Settings {
+            self.page = self.settings_from;
+        }
+    }
+
+    /// Compare an image with a tool's output: both marked and split side by
+    /// side. Other marks stay in the comparison. When they differ in size by
+    /// a whole multiple, such as an upscale, the smaller is scaled up to line
+    /// them up once both have been read. Returns whether compare opened.
+    pub fn compare_pair(&mut self, image: &Path, output: &Path) -> bool {
+        let marked = |session: &Self, path: &Path| {
+            session
+                .comparison
+                .as_ref()
+                .is_some_and(|comparison| comparison.contains(path))
+        };
+        // Room for both first, so a full comparison doesn't keep one of
+        // them marked when the other doesn't fit.
+        let to_mark = [image, output]
+            .iter()
+            .filter(|path| !marked(self, path))
+            .count();
+        if self.mark_count() + to_mark > crate::compare::MAX_IMAGES {
+            return false;
+        }
+        for path in [image, output] {
+            if !marked(self, path) && !self.toggle_mark_of(path) {
+                return false;
+            }
+        }
+        let Some(comparison) = self.comparison.as_mut() else {
+            return false;
+        };
+        if !comparison.show_pair(image, output) {
+            return false;
+        }
+        comparison.align_on_load = Some((image.to_owned(), output.to_owned()));
+        self.show_compare();
+        true
     }
 
     /// C: compare the marked images, or with nothing marked, mark the
@@ -711,6 +777,72 @@ mod tests {
         session.toggle_mark_of(&files[0]);
         session.toggle_mark_of(&files[1]);
         assert_eq!(missing(&session, None, &[]), None);
+    }
+
+    #[test]
+    fn settings_go_back_to_where_they_were_opened() {
+        let mut session = session_with(2);
+        session.page = Page::Image;
+        session.open_settings();
+        assert_eq!(session.page, Page::Settings);
+        session.open_settings();
+        session.leave_settings();
+        assert_eq!(session.page, Page::Image);
+    }
+
+    /// Settings opened from Compare, then the Compare tab: going back
+    /// still reaches the page Compare was first opened from.
+    #[test]
+    fn going_back_between_compare_and_settings_ends() {
+        let mut session = session_with(2);
+        session.page = Page::Library;
+        session.show_compare();
+        session.open_settings();
+        session.show_compare();
+        session.leave_compare();
+        assert_eq!(session.page, Page::Library);
+
+        // Settings first: Compare goes back where Settings would have.
+        session.page = Page::Image;
+        session.open_settings();
+        session.show_compare();
+        session.leave_compare();
+        assert_eq!(session.page, Page::Image);
+    }
+
+    /// Compare on a finished tool's notice: the image and its output, as a
+    /// split, with other marks kept.
+    #[test]
+    fn a_tool_output_is_compared_with_its_image() {
+        use crate::compare::Layout;
+        let mut session = session_with(4);
+        session.page = Page::Image;
+        for index in 0..3 {
+            session.toggle_mark_of(&session.files[index].clone());
+        }
+        let image = session.files[1].clone();
+        let output = PathBuf::from("out/01.avif");
+        assert!(session.compare_pair(&image, &output));
+        assert_eq!(session.page, Page::Compare);
+        assert_eq!(session.mark_count(), 4);
+        let comparison = session.comparison.as_ref().unwrap();
+        assert_eq!(comparison.layout_shown(), Layout::Split);
+        let sides = comparison
+            .sides()
+            .map(|index| comparison.images[index].path.clone());
+        assert_eq!(sides, [image.clone(), output.clone()]);
+        assert_eq!(comparison.align_on_load, Some((image, output)));
+
+        // With room for only one of the two, neither is marked.
+        let mut session = session_with(MAX_IMAGES + 1);
+        session.page = Page::Image;
+        for index in 0..MAX_IMAGES - 1 {
+            session.toggle_mark_of(&session.files[index].clone());
+        }
+        let image = session.files[MAX_IMAGES].clone();
+        assert!(!session.compare_pair(&image, Path::new("out/x.avif")));
+        assert_eq!(session.mark_count(), MAX_IMAGES - 1);
+        assert_eq!(session.page, Page::Image);
     }
 
     #[test]

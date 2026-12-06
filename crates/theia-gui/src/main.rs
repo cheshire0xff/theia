@@ -12,6 +12,7 @@ mod library;
 mod loader;
 mod repaint_loop;
 mod reveal;
+mod runs;
 #[cfg(test)]
 mod screenshots;
 mod session;
@@ -19,6 +20,7 @@ mod theme;
 mod thumbs;
 mod timings;
 mod title_bar;
+mod tools;
 mod viewport;
 mod views;
 mod watcher;
@@ -76,7 +78,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             timings: arguments.timings,
         },
     );
-    event_loop.run_app(&mut app)?;
+    let ran = event_loop.run_app(&mut app);
+    // The window is gone; tools still running keep their output read.
+    app.finish_tools();
+    ran?;
 
     Ok(())
 }
