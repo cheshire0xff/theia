@@ -38,6 +38,9 @@ Delete this file when phase 1 is done.
 * Step 10, a tone-curve SDR preview, was added on 2026-12-05 as the last
   step, because clipping shows what an SDR screen loses but not what an
   SDR copy looks like.
+* Step 8 was designed and its mockup approved on 2026-12-06: a tool is a
+  command line in a file, and anything more complex goes in a script.
+  Settings, new with it, is a view of its own behind the gear.
 * Next: step 8.
 
 ## Decisions
@@ -317,8 +320,116 @@ Go to Folder in [design/README.md](design/README.md).
 
 FR-7.1 to FR-7.4
 
-* Commands with argument templates, run without a shell on a worker thread,
-  and the two hdrshot presets. Outputs open in the compare view.
+Designed and approved on 2026-12-06 (the design README has the screens).
+A tool is one command line in a file the user
+edits. Anything more complex, such as settings to ask for, several steps or
+temporary files, goes in a script the command runs. Theia then needs no
+parameter forms, pipelines or template logic.
+
+* **The tools file:** `tools.toml` in the config folder, next to
+  `library.txt` (`%APPDATA%\Theia`, `~/.config/theia`). Each machine keeps
+  its own, so Windows and Linux each name their own programs. A tool has a
+  name, a command, an optional output, and `detached`:
+
+  ```toml
+  [[tool]]
+  name = "Ultra HDR to share"
+  command = "hdrshot-cli --hdr --format ultrahdr --sdr-white 203 --overwrite -o ${output.dir} --name ${output.stem} ${input}"
+  output = "${input.dir}/conversions-ultra-hdr/${input.stem}.jpg"
+
+  [[tool]]
+  name = "DLSS 5, keeping HDR"
+  command = "conhost.exe python C:/Users/me/scripts/dlss5_hdr.py ${input} ${output}"
+  output = "${input.dir}/dlss5/${input.stem}.avif"
+
+  [[tool]]
+  name = "Open in Krita"
+  command = "krita --nosplash ${input}"
+  detached = true
+  ```
+
+* **Placeholders:** `${input}` is the image's full path, with its parts
+  `${input.dir}`, `${input.name}`, `${input.stem}` and `${input.ext}`
+  (without the dot). `${output}` and the same parts come from the tool's
+  `output`. `$$` is a
+  literal `$`. The `$` leaves hdrshot's own `--name` pattern, `{name}`,
+  alone. A tool that works on the folder passes `${input.dir}`. There is
+  nothing else: no parameters, steps, conditions or arithmetic.
+* **Scripts and terminals:** a script asks for its own settings, in a
+  terminal or a window of its own. To give it a terminal, the command opens
+  one, and Theia doesn't know: `conhost.exe python …` on Windows,
+  `konsole --separate -e python3 …` on KDE. Both wait for the script, so
+  Theia still knows when it ends. `wt.exe` returns at once, so a tool
+  started through it must be `detached`.
+* **No shell:** Theia splits the command into arguments by its quotes
+  first, then fills in each placeholder inside its own argument. A path
+  with spaces, `'` or `&` stays one argument and can't add more. Backslashes
+  are kept as written, so Windows paths work. The first word is the
+  program: a full path, or a name found on PATH.
+* **Running:** on a worker thread, several at once if started so. Theia
+  sets `PYTHONUNBUFFERED=1`, so a script's lines arrive as it prints them.
+  The last line shows while it runs. hdrshot prints one line, input and
+  output, when it is done, so its notice shows only the time until then.
+  Stop ends the process.
+* **Detached tools** start and are left alone: no waiting, no output read,
+  no compare. On Linux they start in their own session, so closing the
+  terminal Theia was started from doesn't close them.
+* **The output:** before running, Theia resolves the output path and
+  refuses to run if it is the source. It compares paths after resolving `/`
+  and `\` and `..`, and ignores letter case on Windows (FR-7.2). It can't
+  stop a tool from touching files it wasn't given: hdrshot's
+  `--trash-originals` moves the source to the Recycle Bin.
+* **Success** is exit code 0 and the output there. A terminal command
+  passes on its own exit code, not the script's: conhost returned 0 for a
+  command that exited with 3 (measured on 2026-12-06). So the output
+  decides: exit 0 without it says "Finished without writing …", which also
+  covers a script that was cancelled. A non-zero code shows the end of the
+  error output. An output left by an earlier run counts as written.
+* **Compare** (FR-7.3) is a button on the finished notice. It marks the
+  image and its output and opens compare. An output that is a whole
+  multiple of the source's size, such as an upscale, gets the scale in
+  compare that lines the two up.
+* **Ready-made tools** (FR-7.4): with no tools file, Theia writes one with
+  the two hdrshot commands from
+  [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md): AVIF q98 to keep,
+  Ultra HDR with white 203 to share. They run `hdrshot-cli` from PATH;
+  otherwise its full path is the one thing to change. They pass
+  `--overwrite`, because hdrshot skips an output that exists and still
+  exits with 0. They write into `conversions-avif` and
+  `conversions-ultra-hdr` next to the image, which the user can change.
+  hdrshot reads every HDR format Theia does, AVIF and Ultra HDR included,
+  so they work on more than JPEG XR captures.
+* **On screen** (approved on 2026-12-06):
+  * **Tools** in the image view's top bar (T), and the same list in the
+    library's right-click menu. Each row says where its output goes, or
+    that the tool opens in its own window. While the menu is open, 1 to 9
+    run a tool. Edit tools… opens Settings.
+  * **The run notice** at the bottom right: while running, the tool, the
+    image, the time and the last line, with Stop; when done, the output
+    with Compare, Open and Show in Explorer; when failed, the exit code and
+    the end of the error output, with Copy output. One notice per run.
+  * **Settings,** new in this step, is a view of its own under the same
+    top bar, not a dialog. The gear opens it and stays lit while it shows;
+    the gear again, Esc or a tab goes back. It has a Tools section:
+    the file's path, with Edit tools file (opens it in the default editor)
+    and Show in Explorer; each tool as read, with its problem if it has
+    one (a line that doesn't parse, an unknown key, a program not found);
+    for the tool picked, the arguments it would get for the current image,
+    each in its own box; and the placeholders. Theia reloads the file when
+    it changes.
+* **Code:** reading the file, splitting, filling in and the checks in
+  `theia-gui/src/tools.rs`, away from the UI so they can be tested; the
+  runs on worker threads; the menu, notice and Settings in
+  `views/tools.rs`. The `toml` crate (MIT or Apache-2.0) reads the file.
+  The splitter is Theia's own, because shell-style splitters treat `\` as
+  an escape.
+* **Tests:** splitting and filling in (spaces, both quotes, `&`, `'`, `$$`,
+  backslashes, an unknown placeholder); an output that is the source
+  refused through `/`, `..` and letter case; errors in the file with their
+  line; a helper program that prints lines, writes an output, or fails
+  with error output; a detached tool not waited for.
+* **Left out:** parameters drawn by Theia, steps, several images in one
+  run, and tools in the compare view. Scripts cover the first three.
 
 ### 9. Ultra HDR Gain Maps (Done)
 

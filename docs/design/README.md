@@ -3,7 +3,8 @@
 How the viewer looks and how it is laid out. Approved on 2026-12-03, before
 phase 1 step 3; the compare view was redesigned and approved on 2026-12-04,
 and the library and the top bar later the same day, before step 7. Go to
-folder was approved on 2026-12-05, and gain maps (step 9) the same day. The
+folder was approved on 2026-12-05, and gain maps (step 9) the same day.
+External tools and Settings (step 8) were approved on 2026-12-06. The
 mockups are the "Theia UI mockups" design canvas:
 - Start;
 - the image view, with details, and with images marked for comparing;
@@ -14,7 +15,12 @@ mockups are the "Theia UI mockups" design canvas:
   narrowest window;
 - Go to folder: nothing typed, typing, and a pasted path;
 - gain maps: an Ultra HDR image's Viewing tab with Full gain map, and its
-  Color section.
+  Color section;
+- external tools: the Tools menu, a tool running, done and failed, and
+  Settings.
+
+A calmer image view top bar is on the canvas too, parked on 2026-12-06: the
+bar stays as it is for now.
 
 Its sources are in [mockups/](mockups/) and need the canvas's runtime to
 render.
@@ -71,13 +77,16 @@ Photos. Dark only.
   | faint | `#6a6a6a` | disabled tabs, path separators, the thumbnail spinner |
   | accent | system accent made readable; `#40acff` from Windows' default blue | "what you point at" and what is on |
   | accent fill | accent at 14% | a pressed toggle or selected item |
-  | ok | `#6ccb5f` | the output status dot |
+  | ok | `#6ccb5f` | the output status dot, a finished tool |
+  | warning | `#ffb86b` | the Assumed color badge, a tool's problem |
+  | error | `#ff7b7b` | a failed tool (also the histogram's red) |
 
 - **Accent:** the system's accent where it can be read (Windows), lightened
   until readable on the page. A toggle that is on shows an accent icon on the
   accent fill. Solid accent with black text only for a page's main action
-  (Open folder, Compare in the marking bar), the Compare tab's count and
-  the letters of marked images.
+  (Open folder, Compare in the marking bar and on a finished tool's
+  notice, Edit tools file), the Compare tab's count and the letters of
+  marked images.
 - **Text:** Segoe UI on Windows, loaded from the system's font folder at
   start (its license forbids bundling it). Elsewhere, Inter, bundled under
   the SIL Open Font License. 14 px body, 13 px muted details, 15 px
@@ -129,7 +138,8 @@ Photos. Dark only.
 ## Layout
 
 Three views, Library, Image and Compare, each fill the window under the same
-top bar. Settings opens from the gear at its right end.
+top bar. Settings, opened by the gear at its right end, fills it too (since
+2026-12-06).
 
 ### Top Bar
 
@@ -159,7 +169,7 @@ buttons.
 - **At the right end:**
   - the output (FR-3.2): a green dot and "HDR", or a grey dot and "SDR",
     with the SDR white level in its tooltip;
-  - then Settings, a gear. Settings arrives with external tools in step 8.
+  - then Settings, a gear, lit while Settings shows. See Settings below.
 - **In the narrowest window,** the tabs show only their icons (the library
   stack, an image, a split square), Go to folder's field narrows, becoming
   its icon where there is no room for it, and the output shows only its
@@ -315,7 +325,8 @@ Redesigned and approved on 2026-12-04.
     tile.
   - No Delete: Theia doesn't change files.
 - **Right-click menu:** Open (Enter), Mark or Unmark (M), Show in Explorer,
-  Copy path.
+  Copy path, then the tools, as in the image view's Tools menu (added on
+  2026-12-06).
 - **Thumbnails being made** show a spinner and fade in when ready. A file
   that can't be read gets a tile saying why, such as "Can't read this file:
   it ends early".
@@ -336,7 +347,9 @@ Redesigned and approved on 2026-12-04.
   - Previous and Next; Fit and 1:1 with the zoom in percent;
   - the SDR preview toggle, then Mark for comparing (M): an empty circle,
     which shows the image's letter on the accent while it is marked
-    (changed on 2026-12-04 from a bookmark). Then the Details toggle;
+    (changed on 2026-12-04 from a bookmark). Then Tools (T), a wrench,
+    which opens the Tools menu (added on 2026-12-06), and the Details
+    toggle;
   - the output and Settings at the right end. The Compare tab and C
     compare, so the "Compare 3" chip and the Compare button are gone
     (since 2026-12-04);
@@ -491,6 +504,67 @@ comparison is a few chosen shots, not a folder.
   the layout. Everything a comparison holds is kept per image with this in
   mind.
 
+### External Tools (step 8)
+
+Approved on 2026-12-06. A tool is a command line in `tools.toml`, and
+anything more complex is a script the command runs; the plan's step 8 says
+how they run. Tools work on the image view's image, or a library tile; the
+compare view has none.
+
+- **Tools menu:** Tools (T) in the image view's top bar opens it under the
+  button, 400 points wide, in the field tone with a shadow:
+  - a row per tool, in the file's order: its name, and under it, muted,
+    "Writes to conversions-avif\" or "Opens in its own window" with an
+    arrow-out icon for a detached tool. A keycap at the right numbers it;
+    while the menu is open, 1 to 9 run a tool. Its tooltip is the output's
+    full path;
+  - a line, then Edit tools…, which opens Settings;
+  - T again, Esc or a click elsewhere closes it.
+- **The run notice,** at the bottom right of the image, 440 points wide, in
+  the field tone with a shadow. One per run, stacked:
+  - **Running:** an accent spinner, the tool's name, the image's name, the
+    time so far, and the last line the tool printed in a mono box, with
+    Stop;
+  - **Done:** a green check, "Ultra HDR to share: done in 2.4 s", the
+    output's folder and name (its full path in the tooltip), and Compare
+    (solid accent), Open and Show in Explorer. Exit 0 without the output
+    says "Finished without writing …" instead;
+  - **Failed:** a red ✕ (the error tone), "Upscale 2× failed with exit code
+    1", and the end of the error output in a mono box, with Copy output;
+  - a finished notice closes with its ✕.
+- **Compare** is a button, never opened by itself: it marks the image and
+  its output and opens them as a split. An output in a subfolder, as the
+  ready-made tools write, isn't found by C's pairing of the same name in
+  another format, which looks in the image's own folder; Compare on the
+  notice is the way to it.
+
+### Settings (step 8)
+
+Approved on 2026-12-06, as a view of its own rather than a dialog.
+
+- **Opening it:** the gear at the top bar's right end, in every view, or
+  Edit tools… in the Tools menu. The gear is lit while Settings shows.
+  The gear again, Esc or a tab goes back to where it was opened from.
+- **Top bar:** the tabs, none of them selected, Go to folder's icon, then
+  "Settings"; the output and the lit gear at the right end. A line on the
+  line tone runs under it, as in the library.
+- **The page,** on the page tone, a centred column up to 1120 points wide
+  that scrolls, with one section so far:
+- **Tools,** a 20 px heading and a line saying what tools are and where
+  they run:
+  - the file's path in a field, with Edit tools file (solid accent, opens
+    it in the default editor) and Show in Explorer. Theia reloads the file
+    when it changes;
+  - each tool as read: its name, its command in mono, and its problem in
+    the warning tone if it has one, such as "Not found: krita isn't on PATH.
+    Give its full path." A detached tool has an "Own window" pill;
+  - clicking a tool shows, under it, the arguments it would get for the
+    current image, each in its own box: the program as found on PATH (in
+    the warning tone when it isn't), filled-in placeholders in accent, the
+    rest muted; then its output path;
+  - beside the list, "In a command": the placeholders and the four keys a
+    tool has, and a note that no shell runs the command.
+
 ## Keyboard and Mouse
 
 | Input | Image view | Compare | Library |
@@ -507,8 +581,10 @@ comparison is a few chosen shots, not a folder.
 | P | pin the pixel, with details open | | |
 | M | mark for comparing | | mark the image in the focus ring |
 | Ctrl+click | | | mark |
-| Right-click | | | the tile's menu |
+| Right-click | | | the tile's menu, with the tools |
 | S | SDR preview | SDR preview | |
+| T | the Tools menu | | |
+| 1 to 9 | with the Tools menu open, run a tool | | |
 | E | exposure back to 0 | same | |
 | C | compare the marked images, or the other format or next image | | same, for the image in the focus ring |
 | Space | | flip: the next image | |
@@ -520,9 +596,10 @@ comparison is a few chosen shots, not a folder.
 | Ctrl+P | go to folder | same | same |
 | Drop files | open | add to the comparison | open |
 
-Esc closes Go to folder and leaves full screen, and in compare it leaves
-flip, before it goes back. In the library it closes Go to folder before it
-clears the filter.
+Esc closes Go to folder and the Tools menu and leaves full screen, and in
+compare it leaves flip, before it goes back. In the library it closes Go to
+folder before it clears the filter. In Settings it goes back to where
+Settings was opened from.
 
 ## Step 3 Builds
 
