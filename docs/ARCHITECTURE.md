@@ -137,10 +137,12 @@ the pixels on screen cannot disagree about what an image means.
   changes. Each image can be scaled and offset to line up with the
   others. With nothing marked, it compares an image with its other format,
   such as a converted file against its original.
+* **Settings:** a view of its own behind the gear at the top bar's right
+  end, under the same top bar. Its one section so far is the tools file.
 
 ### Threading
 
-Built in steps 3, 7 and 7b.
+Built in steps 3, 7, 7b and 8.
 
 * **UI thread.** It runs the event loop, egui and GPU submission, and it never
   decodes or reads files.
@@ -166,6 +168,11 @@ Built in steps 3, 7 and 7b.
   it: when it reads only messages for other queues, it goes back to sleep
   without waking the app. The thread stops when the window closes, before
   winit closes the connection.
+* **Tool threads.** Each run of an external tool has a thread per output
+  stream, reading its lines, and one that waits for the process, checking
+  every 100 ms whether Stop was asked. Each new line wakes the UI thread.
+  A detached tool gets one thread, which only waits for it to end, so it
+  doesn't linger as a zombie on Linux.
 * **Statistics threads.** Once an image is decoded, a thread measures its
   histograms and statistics in one parallel pass, so they never hold the
   image back; a 4K capture takes about 12 ms. Show as measures again in the
@@ -289,15 +296,34 @@ scaling is documented in the [README](../README.md).
 
 ### External Tools
 
-**Planned.** The user configures commands that run on the current image or its
-folder. Each run is a child process started on a worker thread, with arguments
-passed directly and never through a shell. Before starting, the viewer
-resolves the output path and refuses to run if it is the source file. When the
-command finishes, its output can open in the compare view against the source.
+Built in step 8. A tool is a command line in `tools.toml`, in the config
+folder next to `library.txt`, and runs on the image view's image or a
+library tile. Anything more complex is a script the command runs.
 
-The default configuration includes two hdrshot commands, one for the AVIF to
-keep and one for the Ultra HDR JPEG to share. Other tools, such as an AI
-enhancer, are added the same way.
+* `tools.rs` reads the file (with `toml_edit`, so a problem names its
+  line), splits a command into words by its quotes, fills in `${input}`,
+  `${output}` and their parts inside each word, and checks the output
+  isn't the image. No shell runs a command, so a path with spaces, `'` or
+  `&` stays one argument. It has no UI, so tests cover it all.
+* `runs.rs` starts a prepared tool in the image's folder and follows it on
+  the tool threads above. Success is exit 0 with the output written: its
+  size, modified time or change time differs from before the run. Stop
+  ends the tool and what it started: a job object on Windows, a process
+  group on Linux. Tools still running when Theia's window closes are
+  left to finish: the process stays, without its window, reading what
+  they print until they end.
+* `views/tools.rs` draws the Tools menu and the run notices, and
+  `views/settings.rs` the Settings view. The app reads the file again
+  when it changes on disk, looking at most once a second. When a run is
+  done, the app forgets the output's decoded image and thumbnails, so it
+  is read again.
+* A finished run's Compare marks the image and its output and splits
+  them. When one is a whole multiple of the other's size, such as an
+  upscale, the smaller is scaled up to line them up once both are read.
+
+Started without a tools file, Theia writes one with two hdrshot
+commands, one for the AVIF to keep and one for the Ultra HDR JPEG to
+share. Other tools, such as an AI enhancer, are added the same way.
 
 ## Conversion
 
@@ -326,7 +352,6 @@ reference.
 
 | Area | Current code | Target | Requirement |
 | --- | --- | --- | --- |
-| External tools | None | Custom commands with an hdrshot preset | FR-7.1 to FR-7.4 |
 | SDR preview | Clips at SDR white | A choice of clipping or hdrshot's SDR tone curve | FR-3.8 |
 
 ## Related Documents

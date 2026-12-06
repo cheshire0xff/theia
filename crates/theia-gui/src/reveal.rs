@@ -1,6 +1,7 @@
 //! Show files in the file manager, selected: Explorer on Windows, with
 //! every file of a folder selected in one window; elsewhere the folder
-//! opened, which is as far as a portable call goes.
+//! opened, which is as far as a portable call goes. Also open a file in
+//! the app the system opens it with, as Edit tools file does.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,92 @@ pub fn show_in_file_manager(paths: Vec<PathBuf>) {
         });
     if let Err(error) = spawned {
         warn!(%error, "the reveal thread did not start");
+    }
+}
+
+/// Open `path` in the app the system opens it with, such as the tools
+/// file in a text editor. Runs on its own thread, like
+/// [`show_in_file_manager`].
+pub fn open_in_default_app(path: PathBuf) {
+    let spawned = std::thread::Builder::new()
+        .name("theia-open".to_owned())
+        .spawn(move || {
+            if let Err(error) = open_with_system(&path) {
+                warn!(path = %path.display(), %error, "could not open in the default app");
+            }
+        });
+    if let Err(error) = spawned {
+        warn!(%error, "the open thread did not start");
+    }
+}
+
+/// Windows: the shell's open verb. A file type without an app, such as
+/// `.toml` on a fresh system, opens in Notepad instead.
+#[cfg(windows)]
+fn open_with_system(path: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    };
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let file: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let verb: Vec<u16> = "open".encode_utf16().chain([0]).collect();
+    // ShellExecute may hand the file to a shell extension, which needs COM
+    // on the calling thread, as Microsoft's documentation of it says.
+    // SAFETY: this thread's own apartment, ended below when it began here.
+    let initialized = unsafe {
+        CoInitializeEx(
+            std::ptr::null(),
+            (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+        )
+    };
+    // SAFETY: NUL-terminated wide strings that outlive the call; null
+    // stands for no window, parameters or folder.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if initialized >= 0 {
+        // SAFETY: balances the successful CoInitializeEx above.
+        unsafe { CoUninitialize() };
+    }
+    // Above 32 means it opened.
+    if result as usize > 32 {
+        return Ok(());
+    }
+    std::process::Command::new("notepad.exe")
+        .arg(path)
+        .spawn()
+        .map(drop)
+}
+
+#[cfg(target_os = "macos")]
+fn open_with_system(path: &Path) -> std::io::Result<()> {
+    std::process::Command::new("open")
+        .arg(path)
+        .spawn()
+        .map(drop)
+}
+
+/// Linux: xdg-open, which asks the desktop (KDE opens text in Kate or
+/// KWrite).
+#[cfg(not(any(windows, target_os = "macos")))]
+fn open_with_system(path: &Path) -> std::io::Result<()> {
+    let status = std::process::Command::new("xdg-open").arg(path).status()?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "xdg-open ended with {status}"
+        )))
     }
 }
 

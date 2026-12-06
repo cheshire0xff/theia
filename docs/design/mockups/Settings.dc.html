@@ -129,9 +129,9 @@ class Component extends DCLogic {
     };
     // The lines of tools.toml.
     const tools = [
-      { name: 'Ultra HDR to share', command: 'hdrshot-cli --hdr --format ultrahdr --sdr-white 203 --overwrite -o ${output.dir} --name ${output.stem} ${input}', output: '${input.dir}/conversions-ultra-hdr/${input.stem}.jpg' },
-      { name: 'AVIF to keep', command: 'hdrshot-cli --hdr --format avif --avif-quality 98 --overwrite -o ${output.dir} --name ${output.stem} ${input}', output: '${input.dir}/conversions-avif/${input.stem}.avif' },
-      { name: 'DLSS 5, keeping HDR', command: 'conhost.exe python C:/Scripts/dlss5_hdr.py ${input} ${output}', output: '${input.dir}/dlss5/${input.stem}.avif' },
+      { name: 'Ultra HDR to share', command: 'hdrshot-cli --hdr --format ultrahdr --sdr-white 203 --overwrite -o ${output.dir} --name {name} ${input}', output: '${input.dir}/conversions-ultra-hdr/${input.stem}.jpg' },
+      { name: 'AVIF to keep', command: 'hdrshot-cli --hdr --format avif --avif-quality 98 --overwrite -o ${output.dir} --name {name} ${input}', output: '${input.dir}/conversions-avif/${input.stem}.avif' },
+      { name: 'DLSS 5, keeping HDR', command: 'cmd /c start "" /wait python C:/Scripts/dlss5_hdr.py ${input} ${output}', output: '${input.dir}/dlss5/${input.stem}.avif' },
       { name: 'Upscale 2×', command: 'python C:/Scripts/upscale.py ${input} ${output} 2', output: '${input.dir}/upscaled/${input.stem}.png' },
       { name: 'SDR to HDR', command: 'python C:/Scripts/sdr_to_pq.py ${input} 203 ${output}', output: '${input.dir}/sdr-to-hdr/${input.stem}.png' },
       { name: 'Open in Krita', command: 'krita --nosplash ${input}', detached: true, problem: "Not found: krita isn't on PATH. Give its full path." }
@@ -139,7 +139,7 @@ class Component extends DCLogic {
     // Programs named without a path, as found on PATH.
     const found = {
       'hdrshot-cli': 'C:\\Tools\\hdrshot-cli.exe',
-      'conhost.exe': 'C:\\Windows\\System32\\conhost.exe',
+      'cmd': 'C:\\Windows\\System32\\cmd.exe',
       python: 'C:\\Python313\\python.exe'
     };
     const selected = this.state.selected ?? 0;

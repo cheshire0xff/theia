@@ -13,6 +13,7 @@ use egui::{
     vec2,
 };
 
+use super::tools::explorer_label;
 use super::top_bar::{self, Tab};
 use super::{Action, Frame, Thumb, ThumbDraw};
 use crate::icons::Icon;
@@ -438,7 +439,7 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
     top_bar::show(
         ui,
         frame,
-        Tab::Library,
+        Some(Tab::Library),
         compare,
         true,
         |_, _| (),
@@ -1158,6 +1159,8 @@ enum TileAction {
     Focus,
     ShowInExplorer,
     Forget,
+    /// Run a tool, by its place in the tools file.
+    RunTool(usize),
 }
 
 /// The tiles in a scrolling grid. Only those on screen are drawn.
@@ -1257,6 +1260,10 @@ fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
                     .push(Action::ShowInExplorer(vec![tile.path().to_owned()]));
             }
             TileAction::Forget => frame.library.forget(tile.path()),
+            TileAction::RunTool(tool) => frame.actions.push(Action::RunTool {
+                tool,
+                input: tile.path().to_owned(),
+            }),
         }
     }
 }
@@ -1502,6 +1509,7 @@ fn image_tile(
     }
 
     let mut action = None;
+    let tools = &frame.tools.tools;
     response.context_menu(|ui| {
         ui.set_width(220.0);
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -1522,6 +1530,20 @@ fn image_tile(
         if menu_item(ui, accent, "Copy path", None, false).clicked() {
             ui.ctx().copy_text(path.display().to_string());
             ui.close();
+        }
+        // The tools, as in the image view's Tools menu (since 2026-12-06).
+        if !tools.is_empty() {
+            menu_separator(ui);
+            for (index, tool) in tools.iter().enumerate() {
+                let item = menu_item(ui, accent, &tool.name, None, false);
+                // A tool with a problem doesn't run; its tooltip says why.
+                if let Some(problem) = &tool.problem {
+                    item.on_hover_text(format!("Can't run: {problem}"));
+                } else if item.clicked() {
+                    action = Some(TileAction::RunTool(index));
+                    ui.close();
+                }
+            }
         }
     });
     if action.is_some() {
@@ -2029,15 +2051,6 @@ fn menu_separator(ui: &mut Ui) {
         rect.center().y,
         Stroke::new(1.0, tone::OUTLINE),
     );
-}
-
-/// What the file manager is called here.
-fn explorer_label() -> &'static str {
-    if cfg!(windows) {
-        "Show in Explorer"
-    } else {
-        "Show in the file manager"
-    }
 }
 
 /// The bar for the marked images, floating at the bottom of a folder of

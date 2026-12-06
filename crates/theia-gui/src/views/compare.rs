@@ -153,7 +153,7 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
     let list = top_bar::show(
         ui,
         frame,
-        Tab::Compare,
+        Some(Tab::Compare),
         compare,
         false,
         |ui, _| {

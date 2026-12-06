@@ -116,6 +116,12 @@ impl Loader {
         }
     }
 
+    /// Drop the stored thumbnail of a file written again with its size and
+    /// modified time unchanged, which the cache would take for the old one.
+    pub fn forget_stored_thumbnail(&self, path: &Path) {
+        std::fs::remove_file(self.shared.cache.entry_path(path)).ok();
+    }
+
     /// Replace the thumbnail queue with `wanted`, most wanted first,
     /// leaving out those being read or made. They wait for every image.
     pub fn request_thumbnails(&self, wanted: Vec<ThumbJob>) {
