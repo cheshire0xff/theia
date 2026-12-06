@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia settings, opened by the gear</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="height: 100vh; display: flex; flex-direction: column; background: #0b0b0b; color: #ffffff; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px; overflow: hidden">
+
+  <header style="min-height: 56px; flex-shrink: 0; box-sizing: border-box; padding: 0 12px 0 8px; border-bottom: 1px solid #212121; display: flex; align-items: center; gap: 8px">
+    <nav aria-label="Views" style="height: 56px; display: flex">
+      <a href="Main.dc.html" title="The library" style="padding: 0 16px; color: #c4c4c4; text-decoration: none; font-size: 15px; display: flex; align-items: center">Library</a>
+      <a href="Image.dc.html" title="The image you were viewing" style="padding: 0 16px; color: #c4c4c4; text-decoration: none; font-size: 15px; display: flex; align-items: center">Image</a>
+      <a href="CompareSplit.dc.html" title="Compare with the next image or its other format (C)" style="padding: 0 16px; color: #c4c4c4; text-decoration: none; font-size: 15px; display: flex; align-items: center">Compare</a>
+    </nav>
+    <button type="button" aria-label="Go to folder (Ctrl+P)" title="Go to folder (Ctrl+P)" style="flex-shrink: 0; width: 40px; height: 40px; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1"></path><path d="m21 21-1.9-1.9"></path><circle cx="17" cy="17" r="3"></circle></svg>
+    </button>
+    <span style="width: 1px; height: 24px; background: #2b2b2b; margin: 0 4px"></span>
+    <h1 style="flex-grow: 1; margin: 0; font-size: 15px; font-weight: 600">Settings</h1>
+    <span title="HDR output · SDR white 203 nits" style="height: 28px; padding: 0 6px; display: flex; align-items: center; gap: 8px; color: #c4c4c4; white-space: nowrap">
+      <span style="width: 8px; height: 8px; border-radius: 4px; background: #6ccb5f"></span>
+      HDR
+    </span>
+    <a href="Image.dc.html" aria-label="Close settings (Esc)" title="Close settings, back to where you were (Esc)" style="width: 40px; height: 40px; border-radius: 4px; background: rgba(64, 172, 255, 0.14); color: #40acff; display: flex; align-items: center; justify-content: center">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+    </a>
+  </header>
+
+  <main style="flex-grow: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin">
+      <div style="max-width: 1120px; margin: 0 auto; box-sizing: border-box; padding: 28px 32px 48px; display: flex; flex-wrap: wrap; gap: 32px">
+        <section aria-labelledby="tools-title" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <h2 id="tools-title" style="margin: 0; font-size: 20px; font-weight: 600">Tools</h2>
+            <p style="margin: 0; color: #c4c4c4; line-height: 20px">Tools run on the image you're viewing, from Tools (T) in the image view or the library's right-click menu. Each is a command line in a file you edit, and Theia reloads it when you save. For anything more, such as asking for settings or running several programs, write a script and run it from the command.</p>
+          </div>
+
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+            <span title="The tools file" style="flex: 1 1 360px; min-width: 0; height: 34px; box-sizing: border-box; padding: 0 12px; border-radius: 4px; background: #1c1c1c; color: #c4c4c4; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; display: flex; align-items: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">C:\Users\fanta\AppData\Roaming\Theia\tools.toml</span>
+            <button type="button" title="Open tools.toml in its default editor" style="height: 34px; padding: 0 16px; border: 0; border-radius: 4px; background: #40acff; color: #0b0b0b; font: inherit; font-weight: 600; cursor: pointer">Edit tools file</button>
+            <button type="button" title="Show tools.toml in its folder" style="height: 34px; padding: 0 8px; border: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Show in Explorer</button>
+          </div>
+
+          <div role="list" aria-label="The tools in the file" style="display: flex; flex-direction: column; gap: 2px">
+            <sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
+              <div role="listitem" style="border-radius: 6px; background: {{r.bg}}">
+                <button type="button" onClick="{{r.pick}}" aria-expanded="{{r.expanded}}" title="{{r.hint}}" style="width: 100%; min-height: 52px; box-sizing: border-box; padding: 8px 12px; border: 0; background: transparent; color: #ffffff; font: inherit; text-align: left; display: flex; align-items: center; gap: 12px; cursor: pointer">
+                  <span style="flex: 0 0 168px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{r.name}}</span>
+                  <span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                    <span style="color: #c4c4c4; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{r.command}}</span>
+                    <sc-if value="{{r.hasProblem}}" hint-placeholder-val="{{false}}">
+                      <span style="color: #ffb86b; font-size: 13px; display: flex; align-items: center; gap: 6px">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>
+                        {{r.problem}}
+                      </span>
+                    </sc-if>
+                  </span>
+                  <sc-if value="{{r.detached}}" hint-placeholder-val="{{false}}">
+                    <span title="detached = true: Theia starts it and doesn't wait" style="height: 22px; flex-shrink: 0; padding: 0 10px; border-radius: 11px; background: #2b2b2b; color: #c4c4c4; font-size: 12px; font-weight: 600; display: flex; align-items: center; white-space: nowrap">Own window</span>
+                  </sc-if>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; transform: {{r.chevron}}"><path d="m9 18 6-6-6-6"></path></svg>
+                </button>
+                <sc-if value="{{r.expanded}}" hint-placeholder-val="{{false}}">
+                  <div style="padding: 0 40px 16px 192px; display: flex; flex-direction: column; gap: 10px">
+                    <span style="color: #c4c4c4; font-size: 13px">For {{file}}, it runs:</span>
+                    <div aria-label="The arguments, one per box" style="display: flex; flex-wrap: wrap; gap: 6px">
+                      <sc-for list="{{r.args}}" as="a" hint-placeholder-count="8">
+                        <span title="{{a.hint}}" style="max-width: 100%; box-sizing: border-box; padding: 3px 8px; border-radius: 4px; background: #1c1c1c; color: {{a.color}}; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere">{{a.text}}</span>
+                      </sc-for>
+                    </div>
+                    <span style="color: #c4c4c4; font-size: 13px">{{r.outputNote}} <span style="color: #ffffff; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace">{{r.outputPath}}</span></span>
+                  </div>
+                </sc-if>
+              </div>
+            </sc-for>
+          </div>
+        </section>
+
+        <aside aria-labelledby="placeholders-title" style="flex: 1 1 280px; padding-top: 6px; display: flex; flex-direction: column; gap: 12px">
+          <h3 id="placeholders-title" style="margin: 0; font-size: 15px; font-weight: 600">In a command</h3>
+          <div style="display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 16px; row-gap: 8px; font-size: 13px; line-height: 18px">
+            <sc-for list="{{placeholders}}" as="p" hint-placeholder-count="7">
+              <span style="color: #40acff; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace">{{p.code}}</span>
+              <span style="color: #c4c4c4">{{p.text}}</span>
+            </sc-for>
+          </div>
+          <span style="height: 1px; margin: 4px 0; background: #212121"></span>
+          <div style="display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 16px; row-gap: 8px; font-size: 13px; line-height: 18px">
+            <sc-for list="{{keys}}" as="k" hint-placeholder-count="4">
+              <span style="color: #ffffff; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace">{{k.code}}</span>
+              <span style="color: #c4c4c4">{{k.text}}</span>
+            </sc-for>
+          </div>
+          <p style="margin: 0; color: #c4c4c4; font-size: 13px; line-height: 18px">No shell runs the command. Quotes keep words together, and a filled-in path stays one argument, spaces and all.</p>
+        </aside>
+      </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const accent = '#40acff';
+    const folder = 'D:\\Pictures\\NVIDIA\\Cyberpunk 2077';
+    const file = 'Screenshot 2026.11.28 - 21.14.03.62.jxr';
+    const parts = (full) => {
+      const cut = full.lastIndexOf('\\');
+      const name = full.slice(cut + 1);
+      const dot = name.lastIndexOf('.');
+      return { path: full, dir: full.slice(0, cut), name, stem: name.slice(0, dot), ext: name.slice(dot + 1) };
+    };
+    const input = parts(folder + '\\' + file);
+    // Fills ${input}, ${output} and their parts into one word; the word stays one argument.
+    const fill = (word, output) => {
+      let filled = false;
+      const text = word.replace(/\$\{(input|output)(?:\.(dir|name|stem|ext))?\}/g, (_, base, part) => {
+        filled = true;
+        const from = base === 'input' ? input : output;
+        return from[part ?? 'path'];
+      });
+      return { text, filled };
+    };
+    // The lines of tools.toml.
+    const tools = [
+      { name: 'Ultra HDR to share', command: 'hdrshot-cli --hdr --format ultrahdr --sdr-white 203 --overwrite -o ${output.dir} --name ${output.stem} ${input}', output: '${input.dir}/conversions-ultra-hdr/${input.stem}.jpg' },
+      { name: 'AVIF to keep', command: 'hdrshot-cli --hdr --format avif --avif-quality 98 --overwrite -o ${output.dir} --name ${output.stem} ${input}', output: '${input.dir}/conversions-avif/${input.stem}.avif' },
+      { name: 'DLSS 5, keeping HDR', command: 'conhost.exe python C:/Scripts/dlss5_hdr.py ${input} ${output}', output: '${input.dir}/dlss5/${input.stem}.avif' },
+      { name: 'Upscale 2×', command: 'python C:/Scripts/upscale.py ${input} ${output} 2', output: '${input.dir}/upscaled/${input.stem}.png' },
+      { name: 'SDR to HDR', command: 'python C:/Scripts/sdr_to_pq.py ${input} 203 ${output}', output: '${input.dir}/sdr-to-hdr/${input.stem}.png' },
+      { name: 'Open in Krita', command: 'krita --nosplash ${input}', detached: true, problem: "Not found: krita isn't on PATH. Give its full path." }
+    ];
+    // Programs named without a path, as found on PATH.
+    const found = {
+      'hdrshot-cli': 'C:\\Tools\\hdrshot-cli.exe',
+      'conhost.exe': 'C:\\Windows\\System32\\conhost.exe',
+      python: 'C:\\Python313\\python.exe'
+    };
+    const selected = this.state.selected ?? 0;
+    const rows = tools.map((t, i) => {
+      const outputPath = t.output ? fill(t.output, null).text.replace(/\//g, '\\') : '';
+      const output = t.output ? parts(outputPath) : null;
+      const args = t.command.split(' ').map((word, k) => {
+        if (k === 0) {
+          const path = found[word];
+          return {
+            text: path ?? word,
+            color: path ? '#ffffff' : '#ffb86b',
+            hint: path ? 'The program: ' + word + ', found on PATH' : 'The program: not found'
+          };
+        }
+        const f = fill(word, output);
+        return { text: f.text, color: f.filled ? accent : '#c4c4c4', hint: f.filled ? 'Filled in from ' + word : 'As written' };
+      });
+      const expanded = i === selected;
+      return {
+        name: t.name,
+        command: t.command,
+        hint: t.name + ': show the arguments it gets',
+        detached: !!t.detached,
+        hasProblem: !!t.problem,
+        problem: t.problem ?? '',
+        args,
+        outputNote: t.detached ? 'Theia starts it and doesn\'t wait, so there is no output to compare.' : 'Output',
+        outputPath,
+        expanded,
+        bg: expanded ? '#151515' : 'transparent',
+        chevron: expanded ? 'rotate(90deg)' : 'none',
+        pick: () => this.setState({ selected: expanded ? -1 : i })
+      };
+    });
+    return {
+      file,
+      rows,
+      placeholders: [
+        { code: '${input}', text: "The image's full path" },
+        { code: '${input.dir}', text: 'Its folder' },
+        { code: '${input.name}', text: 'Its file name' },
+        { code: '${input.stem}', text: 'Its name without the extension' },
+        { code: '${input.ext}', text: 'Its extension, without the dot' },
+        { code: '${output} …', text: "The same, for the tool's output" },
+        { code: '$$', text: 'A $ sign' }
+      ],
+      keys: [
+        { code: 'name', text: 'The name in the Tools menu' },
+        { code: 'command', text: 'The program, then its arguments' },
+        { code: 'output', text: 'Where it writes: compare opens it, and Theia never lets it be the image itself' },
+        { code: 'detached', text: 'true for apps with their own window: Theia starts them and doesn\'t wait' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

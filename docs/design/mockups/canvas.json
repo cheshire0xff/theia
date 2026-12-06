@@ -217,6 +217,69 @@
       "x": 1520,
       "y": 7200,
       "title": "Image view, an Ultra HDR image, Image tab: Color says how strong the gain map is, the headroom it needs to apply in full (its HDR capacity), and how much of it shows on this display"
+    },
+    "ImageTools.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Tools (T) in the image view: the lines of tools.toml, each saying where its output goes; 1 to 6 run one while the menu is open; Edit tools… opens Settings",
+      "w": 1440,
+      "x": 0,
+      "y": 8700
+    },
+    "ImageToolRunning.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "A tool running: the notice at the bottom right shows the time and the last line the tool printed, with Stop",
+      "w": 1440,
+      "x": 1520,
+      "y": 8700
+    },
+    "ImageToolDone.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "A tool done: Compare marks the image and its output and opens compare; Open and Show in Explorer",
+      "w": 1440,
+      "x": 3040,
+      "y": 8700
+    },
+    "ImageToolFailed.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "A tool failed: the exit code and the end of its error output (this script's Pillow can't read JPEG XR)",
+      "w": 1440,
+      "x": 4560,
+      "y": 8700
+    },
+    "Settings.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Settings, opened by the gear: a view of its own under the same top bar, with the gear lit; the gear, Esc or a tab leaves it. Tools: the tools file with Edit tools file; each tool as read, with its problem; the arguments the picked tool gets for this image, each in its own box; what a command can hold",
+      "w": 1440,
+      "x": 6080,
+      "y": 8700
+    },
+    "ImageBarNow.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "The top bar as it is, with exposure and SDR preview on: it wraps onto a second row at 1440 points",
+      "w": 1440,
+      "x": 0,
+      "y": 10200
+    },
+    "ImageBarCalm.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Calmer: Previous and Next on the image's edges, one zoom button that switches Fit and 1:1, and the lit SDR toggle in place of the SDR preview chip",
+      "w": 1440,
+      "x": 1520,
+      "y": 10200
     }
   },
   "createdOnFiles": {
@@ -256,6 +319,20 @@
       "text": "Gain maps, step 9, approved on 2026-12-05",
       "x": 0,
       "y": 6900
+    },
+    "tools": {
+      "kind": "title1",
+      "maxW": 7520,
+      "text": "External tools and Settings, step 8, approved on 2026-12-06",
+      "x": 0,
+      "y": 8400
+    },
+    "topbar": {
+      "kind": "title1",
+      "maxW": 3040,
+      "text": "A calmer image view top bar: parked on 2026-12-06, the bar stays as it is for now",
+      "x": 0,
+      "y": 9900
     }
   },
   "order": [
@@ -282,7 +359,14 @@
     "LibraryGoToSearch.dc.html",
     "LibraryGoToPath.dc.html",
     "ImageGainMap.dc.html",
-    "ImageGainMapColor.dc.html"
+    "ImageGainMapColor.dc.html",
+    "ImageTools.dc.html",
+    "ImageToolRunning.dc.html",
+    "ImageToolDone.dc.html",
+    "ImageToolFailed.dc.html",
+    "Settings.dc.html",
+    "ImageBarNow.dc.html",
+    "ImageBarCalm.dc.html"
   ],
   "pages": [],
   "title": "Theia UI mockups"
