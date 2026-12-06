@@ -41,14 +41,19 @@ a{color:#40acff}a:hover{color:#7cc6ff}
           </sc-if>
           <sc-if value="{{wide}}" hint-placeholder-val="{{true}}">Image</sc-if>
         </span>
-        <span aria-disabled="true" title="Compare: open an image first" style="padding: 0 {{tabPad}}px; color: #6a6a6a; font-size: 15px; display: flex; align-items: center">
+      </sc-if>
+      <sc-if value="{{compareOff}}" hint-placeholder-val="{{false}}">
+        <span aria-disabled="true" title="{{compareFaintHint}}" style="padding: 0 {{tabPad}}px; color: #6a6a6a; font-size: 15px; display: flex; align-items: center; gap: 8px">
           <sc-if value="{{narrow}}" hint-placeholder-val="{{false}}">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-label="Compare"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M12 3v18"></path></svg>
           </sc-if>
           <sc-if value="{{wide}}" hint-placeholder-val="{{true}}">Compare</sc-if>
+          <sc-if value="{{hasMarks}}" hint-placeholder-val="{{false}}">
+            <span style="min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 6px; border-radius: 10px; background: #6a6a6a; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{markCount}}</span>
+          </sc-if>
         </span>
       </sc-if>
-      <sc-if value="{{imageOpen}}" hint-placeholder-val="{{true}}">
+      <sc-if value="{{compareOn}}" hint-placeholder-val="{{true}}">
         <a class="tab" href="{{compareHref}}" title="{{compareHint}}" style="padding: 0 {{tabPad}}px; color: #c4c4c4; text-decoration: none; font-size: 15px; display: flex; align-items: center; gap: 8px">
           <sc-if value="{{narrow}}" hint-placeholder-val="{{false}}">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-label="Compare"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M12 3v18"></path></svg>
@@ -712,6 +717,14 @@ class Component extends DCLogic {
       showBar: inGame && marks.length > 0,
       clearMarks: () => this.setState({ marks: [] }),
       compareHref: marks.length > 0 ? 'Compare.dc.html' : 'CompareSplit.dc.html',
+      // Compare is faint when a click would do nothing (since 2026-12-06):
+      // in Home and the folders above the games, which have no images to
+      // focus, unless two are marked.
+      compareOn: marks.length >= 2 || (inGame && !isStart),
+      compareOff: !(marks.length >= 2 || (inGame && !isStart)),
+      compareFaintHint: marks.length === 1
+        ? 'Compare: select an image in a folder to compare with the marked one'
+        : 'Compare: select an image in a folder, or mark two (M)',
       compareHint: marks.length > 0
         ? 'Compare: ' + marks.length + ' marked images (C)'
         : 'Compare the image in the ring with its other format or the next one (C)',

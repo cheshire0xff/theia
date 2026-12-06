@@ -94,12 +94,15 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
 fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>) {
     let accent = frame.accent;
     let heading = Heading::of(frame);
-    let marks = frame.session.mark_count();
+    let compare = top_bar::Compare {
+        marks: frame.session.mark_count(),
+        missing: frame.session.start_comparing_missing(),
+    };
     top_bar::show(
         ui,
         frame,
         Tab::Image,
-        marks,
+        compare,
         false,
         |ui, _| heading.show(ui),
         |ui, frame, _| {

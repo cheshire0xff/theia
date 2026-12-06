@@ -17,6 +17,7 @@ use super::top_bar::{self, Tab};
 use super::{Action, Frame, Thumb, ThumbDraw};
 use crate::icons::Icon;
 use crate::library::{self, FolderTile, ImageFile, Kind, Place, Sort, TILE_WIDTHS};
+use crate::session::Missing;
 use crate::theme::{self, Accent, tone};
 use crate::viewport::Area;
 use crate::widgets;
@@ -352,12 +353,25 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>, tiles: &Tiles) {
 /// with the focused image as the current one among the images shown.
 pub(super) fn compare(frame: &mut Frame<'_>) {
     let files = Tiles::of(frame).image_paths();
-    let current = frame
+    let current = focused_image(frame, &files);
+    frame.session.compare_at(current.as_deref(), &files);
+}
+
+/// Why [`compare`] would not open the compare view, such as in Home, which
+/// has no images, or None when it would.
+fn compare_missing(frame: &Frame<'_>, tiles: &Tiles) -> Option<Missing> {
+    let files = tiles.image_paths();
+    let current = focused_image(frame, &files);
+    frame.session.compare_missing(current.as_deref(), &files)
+}
+
+/// The focused tile, when it is one of `files`.
+fn focused_image(frame: &Frame<'_>, files: &[PathBuf]) -> Option<PathBuf> {
+    frame
         .library
         .focus
         .clone()
-        .filter(|focus| files.contains(focus));
-    frame.session.compare_at(current.as_deref(), &files);
+        .filter(|focus| files.contains(focus))
 }
 
 /// The tile a row down or up, in the same column where there is one: the
@@ -415,14 +429,17 @@ fn open(frame: &mut Frame<'_>, tiles: &Tiles, tile: &Tile) {
 
 fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
     let accent = frame.accent;
-    let marks = frame.session.mark_count();
+    let compare = top_bar::Compare {
+        marks: frame.session.mark_count(),
+        missing: compare_missing(frame, tiles),
+    };
     let count = count_text(frame, tiles);
     let making = frame.making;
     top_bar::show(
         ui,
         frame,
         Tab::Library,
-        marks,
+        compare,
         true,
         |_, _| (),
         |ui, frame, narrow| {
@@ -2388,6 +2405,20 @@ mod tests {
         session.page = Page::Library;
         session.toggle_mark_of(&images[0]);
         let thumbs = HashMap::new();
+        // In Home, Compare in the top bar is faint: there is no image to
+        // compare with the marked one, though one was viewed before.
+        library.place = Place::Home;
+        {
+            let frame = Frame::test(&mut session, &mut library, &thumbs);
+            let tiles = Tiles::of(&frame);
+            assert_eq!(compare_missing(&frame, &tiles), Some(Missing::Image));
+        }
+        library.place = Place::Folder(folder.clone());
+        {
+            let frame = Frame::test(&mut session, &mut library, &thumbs);
+            let tiles = Tiles::of(&frame);
+            assert_eq!(compare_missing(&frame, &tiles), None);
+        }
         compare(&mut Frame::test(&mut session, &mut library, &thumbs));
         assert_eq!(session.page, Page::Compare);
         assert_eq!(session.marks(), [images[0].as_path(), images[2].as_path()]);

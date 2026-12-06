@@ -358,23 +358,16 @@ impl Session {
     /// C with `current` as the current image among `files`, such as the
     /// library's focus ring in its folder.
     pub fn compare_at(&mut self, current: Option<&Path>, files: &[PathBuf]) -> bool {
-        let partner = current.and_then(|current| partner(current, files));
-        match self.marks().as_slice() {
-            [] => {
-                if let (Some(current), Some(partner)) = (current, partner) {
-                    self.comparison = Comparison::new([current.to_owned(), partner]);
+        let Ok(added) = self.to_mark(current, files) else {
+            return false;
+        };
+        match self.comparison.as_mut() {
+            Some(comparison) => {
+                for path in added {
+                    comparison.add(path);
                 }
             }
-            [marked] => {
-                let other = match current {
-                    Some(current) if current != *marked => Some(current.to_owned()),
-                    _ => partner,
-                };
-                if let (Some(other), Some(comparison)) = (other, self.comparison.as_mut()) {
-                    comparison.add(other);
-                }
-            }
-            _ => {}
+            None => self.comparison = Comparison::new(added),
         }
         let comparing = self.mark_count() >= 2;
         if comparing {
@@ -382,6 +375,46 @@ impl Session {
         }
         comparing
     }
+
+    /// Why C would not open the compare view, or None when it would, so
+    /// that Compare in the top bar is faint, with a tooltip saying what is
+    /// missing, when a click would do nothing.
+    pub fn compare_missing(&self, current: Option<&Path>, files: &[PathBuf]) -> Option<Missing> {
+        self.to_mark(current, files).err()
+    }
+
+    /// [`Self::compare_missing`] for C in the image view.
+    pub fn start_comparing_missing(&self) -> Option<Missing> {
+        self.compare_missing(self.current(), &self.files)
+    }
+
+    /// What C marks before comparing: the current image and its partner
+    /// with nothing marked, one more image with one marked, nothing with
+    /// two or more.
+    fn to_mark(&self, current: Option<&Path>, files: &[PathBuf]) -> Result<Vec<PathBuf>, Missing> {
+        let partner = current.and_then(|current| partner(current, files));
+        let marks = self.marks();
+        if marks.len() >= 2 {
+            return Ok(Vec::new());
+        }
+        let current = current.ok_or(Missing::Image)?;
+        match marks.as_slice() {
+            [marked] if current != *marked => Ok(vec![current.to_owned()]),
+            [_] => Ok(vec![partner.ok_or(Missing::Partner)?]),
+            _ => Ok(vec![current.to_owned(), partner.ok_or(Missing::Partner)?]),
+        }
+    }
+}
+
+/// Why C can't open the compare view.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Missing {
+    /// No current image, such as in the library's Home or with no image
+    /// tile focused.
+    Image,
+    /// The current image has nothing to be compared with: it is alone in
+    /// its folder.
+    Partner,
 }
 
 /// The image to compare `current` with when nothing else is marked: the
@@ -645,6 +678,39 @@ mod tests {
         assert!(!session.start_comparing());
         assert_eq!(session.page, Page::Image);
         assert!(session.comparison.is_none());
+        assert_eq!(session.start_comparing_missing(), Some(Missing::Partner));
+    }
+
+    /// Compare in the top bar is faint exactly when C would do nothing,
+    /// and says why.
+    #[test]
+    fn compare_missing_says_what_c_would_do() {
+        let mut session = session_with(3);
+        let files = session.files.clone();
+        let first = Some(files[0].as_path());
+        let missing =
+            |session: &Session, current, files: &[PathBuf]| session.compare_missing(current, files);
+        // Home: no images and no focus, with nothing or one marked.
+        assert_eq!(missing(&session, None, &[]), Some(Missing::Image));
+        session.toggle_mark_of(&files[0]);
+        assert_eq!(missing(&session, None, &[]), Some(Missing::Image));
+        // One marked and focused, with a partner beside it.
+        assert_eq!(missing(&session, first, &files), None);
+        // One marked and alone in its folder.
+        assert_eq!(
+            missing(&session, first, &files[..1]),
+            Some(Missing::Partner)
+        );
+        session.clear_marks();
+        assert_eq!(missing(&session, first, &files), None);
+        assert_eq!(
+            missing(&session, first, &files[..1]),
+            Some(Missing::Partner)
+        );
+        // Two marked: the comparison opens wherever C is pressed.
+        session.toggle_mark_of(&files[0]);
+        session.toggle_mark_of(&files[1]);
+        assert_eq!(missing(&session, None, &[]), None);
     }
 
     #[test]
