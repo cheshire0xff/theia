@@ -6,7 +6,7 @@ use egui::{
 };
 
 use super::top_bar::{self, Tab};
-use super::{Action, Current, Frame, details, tools};
+use super::{Action, Current, Frame, details, recycle, tools};
 use crate::folder;
 use crate::icons::Icon;
 use crate::inspect;
@@ -93,6 +93,9 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
             tools::run(frame, index);
         }
     }
+    if !focused && pressed(Key::Delete) {
+        recycle::move_current(frame);
+    }
     let session = &mut *frame.session;
     // Pins only while the details show them, so none are added unseen.
     if session.details_open
@@ -145,6 +148,7 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>) {
                 session.details_open = !session.details_open;
             }
             tools::menu_button(ui, frame);
+            recycle::button(ui, frame);
             let session = &mut *frame.session;
             let letter = session
                 .current()

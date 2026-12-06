@@ -10,6 +10,7 @@ mod indexer;
 mod inspect;
 mod library;
 mod loader;
+mod recycle;
 mod repaint_loop;
 mod reveal;
 mod runs;

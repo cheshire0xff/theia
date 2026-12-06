@@ -33,6 +33,7 @@ use crate::gpu::{self, FrameDraw, Gpu, ImageDraw};
 use crate::indexer::Indexer;
 use crate::library::{Library, Place};
 use crate::loader::{Analyzer, LoadedImage, Loader, Measured, ThumbJob, Thumbed};
+use crate::recycle::{Done, Recycle};
 use crate::repaint_loop::{self, RepaintLoop};
 use crate::runs::Runs;
 use crate::session::{Page, Session};
@@ -73,6 +74,8 @@ pub enum AppEvent {
     DisplayChanged,
     /// A tool's run printed a line or ended.
     Ran,
+    /// Images were moved to the Recycle Bin, or put back.
+    Recycled,
 }
 
 /// A decoded image, uploaded and ready to show, or why it can't be.
@@ -209,6 +212,8 @@ struct Running {
     tools_checked: Instant,
     /// The tools running and their notices.
     runs: Runs,
+    /// Moves to the Recycle Bin, and the last one's notice (FR-4.5).
+    recycle: Recycle,
 }
 
 impl ApplicationHandler<AppEvent> for App {
@@ -300,6 +305,12 @@ impl ApplicationHandler<AppEvent> for App {
                 proxy.send_event(AppEvent::Ran).ok();
             }
         }));
+        let proxy = Mutex::new(self.proxy.clone());
+        let recycle = Recycle::new(Arc::new(move || {
+            if let Ok(proxy) = proxy.lock() {
+                proxy.send_event(AppEvent::Recycled).ok();
+            }
+        }));
         let index_asked = library.opened.clone();
         let mut running = Running {
             gpu,
@@ -343,6 +354,7 @@ impl ApplicationHandler<AppEvent> for App {
             tools,
             tools_checked: Instant::now(),
             runs,
+            recycle,
         };
         if let Some(path) = self.options.open_at_start.take() {
             running.open(&path);
@@ -441,6 +453,7 @@ impl ApplicationHandler<AppEvent> for App {
             }
             AppEvent::DisplayChanged => running.check_display(),
             AppEvent::Ran => running.redraw("tool"),
+            AppEvent::Recycled => running.redraw("recycled"),
         }
     }
 
@@ -565,14 +578,16 @@ impl Running {
             return;
         };
         // A file written again since its thumbnail was made: make it again,
-        // and read the image again rather than show what it was.
+        // and read the image again rather than show what it was. So too a
+        // file that was missing when its thumbnail was asked for, such as
+        // one put back from the Recycle Bin.
         let mut rewritten = false;
         for image in &listing.images {
-            if self
-                .thumb_stamps
-                .get(&image.path)
-                .is_some_and(|stamp| (stamp.size, stamp.modified) != (image.size, image.modified))
-            {
+            let changed = match self.thumb_stamps.get(&image.path) {
+                Some(stamp) => (stamp.size, stamp.modified) != (image.size, image.modified),
+                None => matches!(self.thumbs.get(&image.path), Some(Thumb::Failed(_))),
+            };
+            if changed {
                 self.forget_thumbnail(&image.path);
                 rewritten |= self.images.remove(&image.path).is_some();
                 self.image_used.remove(&image.path);
@@ -1002,6 +1017,7 @@ impl Running {
         self.settle_alignment();
         self.check_tools();
         self.forget_written();
+        self.follow_recycled();
 
         let wanted_before = self.session.wanted();
         let raw_input = self.egui_state.take_egui_input(&self.gpu.window);
@@ -1028,6 +1044,7 @@ impl Running {
         };
         let making = self.making();
         let runs = self.runs.views();
+        let recycled = self.recycle.notice().cloned();
         let mut view = views::Frame {
             session: &mut self.session,
             library: &mut self.library,
@@ -1048,6 +1065,7 @@ impl Running {
             notice: self.notice.as_deref(),
             tools: &self.tools,
             runs: &runs,
+            recycled: recycled.as_ref(),
             actions: Vec::new(),
             image_area: None,
             compared,
@@ -1301,6 +1319,10 @@ impl Running {
                     reveal::open_in_default_app(path.clone());
                 }
             }
+            Action::MoveToBin(paths) => self.recycle.move_to_bin(paths, false),
+            Action::AlsoMoveToBin(path) => self.recycle.move_to_bin(vec![path], true),
+            Action::PutBack => self.recycle.put_back(),
+            Action::DismissRecycled => self.recycle.dismiss(),
         }
         self.redraw("action");
     }
@@ -1340,6 +1362,33 @@ impl Running {
         }
         if forgot {
             self.request_wanted();
+        }
+    }
+
+    /// Follow moves to the Recycle Bin: moved images leave the views and
+    /// the caches, and Undo shows the image again in the image view.
+    fn follow_recycled(&mut self) {
+        for done in self.recycle.take_done() {
+            match done {
+                Done::Moved(paths) => {
+                    self.session.remove_files(&paths);
+                    for path in &paths {
+                        self.forget_thumbnail(path);
+                        self.images.remove(path);
+                        self.image_used.remove(path);
+                    }
+                    self.request_wanted();
+                }
+                Done::PutBack(paths) => {
+                    if self.session.page == Page::Image
+                        && let Some(first) = paths.first()
+                    {
+                        self.open(first);
+                    }
+                }
+            }
+            // The library shows the change without waiting for its next look.
+            self.watcher.read_now();
         }
     }
 

@@ -310,6 +310,9 @@ a{color:#40acff}a:hover{color:#7cc6ff}
                   <div role="separator" style="height: 1px; margin: 4px 8px; background: #2b2b2b"></div>
                   <button type="button" role="menuitem" onClick="{{closeMenu}}" style="height: 32px; border: 0; border-radius: 4px; padding: 0 12px; background: transparent; color: #ffffff; font: inherit; display: flex; align-items: center; cursor: pointer">Show in Explorer</button>
                   <button type="button" role="menuitem" onClick="{{closeMenu}}" style="height: 32px; border: 0; border-radius: 4px; padding: 0 12px; background: transparent; color: #ffffff; font: inherit; display: flex; align-items: center; cursor: pointer">Copy path</button>
+                  <sc-if value="{{trashOn}}" hint-placeholder-val="{{false}}">
+                    <button type="button" role="menuitem" onClick="{{closeMenu}}" title="It can be put back from the Recycle Bin" style="height: 32px; border: 0; border-radius: 4px; padding: 0 12px; background: transparent; color: #ffffff; font: inherit; display: flex; align-items: center; justify-content: space-between; cursor: pointer">Move to Recycle Bin<span style="font-size: 13px; color: #c4c4c4">Del</span></button>
+                  </sc-if>
                 </div>
               </sc-if>
             </div>
@@ -348,6 +351,12 @@ a{color:#40acff}a:hover{color:#7cc6ff}
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"></path></svg>
             Show in Explorer
           </button>
+          <sc-if value="{{trashOn}}" hint-placeholder-val="{{false}}">
+            <button type="button" class="ghost" title="Move the marked images to the Recycle Bin" style="height: 36px; border: 0; border-radius: 4px; padding: 0 12px; background: transparent; color: #ffffff; font: inherit; display: flex; align-items: center; gap: 8px; cursor: pointer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+              Move to Recycle Bin
+            </button>
+          </sc-if>
           <span style="width: 1px; height: 24px; background: #2b2b2b; margin: 0 4px"></span>
           <span style="height: 32px; box-sizing: border-box; padding: 0 4px 0 12px; border-radius: 16px; background: #0b0b0b; display: flex; align-items: center; gap: 4px">
             {{markCount}} marked
@@ -361,7 +370,7 @@ a{color:#40acff}a:hover{color:#7cc6ff}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"place":{"editor":"enum","options":["game","folders","home","start"],"default":"game"},"filter":{"editor":"text","default":""},"names":{"editor":"boolean","default":false},"hovered":{"editor":"text","default":"3"},"menu":{"editor":"boolean","default":false},"making":{"editor":"boolean","default":false},"narrow":{"editor":"boolean","default":false},"marked":{"editor":"int","default":2,"min":0,"max":8},"goto":{"editor":"enum","options":["closed","open"],"default":"closed"},"gotoQuery":{"editor":"text","default":""},"twins":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"place":{"editor":"enum","options":["game","folders","home","start"],"default":"game"},"filter":{"editor":"text","default":""},"names":{"editor":"boolean","default":false},"hovered":{"editor":"text","default":"3"},"menu":{"editor":"boolean","default":false},"making":{"editor":"boolean","default":false},"narrow":{"editor":"boolean","default":false},"marked":{"editor":"int","default":2,"min":0,"max":8},"goto":{"editor":"enum","options":["closed","open"],"default":"closed"},"gotoQuery":{"editor":"text","default":""},"twins":{"editor":"boolean","default":false},"trash":{"editor":"boolean","default":true},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const accent = '#40acff';
@@ -712,6 +721,8 @@ class Component extends DCLogic {
       clearFilter: () => this.setState({ filter: '' }),
       kinds, tiles, leave,
       closeMenu: () => this.setState({ menuAt: -1 }),
+      // Move to Recycle Bin (approved on 2026-12-06): in a tile's menu (Del), and for the marked images in the bar.
+      trashOn: this.props.trash ?? true,
       hasMarks: marks.length > 0,
       markCount: marks.length,
       showBar: inGame && marks.length > 0,

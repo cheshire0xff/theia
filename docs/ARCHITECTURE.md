@@ -173,6 +173,10 @@ Built in steps 3, 7, 7b and 8.
   every 100 ms whether Stop was asked. Each new line wakes the UI thread.
   A detached tool gets one thread, which only waits for it to end, so it
   doesn't linger as a zombie on Linux.
+* **Recycle thread.** It moves images to the system's trash and puts
+  them back, one job after another, and wakes the UI thread when each is
+  done (FR-4.5). The shell can take a moment, so the window never waits
+  for it.
 * **Statistics threads.** Once an image is decoded, a thread measures its
   histograms and statistics in one parallel pass, so they never hold the
   image back; a 4K capture takes about 12 ms. Show as measures again in the
@@ -324,6 +328,18 @@ library tile. Anything more complex is a script the command runs.
 Started without a tools file, Theia writes one with two hdrshot
 commands, one for the AVIF to keep and one for the Ultra HDR JPEG to
 share. Other tools, such as an AI enhancer, are added the same way.
+
+### Move to Recycle Bin
+
+Built in step 8b (FR-4.5). `recycle.rs` moves images to the system's
+trash, the Recycle Bin on Windows and the freedesktop Trash on Linux,
+through the `trash` crate, on the recycle thread. It keeps the last move
+for Undo, which puts each image back from its newest entry there. On
+Windows it moves only files on fixed drives, as Windows deletes files on
+network and removable drives for good. Once a move is done, the session
+steps on and the moved images leave the comparison, the app forgets their
+decodes and thumbnails, and the watcher reads the library's place again.
+`views/recycle.rs` draws the image view's bin and the notice.
 
 ## Conversion
 

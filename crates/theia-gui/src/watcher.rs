@@ -71,6 +71,14 @@ impl Watcher {
         }
     }
 
+    /// Read the place again now, as after images left it.
+    pub fn read_now(&self) {
+        if let Ok(mut target) = self.shared.target.lock() {
+            target.generation += 1;
+            self.shared.changed.notify_all();
+        }
+    }
+
     /// The latest listing, if a new one arrived.
     pub fn try_next(&self) -> Option<Listing> {
         self.results.try_iter().last()

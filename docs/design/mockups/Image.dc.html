@@ -34,7 +34,7 @@ body{margin:0}
     <span style="width: 1px; height: 24px; background: #2b2b2b; margin: 0 4px"></span>
     <div style="flex: 1 1 280px; min-width: 0; display: flex; align-items: baseline; gap: 12px">
       <h1 style="margin: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{file.name}}</h1>
-      <span style="flex-shrink: 0; font-size: 13px; color: #c4c4c4; white-space: nowrap">{{file.summary}} · {{position}} of 312</span>
+      <span style="flex-shrink: 0; font-size: 13px; color: #c4c4c4; white-space: nowrap">{{file.summary}} · {{position}} of {{total}}</span>
     </div>
 
     <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
@@ -80,6 +80,11 @@ body{margin:0}
       <button type="button" onClick="{{toggleMark}}" aria-pressed="{{markPressed}}" aria-label="{{markHint}}" title="{{markHint}}" style="width: 40px; height: 40px; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer">
         <span style="width: 20px; height: 20px; box-sizing: border-box; border-radius: 10px; border: 2px solid {{markRing}}; background: {{markDisc}}; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{markLetter}}</span>
       </button>
+      <sc-if value="{{binOn}}" hint-placeholder-val="{{false}}">
+        <button type="button" onClick="{{moveToBin}}" aria-label="Move to Recycle Bin (Del)" title="Move to Recycle Bin (Del)" style="width: 40px; height: 40px; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+        </button>
+      </sc-if>
       <div style="position: relative">
         <button type="button" onClick="{{toggleTools}}" aria-pressed="{{toolsPressed}}" aria-haspopup="menu" aria-label="Tools (T)" title="Tools (T)" style="width: 40px; height: 40px; border: 0; border-radius: 4px; background: {{toolsBg}}; color: {{toolsColor}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>
@@ -187,6 +192,26 @@ body{margin:0}
               <button type="button" title="Copy all of the tool's output" style="height: 34px; padding: 0 8px; border: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Copy output</button>
             </div>
           </sc-if>
+        </section>
+      </sc-if>
+      <sc-if value="{{binShown}}" hint-placeholder-val="{{false}}">
+        <section role="status" aria-label="Moved to the Recycle Bin" style="position: absolute; right: 16px; bottom: 16px; z-index: 5; width: 440px; max-width: calc(100% - 32px); box-sizing: border-box; padding: 14px 16px 16px; border: 1px solid #2b2b2b; border-radius: 8px; background: #1c1c1c; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); display: flex; flex-direction: column; gap: 12px; cursor: default">
+          <div style="display: flex; align-items: flex-start; gap: 12px">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 1px"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+            <div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+              <span style="font-weight: 600">{{bin.title}}</span>
+              <span title="{{bin.full}}" style="font-size: 13px; color: #c4c4c4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{bin.detail}}</span>
+            </div>
+            <button type="button" onClick="{{closeBin}}" aria-label="Close" title="Close" style="width: 28px; height: 28px; flex-shrink: 0; margin: -4px -6px 0 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+            </button>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px">
+            <button type="button" onClick="{{undoBin}}" title="{{bin.undoHint}}" style="height: 34px; padding: 0 8px; border: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Undo</button>
+            <sc-if value="{{bin.partner}}" hint-placeholder-val="{{false}}">
+              <button type="button" onClick="{{movePartner}}" title="{{bin.partnerHint}}" style="height: 34px; padding: 0 8px; border: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">{{bin.partnerLabel}}</button>
+            </sc-if>
+          </div>
         </section>
       </sc-if>
     </div>
@@ -564,7 +589,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"detailsOpen":{"editor":"boolean","default":false},"marked":{"editor":"int","default":0,"min":0,"max":8},"image":{"editor":"int","default":0,"min":0,"max":3},"tab":{"editor":"enum","options":["Inspect","Image","Viewing"],"default":"Inspect"},"tools":{"editor":"enum","options":["none","menu","running","done","failed"],"default":"none"},"sdrOn":{"editor":"boolean","default":false},"bar":{"editor":"enum","options":["now","calm"],"default":"now"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"detailsOpen":{"editor":"boolean","default":false},"marked":{"editor":"int","default":0,"min":0,"max":8},"image":{"editor":"int","default":0,"min":0,"max":3},"tab":{"editor":"enum","options":["Inspect","Image","Viewing"],"default":"Inspect"},"tools":{"editor":"enum","options":["none","menu","running","done","failed"],"default":"none"},"sdrOn":{"editor":"boolean","default":false},"bar":{"editor":"enum","options":["now","calm"],"default":"now"},"trash":{"editor":"enum","options":["off","on","moved"],"default":"on"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const accent = '#40acff';
@@ -924,9 +949,32 @@ class Component extends DCLogic {
     };
     const menuOpen = toolsState === 'menu';
 
+    // Move to Recycle Bin (approved on 2026-12-06; Move to Trash on Linux): Del or the bin button moves the
+    // image there and shows the next one. The notice offers Undo, and the image with the same name in another
+    // format, such as a capture's JXR and AVIF. The board shows the JXR just moved, from 10 of 312.
+    const binMode = this.props.trash ?? 'on';
+    const binFile = this.state.binFile !== undefined ? this.state.binFile : (binMode === 'moved' ? 1 : null);
+    const binBoth = this.state.binBoth ?? false;
+    const stemOf = (name) => name.replace(/\.[^.]+$/, '');
+    const extOf = (name) => name.replace(/^.*\./, '');
+    const binName = binFile === null ? '' : files[binFile].name;
+    const partnerIndex = binFile === null ? -1
+      : files.findIndex((f, i) => i !== binFile && stemOf(f.name) === stemOf(binName));
+    const partnerName = partnerIndex >= 0 ? files[partnerIndex].name : '';
+    const gone = binFile === null ? [] : (binBoth ? [binFile, partnerIndex] : [binFile]);
+    const bin = {
+      title: binBoth ? 'Moved 2 images to the Recycle Bin' : 'Moved to the Recycle Bin',
+      detail: binBoth ? stemOf(binName) + '.' + extOf(binName) + ' and .' + extOf(partnerName) : binName,
+      full: binBoth ? folder + binName + '\n' + folder + partnerName : folder + binName,
+      undoHint: binBoth ? 'Put them back where they were' : 'Put it back where it was',
+      partner: partnerIndex >= 0 && !binBoth,
+      partnerLabel: 'Also move the ' + extOf(partnerName).toUpperCase(),
+      partnerHint: 'Move ' + partnerName + ', the same capture, to the Recycle Bin too'
+    };
+
     return {
       file,
-      position: raw.position,
+      position: raw.position - gone.filter((i) => i >= 0 && files[i].position < raw.position).length,
       open,
       openPressed: open ? 'true' : 'false',
       openBg: open ? accentFill : 'transparent',
@@ -1016,7 +1064,15 @@ class Component extends DCLogic {
       runDone: toolsState === 'done',
       runFailed: toolsState === 'failed',
       runEnded: toolsState === 'done' || toolsState === 'failed',
-      dismissRun: () => this.setState({ tools: 'none' })
+      dismissRun: () => this.setState({ tools: 'none' }),
+      binOn: binMode !== 'off',
+      binShown: binFile !== null,
+      bin,
+      total: 312 - gone.length,
+      moveToBin: () => this.setState({ binFile: index, binBoth: false, index: index < files.length - 1 ? index + 1 : index - 1 }),
+      undoBin: () => this.setState({ binFile: null, binBoth: false, index: binFile }),
+      movePartner: () => this.setState({ binBoth: true }),
+      closeBin: () => this.setState({ binFile: null, binBoth: false })
     };
   }
 }

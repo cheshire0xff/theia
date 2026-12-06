@@ -134,6 +134,9 @@ to run hdrshot from the viewer as an external tool (section 7).
   background preloading within a memory budget.
 * **FR-4.4 (Opening Files):** Open files and folders by drag-and-drop, file
   dialog and command-line arguments.
+* **FR-4.5 (Removing Images):** Move images to the system's trash (the
+  Recycle Bin on Windows, the Trash on Linux), with Undo. Never delete a
+  file for good.
 
 ### 5. Inspection (viewer, image and compare views)
 
@@ -200,7 +203,8 @@ to run hdrshot from the viewer as an external tool (section 7).
 * **NFR-2.1 (Bounded Memory):** Enforce a memory budget for preloaded images in
   RAM and VRAM, with eviction.
 * **NFR-2.2 (Non-Destructive):** Never overwrite or modify source files without
-  explicit confirmation.
+  explicit confirmation. Removing an image only moves it to the system's
+  trash, at the user's command, and can be undone (FR-4.5).
 
 ### 3. Licensing
 

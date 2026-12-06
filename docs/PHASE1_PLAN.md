@@ -44,6 +44,11 @@ Delete this file when phase 1 is done.
 * Step 8 was built and tried in a real window on Windows on
   2026-12-06. The try found hdrshot refusing a `--name` without `{name}`
   and a problem's warning icon over its text, both fixed.
+* Move to Recycle Bin (step 8b) was designed, approved and built on
+  2026-12-06, because tool experiments leave images to throw away. It
+  was tried in a real window on Windows the same day. The try found a
+  thumbnail that still said the file was missing after Undo, fixed. A
+  try on KDE and a review are still to come.
 * Next: step 10.
 
 ## Decisions
@@ -470,6 +475,46 @@ runs. Theia then needs no parameter forms, pipelines or template logic.
     would bounce between the two and never reach the library.
 * **Left out:** parameters drawn by Theia, steps, several images in one
   run, and tools in the compare view. Scripts cover the first three.
+
+### 8b. Move to Recycle Bin
+
+FR-4.5, NFR-2.2
+
+Designed and approved on 2026-12-06 (the design README has it), built
+and tried on Windows the same day; a try on KDE is still to come. Tool
+experiments leave images that didn't work out, so they can go from Theia,
+but only to the system's trash, never for good.
+
+* **On screen:** Del or the bin after Mark in the image view; Move to
+  Recycle Bin (Del) in a library tile's menu and in the marking bar. A
+  notice offers Undo, and Also move for the image with the same name in
+  another format. On Linux it says Trash.
+* **Code:** `recycle.rs` moves images and puts them back through the
+  `trash` crate (MIT), one job after another on a thread of its own;
+  `views/recycle.rs` draws the bin and the notice, below the run notices.
+* **Tests:** a real move to the system's trash and back, with the other
+  format offered and Also move joining the move; a missing file; the
+  session stepping on and leaving the comparison; Del in the image view;
+  the notice in each state.
+* **Choices made while building:**
+  * The `trash` crate covers both systems: Windows' own file operation,
+    and the freedesktop Trash that Dolphin shows. Its `jiff` feature
+    stays, so a Linux entry keeps its deletion date.
+  * On Windows only files on fixed drives go: network and removable
+    drives have no Recycle Bin, and Windows would delete their files for
+    good. On Linux a drive without a Trash of its own sends files to the
+    home Trash, copying them if need be.
+  * The image view steps on once the move is done, not before, so a
+    failed move leaves the image where it was. A second Del on an image
+    still on its way does nothing.
+  * Undo puts back each image from its newest entry in the trash, found
+    by its name and folder, and the image view opens it again.
+  * Also move is offered only after a single image went: after several,
+    which other format it meant would be unclear.
+  * A thumbnail that failed because its file was missing is made again
+    once the folder lists the file. The library can ask for a thumbnail
+    in the moment between a move and the folder being read again, and
+    without this the failure stayed after Undo until a restart.
 
 ### 9. Ultra HDR Gain Maps (Done)
 

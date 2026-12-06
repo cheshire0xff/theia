@@ -24,6 +24,9 @@ theia-render-wgpu = { path = "../theia-render-wgpu" }
 # Reads tools.toml with the position of each part, so a problem names its
 # line. Already in the build through other crates; only its parser.
 toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
+# Move to Recycle Bin (FR-4.5): the Recycle Bin on Windows, the freedesktop
+# Trash on Linux, and putting files back from them.
+trash = "5.4"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 winit = "0.30.12"
