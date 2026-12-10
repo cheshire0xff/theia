@@ -306,16 +306,24 @@ library tile. Anything more complex is a script the command runs.
 
 * `tools.rs` reads the file (with `toml_edit`, so a problem names its
   line), splits a command into words by its quotes, fills in `${input}`,
-  `${output}` and their parts inside each word, and checks the output
-  isn't the image. No shell runs a command, so a path with spaces, `'` or
-  `&` stays one argument. It has no UI, so tests cover it all.
+  `${output}`, their parts and `${plugins}` inside each word, and checks
+  the output isn't the image. No shell runs a command, so a path with
+  spaces, `'` or `&` stays one argument. It has no UI, so tests cover it
+  all.
 * `runs.rs` starts a prepared tool in the image's folder and follows it on
   the tool threads above. Success is exit 0 with the output written: its
   size, modified time or change time differs from before the run. Stop
   ends the tool and what it started: a job object on Windows, a process
   group on Linux. Tools still running when Theia's window closes are
   left to finish: the process stays, without its window, reading what
-  they print until they end.
+  they print until they end. Each run gets an empty result file in the
+  temporary folder, named in `THEIA_RESULT`, where the tool can write
+  `output=<path>` lines; the files named take the place of its output.
+* `plugins.rs` (step 8c) holds Theia's Python plugins, built in, and
+  writes them to `plugins` in the config folder at start, each that
+  differs. They run with uv, keep their choices in `plugins.toml` next
+  to the tools file, and share `theia_plugin`, all in
+  `crates/theia-gui/plugins`. [PLUGINS.md](PLUGINS.md) describes them.
 * `views/tools.rs` draws the Tools menu and the run notices, and
   `views/settings.rs` the Settings view. The app reads the file again
   when it changes on disk, looking at most once a second. When a run is
@@ -327,7 +335,11 @@ library tile. Anything more complex is a script the command runs.
 
 Started without a tools file, Theia writes one with two hdrshot
 commands, one for the AVIF to keep and one for the Ultra HDR JPEG to
-share. Other tools, such as an AI enhancer, are added the same way.
+share, and a third that runs the plugin asking for the Ultra HDR's SDR
+white. Other tools, such as an AI enhancer, are added the same way.
+
+The config folder (`%APPDATA%\Theia`, `~/.config/theia`) holds
+`library.txt`, `tools.toml`, `plugins.toml` and `plugins`.
 
 ### Move to Recycle Bin
 
@@ -378,6 +390,8 @@ reference.
 * [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md) records conversion
   experiments and tool evaluations.
 * [GPU_MEMORY.md](GPU_MEMORY.md) explains uniform buffer layout rules.
+* [PLUGINS.md](PLUGINS.md) explains writing a plugin and the result file
+  a tool writes.
 
 COLOR_ENGINE.md and GPU_MEMORY.md predate this architecture. Where they name
 specific fields, file paths or numeric selectors, they may be out of date, and

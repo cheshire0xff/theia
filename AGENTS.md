@@ -15,6 +15,8 @@ The README says what it does; this file says how to work on it.
   depend on, the threads and the caches.
 - [docs/design/README.md](docs/design/README.md): how the UI looks and
   behaves, as the user approved it.
+- [docs/PLUGINS.md](docs/PLUGINS.md): writing a plugin, and how a tool
+  tells Theia which files it wrote.
 - [docs/COLOR_ENGINE.md](docs/COLOR_ENGINE.md),
   [docs/HDR_AND_SDR.md](docs/HDR_AND_SDR.md) and
   [docs/GPU_MEMORY.md](docs/GPU_MEMORY.md): color math, HDR output and
@@ -30,6 +32,8 @@ Code and tests win when a doc disagrees with them; fix the doc.
 - `crates/theia-render-wgpu`: the surface and the HDR image pipeline. No
   windowing or UI crates.
 - `crates/theia-gui`: the viewer, the only crate that uses winit and egui.
+- `crates/theia-gui/plugins`: the Python plugins Theia comes with, run
+  with uv. They are built into the viewer; see docs/PLUGINS.md.
 - `crates/theia-cli`: the inspector. It never depends on the GPU or GUI
   crates, so it runs without a display.
 - `test_assets/`: the images the tests read.

@@ -53,6 +53,10 @@ Delete this file when phase 1 is done.
   All folders, thumbnails made again after a decoder crash, and a notice
   naming two images in different folders as one. A try on KDE is still
   to come.
+* Plugins (step 8c) were built on 2026-12-10, because comparing hdrshot
+  at several SDR whites meant editing the tools file each time, and each
+  run overwrote the last. The plugin was tried on Windows the same day.
+  A try on KDE, where it opens its own terminal, is still to come.
 * Next: step 10.
 
 ## Decisions
@@ -363,7 +367,8 @@ runs. Theia then needs no parameter forms, pipelines or template logic.
 * **Placeholders:** `${input}` is the image's full path, with its parts
   `${input.dir}`, `${input.name}`, `${input.stem}` and `${input.ext}`
   (without the dot). `${output}` and the same parts come from the tool's
-  `output`. `$$` is a literal `$`. The `$` leaves hdrshot's own `--name`
+  `output`. `${plugins}`, added in step 8c, is the folder of Theia's
+  plugins. `$$` is a literal `$`. The `$` leaves hdrshot's own `--name`
   pattern, `{name}`, alone. A tool that works on the folder passes
   `${input.dir}`. There is nothing else: no parameters, steps, conditions
   or arithmetic.
@@ -403,7 +408,8 @@ runs. Theia then needs no parameter forms, pipelines or template logic.
   its file the input's modified time, so only the change time, which every
   write moves (`ctime` on Linux, NTFS's change time on Windows), tells a
   rerun that wrote the same size. A FAT drive has no change time, so there
-  such a rerun reads as not written.
+  such a rerun reads as not written. A tool that names its files in the
+  result file (step 8c) is judged by those instead.
 * **Compare** (FR-7.3) is a button on the finished notice. It marks the
   image and its output and splits them, the output on the right. Once both
   are read, the smaller is scaled up by a whole multiple, such as an
@@ -533,6 +539,86 @@ but only to the system's trash, never for good.
     notice, the marking bar moving marks in other folders (Undo puts them
     all back), and a file the Linux Trash copied from another drive,
     which Undo can't put back with a rename. Dolphin can.
+
+### 8c. Plugins
+
+FR-7.5
+
+Built on 2026-12-10 and tried on Windows the same day; a try on KDE is
+still to come. [PLUGINS.md](PLUGINS.md) says how to write one and how a
+tool names its files.
+
+* **Plugins** are Python scripts in `crates/theia-gui/plugins`, built
+  into Theia and written to `plugins` in the config folder at start. A
+  tool's command finds them as `${plugins}`. They run with uv
+  (`uv run --script`), which reads the packages each needs from the
+  script's top, so a later plugin with torch needs no setup from Theia.
+  `theia_plugin` is their shared code, with only the standard library.
+* **The first plugin,** `hdrshot_ultra_hdr.py`, asks for the SDR white in
+  a terminal, with the arrow keys or typed, starting at the last value.
+  It finds hdrshot-cli on PATH, or asks for its path once. It writes
+  `<name> white<N>.jpg` into `conversions-ultra-hdr`, so each setting
+  keeps its own file. The ready-made tools file runs it as its third
+  tool.
+* **Choices** are kept in `plugins.toml` in the config folder, one
+  section per plugin, and one per program that several plugins run, such
+  as `[hdrshot]` with its path.
+* **The result file:** each run gets an empty file, named in
+  `THEIA_RESULT`, where the tool writes `output=<path>` lines, as GitHub
+  Actions' `$GITHUB_OUTPUT` does. Named files take the place of the
+  tool's `output`, for Compare and for success: exit 0, every named file
+  there, and none of them the image. A tool that doesn't know the file
+  keeps its `output`.
+* **On screen:** nothing new in Theia. The plugin's terminal window is
+  the plugin's own, and the run notice shows the file it named.
+* **Tests:** the result file read in UTF-8 and UTF-16, its paths trimmed
+  and taken from the image's folder; real runs that name a file, a
+  missing file and the image itself; `${plugins}` filled in; every
+  plugin file built in, and written only when it differs. The plugin
+  itself was tried by sending keys to its console window on Windows and
+  through a pseudo terminal on Linux (WSL).
+* **Choices made while building:**
+  * A plugin is a script, not a feature of the tools file: the file
+    stays one command line per tool (step 8), and settings, terminals
+    and file names are the script's business.
+  * uv in place of plain Python: plugins to come, such as upscaling and
+    SDR to HDR, need torch, and uv keeps each script's packages apart
+    without an environment the user makes.
+  * The plugin opens its own terminal, rather than the command opening
+    one (`cmd /c start /wait`, as step 8 has it). Theia then sees the
+    plugin's own output and exit code, where a terminal command passes
+    on only its own. Run by Theia, with no terminal, the plugin starts
+    itself again in a new terminal window, which asks and writes the
+    answer to a file. The first process then runs hdrshot. On Windows
+    "no terminal" is found through the console, since Windows counts
+    Theia's empty input, `NUL`, as a terminal.
+  * Keys are read with `msvcrt` and `termios`, not curses, which isn't
+    part of Python on Windows.
+  * Files named after the setting, rather than one fixed output, so
+    results can be compared. This is why tools can now name their files:
+    Theia can't know a name before the tool asks for the setting.
+  * Through a file named in an environment variable, not printed lines,
+    so a tool's log can't pretend to be a result, as `$GITHUB_OUTPUT`
+    works. The file is read as UTF-8, or UTF-16 with a byte order mark,
+    which Windows PowerShell 5.1's `>>` writes. Spaces around a path go,
+    as cmd's `echo ... >>` leaves one. On Linux the temporary folder is
+    shared, so the file has a random name and is only ever opened new.
+  * Theia doesn't check that a named file is new, only that it is
+    there: checking its time would fail tools that copy a file with its
+    old time. A tool names only what it wrote; the plugin passes
+    hdrshot `--overwrite`.
+  * When a run that named its files is done, Theia also forgets the
+    tool's own `output`, in case it wrote that too.
+  * Plugins are written over at each start when they differ, so they
+    follow Theia's version; a user who wants changes copies one under
+    another name. Files Theia doesn't know stay.
+  * The log now keeps the last lines of a tool that failed or didn't
+    write its output; before, only the notice showed them.
+  * A running tool's clock no longer asks for a frame each second: the
+    spinner beside it asks for every frame, and the extra request made
+    the repaint loop's watch report egui as spinning.
+* **Left out:** turning the two hdrshot tools into plugins, and the
+  torch plugins, with their models in the cache folder.
 
 ### 9. Ultra HDR Gain Maps (Done)
 

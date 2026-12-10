@@ -23,6 +23,8 @@ its progress.
 * **External tools:** command lines in a file, run on an image from the
   Tools menu (T), such as hdrshot converting a capture to AVIF or Ultra HDR.
   A finished tool's output opens in the compare view beside the image.
+  Python plugins that come with Theia ask for settings in a terminal, such
+  as the Ultra HDR's SDR white, and run with uv.
 * **Move to Recycle Bin (Del):** images that didn't work out go to the
   Recycle Bin, or the Trash on Linux, with Undo. Theia never deletes a
   file for good.
