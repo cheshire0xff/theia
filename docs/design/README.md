@@ -531,7 +531,8 @@ compare view has none.
     time so far, and the last line the tool printed in a mono box, with
     Stop;
   - **Done:** a green check, "Ultra HDR to share: done in 2.4 s", the
-    output's folder and name (its full path in the tooltip), and Compare
+    output's folder and name, or the first file the tool named (its full
+    path in the tooltip), and Compare
     (solid accent), Open and Show in Explorer. Exit 0 without the output
     says "Finished without writing …" instead;
   - **Failed:** a red ✕ (the error tone), "Upscale 2× failed with exit code

@@ -288,16 +288,10 @@ pub fn notices(ui: &mut Ui, frame: &mut Frame<'_>) {
     };
     let offset = area.right_bottom() - screen.right_bottom() - vec2(16.0, 16.0);
     let width = NOTICE_WIDTH.min(area.width() - 32.0).max(240.0);
-    if let Some(running) = runs
-        .iter()
-        .filter(|run| run.end.is_none())
-        .map(|run| run.elapsed)
-        .min()
-    {
-        // The clock moves each second.
-        let into = running.as_millis() % 1000;
-        ctx.request_repaint_after(Duration::from_millis(1000 - into as u64));
-    }
+    // A running tool's clock needs no frames of its own: the spinner beside
+    // it asks for every frame. Asking as well would also hide the spinner
+    // from the repaint loop's watch, which lets frames only spinners asked
+    // for go by as waiting (repaint_loop.rs).
     let shown = &runs[runs.len().saturating_sub(NOTICES_SHOWN)..];
     egui::Area::new(Id::new("run notices"))
         .order(Order::Foreground)
@@ -777,6 +771,7 @@ mod tests {
         time: f64,
         library: crate::library::Library,
         thumbs: std::collections::HashMap<PathBuf, crate::views::Thumb>,
+        runs: Vec<RunView>,
     }
 
     impl Views {
@@ -788,6 +783,7 @@ mod tests {
                 time: 0.0,
                 library: crate::library::Library::default(),
                 thumbs: std::collections::HashMap::new(),
+                runs: Vec::new(),
             }
         }
 
@@ -817,10 +813,12 @@ mod tests {
             let mut actions = Vec::new();
             let library = &mut self.library;
             let thumbs = &self.thumbs;
+            let runs = &self.runs;
             self.ctx
                 .run_ui(input, |ui| {
                     let mut frame = Frame {
                         tools,
+                        runs,
                         ..Frame::test(&mut *session, library, thumbs)
                     };
                     crate::views::show(ui, &mut frame);
@@ -832,6 +830,27 @@ mod tests {
                 .clear();
             actions
         }
+    }
+
+    /// While a tool runs, only its notice's spinner asks for frames, so the
+    /// repaint loop's watch takes them for waiting and doesn't warn.
+    #[test]
+    fn a_running_tool_asks_for_frames_only_through_its_spinner() {
+        let tools = crate::tools::ToolsFile::default();
+        let mut session = crate::session::Session::new(theia_core::color::Viewing::default());
+        let mut views = Views::new();
+        views.runs = vec![run(None)];
+        for _ in 0..4 {
+            views.frame(&mut session, &tools, None);
+        }
+        let causes = views.ctx.repaint_causes();
+        assert!(!causes.is_empty(), "the spinner turns");
+        assert!(
+            causes
+                .iter()
+                .all(|cause| cause.file.ends_with("spinner.rs")),
+            "{causes:?}"
+        );
     }
 
     /// T opens the Tools menu and a number runs that tool on the image; a

@@ -45,7 +45,7 @@ use crate::tools::{self, ToolsFile};
 use crate::viewport::Area;
 use crate::views::{self, Action, Compared, Current, PaneDraw, Stats, Thumb, ThumbDraw};
 use crate::watcher::Watcher;
-use crate::{dirs, folder, reveal};
+use crate::{dirs, folder, plugins, reveal};
 
 const INITIAL_SIZE: PhysicalSize<u32> = PhysicalSize::new(1440, 900);
 /// The thumbnails kept on the GPU, in bytes, beyond those on screen: about
@@ -292,6 +292,11 @@ impl ApplicationHandler<AppEvent> for App {
         let library_saved = library.to_text();
         // Go to folder's index is read at start, so it is ready when asked.
         indexer.read(&library.opened);
+        // Theia's plugins follow its version: written before the tools
+        // file is read, so a tool never runs an older one.
+        if let Some(folder) = plugins::folder() {
+            plugins::install(&folder);
+        }
         let tools = dirs::config_dir()
             .map(|dir| {
                 let path = dir.join(tools::FILE_NAME);

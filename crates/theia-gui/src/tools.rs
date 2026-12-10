@@ -1,6 +1,6 @@
 //! External tools (FR-7.1 to FR-7.4; docs/PHASE1_PLAN.md, step 8). A tool
-//! is one command line in `tools.toml`, with `${input}`, `${output}` and
-//! their parts filled in. Anything more complex is a script the command
+//! is one command line in `tools.toml`, with `${input}`, `${output}`,
+//! their parts and `${plugins}` filled in. Anything more complex is a script the command
 //! runs, so there are no parameters, steps or conditions here.
 //!
 //! No shell runs a command. It is split into arguments by its quotes first,
@@ -22,7 +22,8 @@ pub const FILE_NAME: &str = "tools.toml";
 /// because hdrshot skips an output that exists and still exits with 0. Its
 /// `--name` is a pattern that has to hold `{name}`, the image's name, so a
 /// folder's files don't all get one name: the file is then the image's
-/// stem and the format's extension, where `output` points.
+/// stem and the format's extension, where `output` points. The third runs
+/// Theia's plugin that asks for the SDR white (plugins.rs).
 pub const READY_MADE: &str = r#"# Theia's tools: each runs on the image you're viewing, from Tools (T) in
 # the image view or the library's right-click menu. Theia reads this file
 # again when it changes.
@@ -31,7 +32,9 @@ pub const READY_MADE: &str = r#"# Theia's tools: each runs on the image you're v
 # command   the program, then its arguments. No shell runs it: quotes keep
 #           words together, and a filled-in path stays one argument.
 # output    where it writes: Compare on the finished notice opens it, and
-#           Theia never lets it be the image itself
+#           Theia never lets it be the image itself. A tool that names
+#           its files itself needs none: it writes output=<path> lines
+#           to the file named in the THEIA_RESULT environment variable.
 # detached  true for apps with their own window: Theia starts them and
 #           doesn't wait
 #
@@ -42,6 +45,7 @@ pub const READY_MADE: &str = r#"# Theia's tools: each runs on the image you're v
 #   ${input.stem}  its name without the extension
 #   ${input.ext}   its extension, without the dot
 #   ${output} and ${output.dir}, .name, .stem, .ext: the same for the output
+#   ${plugins}     the folder of Theia's plugins, next to this file
 #   $$             a $ sign
 #
 # For anything more, such as asking for settings or running several
@@ -68,6 +72,15 @@ output = "${input.dir}/conversions-avif/${input.stem}.avif"
 name = "Ultra HDR to share"
 command = "hdrshot-cli --hdr --format ultrahdr --sdr-white 203 --overwrite -o ${output.dir} --name {name} ${input}"
 output = "${input.dir}/conversions-ultra-hdr/${input.stem}.jpg"
+
+# Theia's plugin for the same, which asks for the SDR white in a terminal,
+# remembers it, and names the file after it, as "shot white250.jpg", so
+# you can compare several. It asks for hdrshot-cli the first time if it
+# isn't on PATH. Plugins run with uv: https://docs.astral.sh/uv/
+
+[[tool]]
+name = "Ultra HDR, pick SDR white"
+command = "uv run --script ${plugins}/hdrshot_ultra_hdr.py ${input}"
 "#;
 
 /// One `[[tool]]` of the file.
@@ -365,6 +378,10 @@ fn check(command: &str, output: Option<&str>) -> Result<(), String> {
 fn not_found(program: &str) -> String {
     if Path::new(program).components().count() > 1 {
         format!("Not found: {program}")
+    } else if program == "uv" {
+        "Not found: uv isn't on PATH. Theia's plugins run with uv: \
+         https://docs.astral.sh/uv/"
+            .to_owned()
     } else {
         format!("Not found: {program} isn't on PATH. Give its full path.")
     }
@@ -435,6 +452,8 @@ pub fn split(command: &str) -> Result<Vec<String>, SplitError> {
 enum Base {
     Input,
     Output,
+    /// Theia's plugins folder, with no parts.
+    Plugins,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -463,6 +482,8 @@ pub enum FillError {
     Unclosed,
     /// `${output}` in a tool without an output.
     NoOutput,
+    /// `${plugins}` without a config folder to keep them in.
+    NoPlugins,
 }
 
 impl fmt::Display for FillError {
@@ -470,11 +491,14 @@ impl fmt::Display for FillError {
         match self {
             Self::Unknown(name) => write!(
                 f,
-                "Unknown placeholder ${{{name}}}: there are input and output, with .dir, .name, .stem and .ext."
+                "Unknown placeholder ${{{name}}}: there are input and output, with .dir, .name, .stem and .ext, and plugins."
             ),
             Self::Unclosed => f.write_str("A ${ has no closing }."),
             Self::NoOutput => {
                 f.write_str("The command uses ${output}, but the tool has no output.")
+            }
+            Self::NoPlugins => {
+                f.write_str("The command uses ${plugins}, but Theia has no config folder.")
             }
         }
     }
@@ -522,6 +546,7 @@ fn placeholder(text: &str) -> Result<Placeholder, FillError> {
     let base = match base {
         "input" => Base::Input,
         "output" => Base::Output,
+        "plugins" if part.is_none() => Base::Plugins,
         _ => return Err(unknown()),
     };
     let part = match part {
@@ -554,6 +579,8 @@ fn placeholders(word: &str) -> Result<Vec<Placeholder>, FillError> {
 pub struct Paths<'a> {
     pub input: &'a Path,
     pub output: Option<&'a Path>,
+    /// Theia's plugins folder.
+    pub plugins: Option<&'a Path>,
 }
 
 /// A path's part: its folder, file name, name without the extension, or
@@ -581,6 +608,7 @@ pub fn fill(word: &str, paths: Paths<'_>) -> Result<(OsString, bool), FillError>
                 let path = match placeholder.base {
                     Base::Input => paths.input,
                     Base::Output => paths.output.ok_or(FillError::NoOutput)?,
+                    Base::Plugins => paths.plugins.ok_or(FillError::NoPlugins)?,
                 };
                 filled.push(part_of(path, placeholder.part));
                 any = true;
@@ -709,9 +737,11 @@ pub fn output_for(tool: &Tool, input: &Path) -> Result<Option<PathBuf>, String> 
     let Some(template) = &tool.output else {
         return Ok(None);
     };
+    let plugins = crate::plugins::folder();
     let paths = Paths {
         input,
         output: None,
+        plugins: plugins.as_deref(),
     };
     let (filled, _) = fill(template, paths).map_err(|error| match error {
         FillError::NoOutput => "The output can't use ${output}: it names it.".to_owned(),
@@ -738,9 +768,11 @@ pub fn prepare(tool: &Tool, input: &Path) -> Result<Prepared, String> {
             output.display()
         ));
     }
+    let plugins = crate::plugins::folder();
     let paths = Paths {
         input,
         output: output.as_deref(),
+        plugins: plugins.as_deref(),
     };
     let words = split(&tool.command).map_err(|error| error.to_string())?;
     let mut filled = Vec::with_capacity(words.len());
@@ -763,9 +795,11 @@ pub fn prepare(tool: &Tool, input: &Path) -> Result<Prepared, String> {
 /// What the tool's command becomes for `input`, for Settings.
 pub fn preview(tool: &Tool, input: &Path) -> Result<Preview, String> {
     let output = output_for(tool, input)?;
+    let plugins = crate::plugins::folder();
     let paths = Paths {
         input,
         output: output.as_deref(),
+        plugins: plugins.as_deref(),
     };
     let words = split(&tool.command).map_err(|error| error.to_string())?;
     let mut args = Vec::with_capacity(words.len());
@@ -818,9 +852,11 @@ mod tests {
     fn placeholders_fill_one_argument_each() {
         let input = Path::new("/shots/Cyberpunk 2077/it's & that.jxr");
         let output = Path::new("/shots/Cyberpunk 2077/out/it's & that.avif");
+        let plugins = Path::new("/config/theia/plugins");
         let paths = Paths {
             input,
             output: Some(output),
+            plugins: Some(plugins),
         };
         let fill = |word: &str| fill(word, paths).map(|(text, _)| text.into_string().unwrap());
         assert_eq!(fill("${input}").unwrap(), input.to_str().unwrap());
@@ -847,6 +883,22 @@ mod tests {
             Err(FillError::Unknown("input.size".to_owned()))
         );
         assert_eq!(fill("${input"), Err(FillError::Unclosed));
+        assert_eq!(
+            fill("${plugins}/a.py").unwrap(),
+            "/config/theia/plugins/a.py"
+        );
+        assert_eq!(
+            fill("${plugins.dir}"),
+            Err(FillError::Unknown("plugins.dir".to_owned()))
+        );
+        let without = Paths {
+            plugins: None,
+            ..paths
+        };
+        assert_eq!(
+            super::fill("${plugins}", without),
+            Err(FillError::NoPlugins)
+        );
 
         // Split first, then filled: a path's spaces, quotes and & can't
         // make more arguments.
@@ -1029,7 +1081,7 @@ detached = true
         // At start, the ready-made file, folder and all.
         write_ready_made(&path);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), READY_MADE);
-        assert_eq!(ToolsFile::load(path.clone()).tools.len(), 2);
+        assert_eq!(ToolsFile::load(path.clone()).tools.len(), 3);
         // Never over a file that is there.
         std::fs::write(&path, "# mine\n").unwrap();
         write_ready_made(&path);
@@ -1048,14 +1100,36 @@ detached = true
         let file = ToolsFile::parse(READY_MADE);
         assert_eq!(file.problem, None);
         let names: Vec<&str> = file.tools.iter().map(|tool| tool.name.as_str()).collect();
-        assert_eq!(names, ["AVIF to keep", "Ultra HDR to share"]);
+        assert_eq!(
+            names,
+            [
+                "AVIF to keep",
+                "Ultra HDR to share",
+                "Ultra HDR, pick SDR white"
+            ]
+        );
         for tool in &file.tools {
-            // hdrshot-cli may be missing here; nothing else may be wrong.
+            // hdrshot-cli or uv may be missing here; nothing else may be
+            // wrong.
             if let Some(problem) = &tool.problem {
-                assert!(problem.starts_with("Not found: hdrshot-cli"), "{problem}");
+                assert!(
+                    problem.starts_with("Not found: hdrshot-cli")
+                        || problem.starts_with("Not found: uv"),
+                    "{problem}"
+                );
             }
             let input = Path::new("shots").join("a b.jxr");
-            let output = output_for(tool, &input).unwrap().unwrap();
+            let Some(output) = output_for(tool, &input).unwrap() else {
+                // The plugin names its files itself; it has to be one
+                // Theia writes.
+                let script = tool.command.split_whitespace().nth(3).unwrap();
+                let name = script.strip_prefix("${plugins}/").unwrap();
+                assert!(
+                    crate::plugins::FILES.iter().any(|(file, _)| *file == name),
+                    "{name}"
+                );
+                continue;
+            };
             assert!(!same_file(&output, &input));
             assert!(output.to_string_lossy().contains("conversions-"));
             // hdrshot names its file from {name}: the image's stem, which

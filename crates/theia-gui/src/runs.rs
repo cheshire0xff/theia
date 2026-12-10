@@ -5,6 +5,16 @@
 //! returned 0 for a script that exited with 3), so the output decides:
 //! exit 0 without writing it says so.
 //!
+//! A tool can also say what it wrote, when its file names aren't known
+//! before it runs, such as one named after a setting it asks for. Each run
+//! gets an empty file, named in `THEIA_RESULT`, where the tool writes
+//! `key=value` lines, as GitHub Actions' `$GITHUB_OUTPUT` does. Each
+//! `output=<path>` line names a file it wrote; they replace the tool's
+//! `output`, for Compare and for deciding success. Nothing printed is ever
+//! read as such a line, so a tool's log can't pretend to be one. The file
+//! should be UTF-8; UTF-16 with a byte order mark, as Windows PowerShell's
+//! `>>` writes it, is read too.
+//!
 //! Detached tools start and are left alone: no waiting, no output read.
 
 use std::collections::VecDeque;
@@ -32,6 +42,8 @@ const STOP_GRACE: Duration = Duration::from_secs(2);
 /// How long a run waits, once its tool has ended, for the last of its
 /// output. A program the tool started may keep the pipes open.
 const DRAIN: Duration = Duration::from_secs(2);
+/// The environment variable naming the file a tool writes its results to.
+pub const RESULT_VARIABLE: &str = "THEIA_RESULT";
 
 /// How a run ended.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,7 +52,8 @@ pub enum End {
     Done,
     /// Exit code 0, but the output isn't there, or is as an earlier run
     /// left it: a script that was cancelled or skipped it, or an output
-    /// path that doesn't match what it wrote.
+    /// path that doesn't match what it wrote. Or a file the tool said it
+    /// wrote isn't there, or is the image itself.
     NotWritten,
     /// A code other than 0; `None` when a signal ended it.
     Failed(Option<i32>),
@@ -55,6 +68,7 @@ pub struct RunView {
     pub id: u64,
     pub name: String,
     pub input: PathBuf,
+    /// The tool's output, or the first file it said it wrote.
     pub output: Option<PathBuf>,
     /// How long it has run, or ran.
     pub elapsed: Duration,
@@ -77,11 +91,26 @@ struct Shared {
     output_tail: VecDeque<String>,
     end: Option<End>,
     took: Option<Duration>,
+    /// The files the tool said it wrote, in its result file, once it ended.
+    reported: Vec<PathBuf>,
     stop: bool,
     /// New lines since the window was last woken.
     dirty: bool,
     /// The streams still being read.
     reading: usize,
+}
+
+impl Shared {
+    /// The end of the error output, or of all output when there was none
+    /// on the error stream.
+    fn error_tail(&self) -> String {
+        let tail = if self.errors.is_empty() {
+            &self.output_tail
+        } else {
+            &self.errors
+        };
+        tail.iter().cloned().collect::<Vec<_>>().join("\n")
+    }
 }
 
 struct Run {
@@ -93,6 +122,18 @@ struct Run {
     shared: Arc<Mutex<Shared>>,
     /// Whether [`Runs::take_written`] gave its output yet.
     told: bool,
+}
+
+impl Run {
+    /// The files the tool said it wrote, or else its output. Takes the
+    /// run's state already locked, so it matches the end read with it.
+    fn outputs(&self, state: &Shared) -> Vec<PathBuf> {
+        if state.reported.is_empty() {
+            self.output.iter().cloned().collect()
+        } else {
+            state.reported.clone()
+        }
+    }
 }
 
 fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
@@ -190,30 +231,38 @@ impl Runs {
     }
 
     /// The outputs of runs that ended Done since last asked, each once, so
-    /// the app reads them again rather than show what it read before.
+    /// the app reads them again rather than show what it read before. A
+    /// run that said what it wrote gives those files and its own output
+    /// too: the tool may have written that as well, and reading an
+    /// unchanged file again costs less than showing a stale one.
     pub fn take_written(&mut self) -> Vec<PathBuf> {
         let mut written = Vec::new();
         for run in &mut self.runs {
             if run.told {
                 continue;
             }
-            let end = lock(&run.shared).end.clone();
-            if end.is_some() {
+            let state = lock(&run.shared);
+            if state.end.is_some() {
                 run.told = true;
             }
-            if end == Some(End::Done)
-                && let Some(output) = &run.output
-            {
-                written.push(output.clone());
+            if state.end == Some(End::Done) {
+                written.extend(run.outputs(&state));
+                if let Some(output) = &run.output
+                    && !written.contains(output)
+                {
+                    written.push(output.clone());
+                }
             }
         }
         written
     }
 
-    /// The run's image and output.
+    /// The run's image and output: the first file it said it wrote, if it
+    /// did.
     pub fn paths(&self, id: u64) -> Option<(PathBuf, Option<PathBuf>)> {
         let run = self.runs.iter().find(|run| run.id == id)?;
-        Some((run.input.clone(), run.output.clone()))
+        let output = run.outputs(&lock(&run.shared)).into_iter().next();
+        Some((run.input.clone(), output))
     }
 
     pub fn views(&self) -> Vec<RunView> {
@@ -221,19 +270,15 @@ impl Runs {
             .iter()
             .map(|run| {
                 let state = lock(&run.shared);
-                let errors = if state.errors.is_empty() {
-                    &state.output_tail
-                } else {
-                    &state.errors
-                };
+                let output = run.outputs(&state).into_iter().next();
                 RunView {
                     id: run.id,
                     name: run.name.clone(),
                     input: run.input.clone(),
-                    output: run.output.clone(),
+                    output,
                     elapsed: state.took.unwrap_or_else(|| run.started.elapsed()),
                     last_line: state.last_line.clone(),
-                    errors: errors.iter().cloned().collect::<Vec<_>>().join("\n"),
+                    errors: state.error_tail(),
                     printed_any: !state.printed.is_empty(),
                     end: state.end.clone(),
                 }
@@ -351,6 +396,10 @@ fn start_run(
     // An output an earlier run left must change to count as written.
     let before = prepared.output.as_deref().and_then(Stamp::of);
     let mut command = command(prepared);
+    let result = ResultFile::make();
+    if let Some(result) = &result {
+        command.env(RESULT_VARIABLE, &result.0);
+    }
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -394,15 +443,30 @@ fn start_run(
             .map_err(|error| format!("Couldn't start reading its output: {error}"))?;
     }
     let output = prepared.output.clone();
+    let input = prepared.input.clone();
     let name = prepared.name.clone();
     std::thread::Builder::new()
         .name("theia-tool-wait".to_owned())
         .spawn(move || {
             let output = output.as_deref().map(|output| (output, before));
-            let end = wait(&mut child, &tree, &shared, &wake, output);
-            info!(tool = %name, ?end, "ended");
+            let mut end = wait(&mut child, &tree, &shared, &wake, output);
+            let reported = result
+                .map(|result| result.take(input.parent()))
+                .unwrap_or_default();
+            if !reported.is_empty() && end != End::Stopped {
+                end = reported_end(end, &reported, &input);
+            }
+            info!(tool = %name, ?end, ?reported, "ended");
             let mut state = lock(&shared);
+            // The notice shows this until it is closed; the log keeps it.
+            if matches!(end, End::Failed(_) | End::NotWritten) {
+                let tail = state.error_tail();
+                if !tail.is_empty() {
+                    warn!(tool = %name, "its last lines:\n{tail}");
+                }
+            }
             state.end = Some(end);
+            state.reported = reported;
             state.took = Some(started.elapsed());
             drop(state);
             wake();
@@ -476,6 +540,143 @@ fn wait(
             None => End::Done,
         },
         code => End::Failed(code),
+    }
+}
+
+/// The empty file a run's tool can write its results to, named in
+/// [`RESULT_VARIABLE`]. Deleted once read, or when the run doesn't start.
+struct ResultFile(PathBuf);
+
+impl ResultFile {
+    /// A new file in the temporary folder, named after Theia's process and
+    /// a random number. On Linux that folder is shared by every user, so
+    /// the name can't be guessed, and a file already there, or a link
+    /// someone left under the name, is never opened. `None` when it can't
+    /// be made; the tool then runs without it.
+    fn make() -> Option<Self> {
+        use std::hash::BuildHasher;
+        static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let mut error = None;
+        for _ in 0..4 {
+            let count = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            // Each `RandomState` has keys no other process can know.
+            let random = std::collections::hash_map::RandomState::new().hash_one(count);
+            let path = std::env::temp_dir().join(format!(
+                "theia-result-{}-{random:016x}.txt",
+                std::process::id()
+            ));
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(_) => return Some(Self(path)),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => error = Some(err),
+                Err(err) => {
+                    error = Some(err);
+                    break;
+                }
+            }
+        }
+        if let Some(error) = error {
+            warn!(%error, "could not make a tool's result file");
+        }
+        None
+    }
+
+    /// The files the tool said it wrote, relative ones from `base`, the
+    /// image's folder.
+    fn take(self, base: Option<&Path>) -> Vec<PathBuf> {
+        let bytes = std::fs::read(&self.0).unwrap_or_default();
+        let text = decode_result(&bytes);
+        let outputs = parse_result(&text, base);
+        if outputs.is_empty() && !text.trim().is_empty() {
+            // Its start, escaped, shows a text Theia couldn't read, such
+            // as UTF-16 without a mark.
+            let start: String = text.chars().take(80).collect();
+            warn!(start = ?start, "a tool's result file has text but no output= line");
+        }
+        outputs
+    }
+}
+
+/// A result file's text. UTF-8, with or without a byte order mark, or
+/// UTF-16 with one: Windows PowerShell 5.1's `>>` writes UTF-16, and its
+/// `Out-File -Encoding utf8` a UTF-8 mark.
+fn decode_result(bytes: &[u8]) -> String {
+    let utf16 = |little: bool| {
+        let units: Vec<u16> = bytes[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| {
+                if little {
+                    u16::from_le_bytes(pair)
+                } else {
+                    u16::from_be_bytes(pair)
+                }
+            })
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    match bytes {
+        [0xFF, 0xFE, ..] => utf16(true),
+        [0xFE, 0xFF, ..] => utf16(false),
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
+impl Drop for ResultFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The `output=` lines of a result file, in order. Other keys, lines
+/// without `=` and blank values are left out, so keys can be added later.
+fn parse_result(text: &str, base: Option<&Path>) -> Vec<PathBuf> {
+    text.lines()
+        .filter_map(|line| line.split_once('='))
+        .filter_map(|(key, value)| {
+            if key.trim() != "output" {
+                info!(
+                    key = key.trim(),
+                    "a tool's result has a key Theia doesn't know"
+                );
+                return None;
+            }
+            // Spaces around the name go: cmd's `echo output=%OUT% >> file`
+            // writes one before `>>`, and Windows names can't end in one.
+            // A Linux name that starts or ends in a space is lost.
+            let value = value.trim();
+            (!value.is_empty()).then(|| crate::tools::normalize(Path::new(value), base))
+        })
+        .collect()
+}
+
+/// How a run that said what it wrote ended: Done when the tool exited
+/// with 0 and every file it named is there, and none is the image itself.
+/// The tool's own word that it wrote them is enough: it names only what
+/// it wrote, unlike a fixed output, which an earlier run can have left.
+fn reported_end(end: End, reported: &[PathBuf], input: &Path) -> End {
+    if !matches!(end, End::Done | End::NotWritten) {
+        return end;
+    }
+    let mut all_there = true;
+    for path in reported {
+        if !path.is_file() {
+            warn!(path = %path.display(), "a tool named a file it wrote that isn't there");
+            all_there = false;
+        } else if crate::tools::same_file(path, input) {
+            warn!(path = %path.display(), "a tool named the image itself as a file it wrote");
+            all_there = false;
+        }
+    }
+    if all_there {
+        End::Done
+    } else {
+        End::NotWritten
     }
 }
 
@@ -878,6 +1079,147 @@ mod tests {
         assert_eq!((after.size, after.modified), (before.size, before.modified));
         assert_ne!(after, before);
         assert_eq!(Stamp::of(&folder.join("none.avif")), None);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_result_file_names_outputs() {
+        let base = std::env::temp_dir().join("shots");
+        let text = "output=out/a white203.jpg\r\nsummary=ignored\n\nno equals sign\noutput= \n output = b.jpg \r\n";
+        assert_eq!(
+            parse_result(text, Some(&base)),
+            vec![base.join("out").join("a white203.jpg"), base.join("b.jpg")],
+            "relative to the image's folder, with the spaces around names gone"
+        );
+        assert!(parse_result("", Some(&base)).is_empty());
+    }
+
+    #[test]
+    fn a_result_file_can_be_utf8_or_utf16() {
+        let text = "output=Ł b.jpg\r\n";
+        let utf16 = |little: bool, mark: [u8; 2]| {
+            let mut bytes = mark.to_vec();
+            for unit in text.encode_utf16() {
+                bytes.extend(if little {
+                    unit.to_le_bytes()
+                } else {
+                    unit.to_be_bytes()
+                });
+            }
+            bytes
+        };
+        let with_mark = [b"\xEF\xBB\xBF".as_slice(), text.as_bytes()].concat();
+        for bytes in [
+            text.as_bytes().to_vec(),
+            with_mark,
+            utf16(true, [0xFF, 0xFE]),
+            utf16(false, [0xFE, 0xFF]),
+        ] {
+            assert_eq!(decode_result(&bytes), text, "{bytes:02x?}");
+        }
+        assert_eq!(decode_result(b""), "");
+    }
+
+    #[test]
+    fn result_files_get_new_names() {
+        let first = ResultFile::make().unwrap();
+        let second = ResultFile::make().unwrap();
+        assert_ne!(first.0, second.0);
+        let name = first.0.file_name().unwrap().to_string_lossy().into_owned();
+        let prefix = format!("theia-result-{}-", std::process::id());
+        assert!(
+            name.starts_with(&prefix) && name.len() == prefix.len() + 16 + 4,
+            "{name}"
+        );
+        let path = second.0.clone();
+        drop(second);
+        assert!(!path.exists(), "deleted when dropped");
+    }
+
+    /// A shell command that writes `made` to `write` and names `report`
+    /// in the result file, then prints the result file's path. On Windows
+    /// it is a batch file in `folder`, where quotes work as in any batch
+    /// file (Rust's own quoting of a `cmd /c` line breaks them), and it
+    /// writes the space before `>>` that batch files usually leave.
+    fn reporting(folder: &Path, write: Option<&Path>, report: &Path) -> String {
+        if cfg!(windows) {
+            let write = write
+                .map(|path| format!("echo made> \"{}\"\r\n", path.display()))
+                .unwrap_or_default();
+            let script = format!(
+                "@echo off\r\n{write}echo output={} >> \"%{RESULT_VARIABLE}%\"\r\necho %{RESULT_VARIABLE}%\r\n",
+                report.display()
+            );
+            let stem = report.file_stem().unwrap().to_string_lossy();
+            let batch = folder.join(format!("report {stem}.cmd"));
+            std::fs::write(&batch, script).unwrap();
+            batch.display().to_string()
+        } else {
+            let write = write
+                .map(|path| format!("echo made > '{}'; ", path.display()))
+                .unwrap_or_default();
+            format!(
+                "{write}echo 'output={}' >> \"${RESULT_VARIABLE}\"; echo \"${RESULT_VARIABLE}\"",
+                report.display()
+            )
+        }
+    }
+
+    #[test]
+    fn a_tool_can_say_what_it_wrote() {
+        let folder = std::env::temp_dir().join(format!("theia runs result {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        // Named after a setting, unlike the output the tool was given.
+        let declared = folder.join("shot.jpg");
+        let written = folder.join("shot-white250.jpg");
+        let mut runs = runs();
+        let view = run_to_end(
+            &mut runs,
+            prepared(
+                &reporting(&folder, Some(&written), &written),
+                Some(declared.clone()),
+            ),
+        );
+        assert_eq!(view.end, Some(End::Done), "{:?}", runs.printed(view.id));
+        assert_eq!(view.output.as_deref(), Some(written.as_path()));
+        assert_eq!(runs.paths(view.id).unwrap().1, Some(written.clone()));
+        assert_eq!(
+            runs.take_written(),
+            [written.clone(), declared.clone()],
+            "its own output too, which it may have written as well"
+        );
+        let result_file = PathBuf::from(view.last_line.trim());
+        let prefix = format!("theia-result-{}-", std::process::id());
+        assert!(
+            result_file
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(&prefix)),
+            "{}",
+            result_file.display()
+        );
+        assert!(!result_file.exists(), "deleted once read");
+
+        // A file it names that isn't there isn't written.
+        let missing = folder.join("missing.jpg");
+        let view = run_to_end(
+            &mut runs,
+            prepared(&reporting(&folder, None, &missing), None),
+        );
+        assert_eq!(view.end, Some(End::NotWritten));
+        assert!(runs.take_written().is_empty());
+
+        // Nor is the image itself, even when it is there.
+        let input = folder.join("input.png");
+        std::fs::write(&input, b"image").unwrap();
+        let view = run_to_end(
+            &mut runs,
+            Prepared {
+                input: input.clone(),
+                ..prepared(&reporting(&folder, None, &input), None)
+            },
+        );
+        assert_eq!(view.end, Some(End::NotWritten));
         let _ = std::fs::remove_dir_all(&folder);
     }
 

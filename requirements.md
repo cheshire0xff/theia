@@ -183,6 +183,12 @@ to run hdrshot from the viewer as an external tool (section 7).
   commands that convert the current JPEG XR capture to HDR AVIF for keeping
   and to Ultra HDR JPEG for sharing, with the recommended settings. Only the
   path to hdrshot needs setting.
+* **FR-7.5 (Plugins):** Include scripts that come with the viewer and run
+  as tools, for conversions that ask for settings, such as hdrshot's SDR
+  white. They remember the last choices, ask for a missing program's path
+  once, and name their outputs after the settings, so results at
+  different settings can be compared. A tool can say which files it
+  wrote, in place of a fixed output path.
 
 ---
 
