@@ -3,16 +3,18 @@
 //! each image, one shared zoom and pan, and the details sidebar. See
 //! docs/design/README.md, Compare View.
 
+use std::path::Path;
+
 use egui::{
     Align, Align2, Color32, Context, CornerRadius, CursorIcon, Event, Frame as Panel, Key,
     Layout as EguiLayout, Margin, Modifiers, MouseWheelUnit, PointerButton, Popup, Rect, Response,
     Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
+use super::tools::explorer_label;
 use super::top_bar::{self, Tab};
 use super::{Action, Current, Frame, PaneDraw, compare_details, details};
 use crate::compare::{Alignment, Comparison, Layout, letter};
-use crate::folder;
 use crate::icons::Icon;
 use crate::session::CompareTab;
 use crate::theme::{self, Accent, tone};
@@ -61,7 +63,14 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
     // The panes are placed; what changes after this shows next frame.
     let placed = comparison.clone();
     if let (Some(index), Some(anchor)) = (comparison.options, anchor) {
-        options_box(ui.ctx(), frame.accent, &mut comparison, index, anchor);
+        options_box(
+            ui.ctx(),
+            frame.accent,
+            &mut frame.actions,
+            &mut comparison,
+            index,
+            anchor,
+        );
     }
     if comparison != placed {
         ui.ctx().request_repaint();
@@ -575,7 +584,7 @@ fn stage(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) -> Opt
                 }
             }
             Some(Current::Failed(error)) => {
-                let name = folder::file_name(path);
+                let name = comparison.file_name(*index);
                 pane_message(ui, clip, &format!("Can't show {name}"), Some(error));
             }
             _ => {
@@ -993,15 +1002,22 @@ fn menu_galley(
     short: bool,
     room: f32,
 ) -> std::sync::Arc<egui::Galley> {
-    let name = if short {
-        comparison.short_name(index)
-    } else {
-        comparison.name(index)
+    let layout = |name: String| {
+        let mut job =
+            egui::text::LayoutJob::simple_singleline(name, theme::text(theme::SMALL), tone::TEXT);
+        job.wrap = egui::text::TextWrapping::truncate_at_width((room - 30.0).max(20.0));
+        ui.painter().layout_job(job)
     };
-    let mut job =
-        egui::text::LayoutJob::simple_singleline(name, theme::text(theme::SMALL), tone::TEXT);
-    job.wrap = egui::text::TextWrapping::truncate_at_width((room - 30.0).max(20.0));
-    ui.painter().layout_job(job)
+    if short {
+        return layout(comparison.short_name(index));
+    }
+    let galley = layout(comparison.name(index));
+    // The folder that tells two images of the same name apart is at the
+    // end, where the cut falls. The end of the file name keeps it in view.
+    if galley.elided && comparison.shows_folder(index) {
+        return layout(comparison.short_name(index));
+    }
+    galley
 }
 
 fn menu_width(ui: &Ui, comparison: &Comparison, index: usize, short: bool, room: f32) -> f32 {
@@ -1109,7 +1125,7 @@ fn menu_row(
 /// Returns whether it is open.
 fn gear(ui: &mut Ui, accent: Accent, comparison: &mut Comparison, index: usize) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-    let response = response.on_hover_text("Options: label and alignment");
+    let response = response.on_hover_text("Options: file, label and alignment");
     if response.clicked() {
         comparison.options = if comparison.options == Some(index) {
             None
@@ -1143,11 +1159,13 @@ fn gear(ui: &mut Ui, accent: Accent, comparison: &mut Comparison, index: usize) 
     open
 }
 
-/// An image's options, in a box under its bar, like ICAT's: its label,
-/// and scale and position to line it up with the others.
+/// An image's options, in a box under its bar, like ICAT's: where the
+/// file is, its label, and scale and position to line it up with the
+/// others.
 fn options_box(
     ctx: &Context,
     accent: Accent,
+    actions: &mut Vec<Action>,
     comparison: &mut Comparison,
     index: usize,
     anchor: Anchor,
@@ -1158,7 +1176,7 @@ fn options_box(
     } else {
         anchor.pane.left() + 8.0
     };
-    let file_name = folder::file_name(&comparison.images[index].path);
+    let file_name = comparison.file_name(index);
     let mut close = false;
     egui::Area::new(egui::Id::new("compare options"))
         .order(egui::Order::Foreground)
@@ -1179,6 +1197,8 @@ fn options_box(
                     ui.set_width(OPTIONS_WIDTH - 32.0);
                     ui.spacing_mut().item_spacing.y = 6.0;
                     close = options_heading(ui, index, &file_name);
+                    ui.add_space(12.0);
+                    file_section(ui, accent, actions, &comparison.images[index].path);
                     ui.add_space(12.0);
                     label_field(ui, accent, comparison, index, &file_name);
                     ui.add_space(12.0);
@@ -1232,6 +1252,37 @@ fn options_heading(ui: &mut Ui, index: usize, file_name: &str) -> bool {
         close = response.on_hover_text("Close (Esc)").clicked();
     });
     close
+}
+
+/// Where the image is: its full path, with Copy path and Show in Explorer,
+/// as in the image view's File section. Images with the same name from
+/// different folders are told apart here.
+fn file_section(ui: &mut Ui, accent: Accent, actions: &mut Vec<Action>, path: &Path) {
+    widgets::label(ui, "File", theme::text(theme::BODY), tone::TEXT);
+    let text = path.display().to_string();
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(&text)
+                .font(theme::text(theme::SMALL))
+                .color(tone::MUTED),
+        )
+        .wrap(),
+    );
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 20.0;
+        if widgets::text_button(ui, accent, "Copy path", Some(Icon::Copy))
+            .on_hover_text("Copy the full path")
+            .clicked()
+        {
+            ui.ctx().copy_text(text);
+        }
+        if widgets::text_button(ui, accent, explorer_label(), Some(Icon::OpenFolder))
+            .on_hover_text("Open its folder with the file selected")
+            .clicked()
+        {
+            actions.push(Action::ShowInExplorer(vec![path.to_owned()]));
+        }
+    });
 }
 
 /// A field's look: the page tone with a 1 px border.
@@ -1411,18 +1462,25 @@ mod tests {
         session: Session,
         images: Vec<LoadedImage>,
         panes: Vec<PaneDraw>,
+        /// The last frame's actions, shapes and copied text.
+        actions: Vec<Action>,
+        shapes: Vec<egui::epaint::ClippedShape>,
+        copied: Vec<String>,
     }
 
     impl Harness {
         fn new(count: usize) -> Self {
-            let images: Vec<LoadedImage> = (0..count)
-                .map(|index| {
-                    image(
-                        &format!("Game - {index:02}.png"),
-                        [400, 200],
-                        40 * index as u8,
-                    )
-                })
+            let paths: Vec<String> = (0..count)
+                .map(|index| format!("Captures/Game - {index:02}.png"))
+                .collect();
+            Self::of(&paths)
+        }
+
+        fn of(paths: &[String]) -> Self {
+            let images: Vec<LoadedImage> = paths
+                .iter()
+                .enumerate()
+                .map(|(index, path)| image(path, [400, 200], 40 * index as u8))
                 .collect();
             let mut session = Session::new(Viewing::default());
             session.files = images
@@ -1441,7 +1499,47 @@ mod tests {
                 session,
                 images,
                 panes: Vec::new(),
+                actions: Vec::new(),
+                shapes: Vec::new(),
+                copied: Vec::new(),
             }
+        }
+
+        /// Click the middle of the text drawn last frame.
+        fn click_text(&mut self, text: &str) {
+            let at = self
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(shape) if shape.galley.text() == text => {
+                        Some(Rect::from_min_size(shape.pos, shape.galley.size()).center())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| {
+                    let texts: Vec<String> = self
+                        .shapes
+                        .iter()
+                        .filter_map(|clipped| match &clipped.shape {
+                            egui::Shape::Text(shape) => Some(shape.galley.text().to_owned()),
+                            _ => None,
+                        })
+                        .collect();
+                    panic!("“{text}” is on screen: {texts:?}")
+                });
+            self.run(vec![Event::PointerMoved(at)]);
+            self.run(vec![Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            }]);
+            self.run(vec![Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }]);
         }
 
         fn comparison(&mut self) -> &mut Comparison {
@@ -1456,35 +1554,46 @@ mod tests {
                 ..RawInput::default()
             };
             let mut panes = Vec::new();
+            let mut actions = Vec::new();
             let session = &mut self.session;
             let mut library = Library::default();
             let thumbs = HashMap::new();
-            self.ctx
-                .run_ui(input, |ui| {
-                    let compared: HashMap<PathBuf, Compared<'_>> = images
-                        .iter()
-                        .map(|loaded| {
-                            (
-                                loaded.image.path.clone(),
-                                Compared {
-                                    current: Current::Ready(loaded),
-                                    stats: Stats::Measuring,
-                                },
-                            )
-                        })
-                        .collect();
-                    let mut frame = Frame {
-                        compared,
-                        ..Frame::test(&mut *session, &mut library, &thumbs)
-                    };
-                    crate::views::show(ui, &mut frame);
-                    panes = std::mem::take(&mut frame.panes);
-                })
-                // The frame's texture updates are not drawn; epaint checks
-                // they are handled.
-                .textures_delta
-                .clear();
+            let mut output = self.ctx.run_ui(input, |ui| {
+                let compared: HashMap<PathBuf, Compared<'_>> = images
+                    .iter()
+                    .map(|loaded| {
+                        (
+                            loaded.image.path.clone(),
+                            Compared {
+                                current: Current::Ready(loaded),
+                                stats: Stats::Measuring,
+                            },
+                        )
+                    })
+                    .collect();
+                let mut frame = Frame {
+                    compared,
+                    ..Frame::test(&mut *session, &mut library, &thumbs)
+                };
+                crate::views::show(ui, &mut frame);
+                panes = std::mem::take(&mut frame.panes);
+                actions = std::mem::take(&mut frame.actions);
+            });
+            // The frame's texture updates are not drawn; epaint checks they
+            // are handled.
+            output.textures_delta.clear();
             self.panes = panes;
+            self.actions = actions;
+            self.shapes = output.shapes;
+            self.copied = output
+                .platform_output
+                .commands
+                .into_iter()
+                .filter_map(|command| match command {
+                    egui::OutputCommand::CopyText(text) => Some(text),
+                    _ => None,
+                })
+                .collect();
         }
     }
 
@@ -1599,5 +1708,52 @@ mod tests {
             "Esc closes the box first"
         );
         assert_eq!(harness.session.page, Page::Compare);
+    }
+
+    #[test]
+    fn a_long_shared_name_keeps_its_folder_in_view() {
+        // Too long for its pane, so the cut would take the folder with it.
+        let name = "Cyberpunk 2077 Screenshot 2026.11.29 Night City Watson District \
+                    Northside Industrial Area at night - 12.18.20.56.png";
+        let mut harness = Harness::of(&[format!("Run 2/{name}"), format!("Run 3/{name}")]);
+        harness.run(Vec::new());
+        let texts: Vec<String> = harness
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(shape) => Some(shape.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect();
+        for folder in ["Run 2", "Run 3"] {
+            let shown = format!("…12.18.20.56.png ({folder})");
+            assert!(texts.contains(&shown), "{shown} is not in {texts:?}");
+        }
+    }
+
+    #[test]
+    fn the_options_box_copies_and_shows_the_path() {
+        let mut harness = Harness::new(2);
+        harness.comparison().options = Some(1);
+        // The box's area takes its first frame to measure itself.
+        harness.run(Vec::new());
+        harness.run(Vec::new());
+        let path = harness.comparison().images[1].path.clone();
+        assert!(
+            harness.shapes.iter().any(|clipped| matches!(
+                &clipped.shape,
+                egui::Shape::Text(shape) if shape.galley.text() == path.display().to_string()
+            )),
+            "the box shows the full path"
+        );
+
+        harness.click_text("Copy path");
+        assert_eq!(harness.copied, [path.display().to_string()]);
+
+        harness.click_text(explorer_label());
+        assert!(matches!(
+            harness.actions.as_slice(),
+            [Action::ShowInExplorer(paths)] if *paths == [path.clone()]
+        ));
     }
 }

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::ops::Range;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use crate::folder::{self, natural_order};
@@ -932,38 +932,10 @@ impl Library {
 /// and "NVIDIA (Old PC)".
 pub fn root_label(opened: &[PathBuf], root: &Path) -> String {
     let name = folder::file_name(root);
-    let others: Vec<Vec<String>> = opened
-        .iter()
-        .filter(|other| other.as_path() != root && same_name(&folder::file_name(other), &name))
-        .map(|other| path_parts(other))
-        .collect();
-    if others.is_empty() {
-        return name;
+    match folder::told_apart(opened, root) {
+        Some(part) => format!("{name} ({part})"),
+        None => name,
     }
-    let own = path_parts(root);
-    for back in 2..=own.len() {
-        let part = &own[own.len() - back];
-        let differs = others
-            .iter()
-            .all(|other| other.len() < back || !same_name(&other[other.len() - back], part));
-        if differs {
-            return format!("{name} ({part})");
-        }
-    }
-    root.display().to_string()
-}
-
-/// A path's parts: its drive or share, such as "D:", then each folder.
-fn path_parts(path: &Path) -> Vec<String> {
-    path.components()
-        .filter(|part| *part != Component::RootDir)
-        .map(|part| part.as_os_str().to_string_lossy().into_owned())
-        .collect()
-}
-
-/// Folder names as Windows compares them: case ignored.
-fn same_name(a: &str, b: &str) -> bool {
-    a.to_lowercase() == b.to_lowercase()
 }
 
 /// Whether two paths are the same folder: case ignored on Windows, and
@@ -1566,10 +1538,16 @@ mod tests {
             root_label(&library.opened, &on('D', "Pictures/Converted")),
             "Converted"
         );
-        // The nearest part that differs, case ignored.
+        // The nearest part that differs. Windows ignores case in names, so
+        // these share one; on Linux the names already differ.
         let twins = [on('D', "A/Shots/nvidia"), on('D', "B/Shots/NVIDIA")];
-        assert_eq!(root_label(&twins, &twins[0]), "nvidia (A)");
-        assert_eq!(root_label(&twins, &twins[1]), "NVIDIA (B)");
+        let (a, b) = if cfg!(windows) {
+            ("nvidia (A)", "NVIDIA (B)")
+        } else {
+            ("nvidia", "NVIDIA")
+        };
+        assert_eq!(root_label(&twins, &twins[0]), a);
+        assert_eq!(root_label(&twins, &twins[1]), b);
 
         assert_eq!(
             rows(&library.go_to_list("forza")),

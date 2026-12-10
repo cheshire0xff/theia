@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// The extensions the decoders read.
 pub use theia_codecs::EXTENSIONS;
@@ -32,6 +32,57 @@ pub fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.to_string_lossy().into_owned())
+}
+
+/// What tells a file or folder apart from others in `paths` with the same
+/// name: the nearest folder up its path whose name differs from theirs,
+/// "D:" for D:\Videos\NVIDIA beside E:\Old PC\Videos\NVIDIA. None when no
+/// other has its name. Names are compared as the system does: with case
+/// ignored on Windows, and exactly on Linux.
+pub fn told_apart(paths: &[PathBuf], path: &Path) -> Option<String> {
+    let name = file_name(path);
+    let others: Vec<Vec<String>> = paths
+        .iter()
+        .filter(|other| other.as_path() != path && same_name(&file_name(other), &name))
+        .map(|other| path_parts(other))
+        .collect();
+    if others.is_empty() {
+        return None;
+    }
+    let own = path_parts(path);
+    for back in 2..=own.len() {
+        let part = &own[own.len() - back];
+        let differs = others
+            .iter()
+            .all(|other| other.len() < back || !same_name(&other[other.len() - back], part));
+        if differs {
+            return Some(part.clone());
+        }
+    }
+    // The same path written another way, such as in other case: the whole
+    // folder says where it is.
+    Some(
+        path.parent()
+            .map(|parent| parent.display().to_string())
+            .unwrap_or_default(),
+    )
+}
+
+/// A path's parts: its drive or share, such as "D:", then each folder.
+fn path_parts(path: &Path) -> Vec<String> {
+    path.components()
+        .filter(|part| *part != Component::RootDir)
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Names as the system compares them: Windows ignores case, Linux doesn't.
+fn same_name(a: &str, b: &str) -> bool {
+    if cfg!(windows) {
+        a.to_lowercase() == b.to_lowercase()
+    } else {
+        a == b
+    }
 }
 
 /// Name order as File Explorer shows it: case ignored, and runs of digits

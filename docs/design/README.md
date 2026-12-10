@@ -473,12 +473,20 @@ comparison is a few chosen shots, not a folder.
   - the image's letter, which picks it for the details;
   - a drop-down of the candidates, without a border: the file name, or the
     end of it, the part where captures differ, when the pane is narrower
-    than 360 points. Choosing another pane's image swaps the two panes. In
+    than 360 points. When two images share a file name, as captures from
+    different folders can, each gets the nearest folder where their paths
+    differ, "shot.png (Run 2)", as Go to folder tells folders apart; so
+    does the file name in the Images tab and the options (added on
+    2026-12-11). When such a name doesn't fit the pane, the drop-down
+    shows the end of it, so the folder stays in view. Choosing another pane's image swaps the two panes. In
     the split, there is one bar for both sides, a drop-down at each end
     and Swap between them, and choosing the other side's image swaps the
     sides. While flipping, it lists the images being flipped;
-  - a gear for the image's options.
+  - a gear for the image's options ("Options: file, label and alignment").
 - **An image's options,** in a box under its bar, like ICAT's:
+  - **File:** the full path, muted and wrapped, then Copy path and Show in
+    Explorer ("Show in the file manager" on Linux), as in the image view's
+    File section (added on 2026-12-11);
   - **Label:** shown in place of the file name in the bars, the drop-downs
     and the Images tab, with Reset;
   - **Alignment:** scale in percent, and X and Y in the image's pixels, with

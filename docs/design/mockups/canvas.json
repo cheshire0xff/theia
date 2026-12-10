@@ -33,7 +33,7 @@
       "expand": "fill",
       "h": 900,
       "is_interactive": true,
-      "title": "Compare, an image's options (the gear): its label, and scale and position to line it up",
+      "title": "Compare, an image's options (the gear): its full path with Copy path and Show in Explorer (added on 2026-12-11), its label, and scale and position to line it up",
       "w": 1440,
       "x": 6080,
       "y": 2040

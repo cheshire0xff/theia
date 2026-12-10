@@ -531,7 +531,7 @@ fn image_facts(
         });
     };
     if !entry.label.is_empty() {
-        fact(ui, folder::file_name(&entry.path));
+        fact(ui, comparison.file_name(index));
     }
     match image_of(frame, comparison, index).0 {
         Current::Ready(loaded) => {
