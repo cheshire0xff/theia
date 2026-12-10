@@ -1380,10 +1380,16 @@ impl Running {
                     self.request_wanted();
                 }
                 Done::PutBack(paths) => {
+                    // Opening it would also send the library to its folder,
+                    // leaving All folders and the filter.
                     if self.session.page == Page::Image
                         && let Some(first) = paths.first()
                     {
-                        self.open(first);
+                        if self.session.put_back(first) {
+                            self.request_wanted();
+                        } else {
+                            self.open(first);
+                        }
                     }
                 }
             }

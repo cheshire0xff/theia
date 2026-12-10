@@ -592,7 +592,10 @@ On Linux it says Trash, as Dolphin does.
   the next move replaces it.
 - **No confirmation:** Undo stands in for it. On a drive without a Recycle
   Bin, such as a network drive, the notice says the image couldn't be
-  moved, and nothing is deleted.
+  moved, and nothing is deleted. Holding Del down moves one image, not one
+  after another, since Undo brings back only the last move. If a file of
+  the same name is there again, Undo leaves the image in the Recycle Bin
+  and the notice says why.
 
 ## Keyboard and Mouse
 

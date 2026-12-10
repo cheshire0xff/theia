@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use egui::{Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
+use egui::{Event, Key, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
 
 use super::{Action, Frame, tools};
 use crate::folder;
@@ -24,6 +24,29 @@ pub fn button(ui: &mut Ui, frame: &mut Frame<'_>) {
     if widgets::icon_button(ui, frame.accent, Icon::Bin, &hint, false).clicked() {
         move_current(frame);
     }
+}
+
+/// Whether Del was pressed this frame. A held key's repeats are used up but
+/// move nothing: they would move one image after another, and Undo brings
+/// back only the last.
+pub fn del_pressed(ctx: &egui::Context) -> bool {
+    ctx.input_mut(|input| {
+        let mut pressed = false;
+        input.events.retain(|event| match event {
+            Event::Key {
+                key: Key::Delete,
+                pressed: true,
+                repeat,
+                modifiers,
+                ..
+            } if modifiers.is_none() => {
+                pressed |= !repeat;
+                false
+            }
+            _ => true,
+        });
+        pressed
+    })
 }
 
 /// Del in the image view: the image shown goes, and the next one shows.
@@ -148,7 +171,7 @@ fn names(paths: &[PathBuf]) -> String {
     match paths {
         [] => String::new(),
         [one] => name(one),
-        [a, b] if a.file_stem() == b.file_stem() => {
+        [a, b] if a.file_stem() == b.file_stem() && a.parent() == b.parent() => {
             format!("{} and .{}", name(a), extension(b))
         }
         [a, b] => format!("{} and {}", name(a), name(b)),
@@ -241,12 +264,32 @@ mod tests {
         );
     }
 
+    /// Del held down: egui marks the presses after the first as repeats,
+    /// and they move nothing.
+    #[test]
+    fn a_held_del_moves_one_image() {
+        let ctx = egui::Context::default();
+        let mut presses = 0;
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                events: vec![key(Key::Delete)],
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| presses += usize::from(del_pressed(ui.ctx())))
+                .textures_delta
+                .clear();
+        }
+        assert_eq!(presses, 1);
+    }
+
     #[test]
     fn the_notice_names_what_went_and_what_didnt() {
         let shot = PathBuf::from("captures").join("shot.jxr");
         let avif = PathBuf::from("captures").join("shot.avif");
         assert_eq!(names(std::slice::from_ref(&shot)), "shot.jxr");
         assert_eq!(names(&[shot.clone(), avif.clone()]), "shot.jxr and .avif");
+        let elsewhere = PathBuf::from("older").join("shot.avif");
+        assert_eq!(names(&[shot.clone(), elsewhere]), "shot.jxr and shot.avif");
         assert_eq!(format_name(&avif), "AVIF");
 
         // Drawn in every state without a problem.

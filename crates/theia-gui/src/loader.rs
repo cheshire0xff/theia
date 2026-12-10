@@ -17,7 +17,7 @@ use theia_codecs::{Analysis, DecodedImage, analyze, load_image_from_path};
 use theia_core::color::ColorDescription;
 use tracing::{debug, warn};
 
-use crate::thumbs::{Cache, Entry, Made};
+use crate::thumbs::{Cache, Entry, Made, Stamp};
 
 /// A decoded file.
 pub struct LoadedImage {
@@ -267,7 +267,10 @@ fn thumbnail(cache: &Cache, job: &ThumbJob) -> Made {
         warn!(path = %job.path.display(), %message, "making the thumbnail failed");
         Made {
             entry: Entry::Failed(format!("making its thumbnail failed: {message}")),
-            stamp: None,
+            // Made again only once the file changes. Without a stamp it
+            // would count as a file that was missing, made again each time
+            // the folder is read.
+            stamp: Stamp::of(&job.path).ok(),
             fresh: false,
         }
     });

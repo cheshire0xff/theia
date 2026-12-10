@@ -93,7 +93,7 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
             tools::run(frame, index);
         }
     }
-    if !focused && pressed(Key::Delete) {
+    if !focused && recycle::del_pressed(ctx) {
         recycle::move_current(frame);
     }
     let session = &mut *frame.session;

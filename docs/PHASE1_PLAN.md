@@ -48,7 +48,11 @@ Delete this file when phase 1 is done.
   2026-12-06, because tool experiments leave images to throw away. It
   was tried in a real window on Windows the same day. The try found a
   thumbnail that still said the file was missing after Undo, fixed. A
-  try on KDE and a review are still to come.
+  review on 2026-12-10 found five problems worth fixing, all fixed: a
+  held Del, Undo where a file of the same name came back, Undo leaving
+  All folders, thumbnails made again after a decoder crash, and a notice
+  naming two images in different folders as one. A try on KDE is still
+  to come.
 * Next: step 10.
 
 ## Decisions
@@ -511,10 +515,24 @@ but only to the system's trash, never for good.
     by its name and folder, and the image view opens it again.
   * Also move is offered only after a single image went: after several,
     which other format it meant would be unclear.
+  * Holding Del moves one image: egui's repeats of a held key are used
+    up but move nothing, since Undo brings back only the last move.
+  * If a file of the same name is where an image was, Undo leaves the
+    image in the trash and says so, rather than count the new file as put
+    back.
+  * In the image view, Undo puts the image back into the images being
+    stepped through, where it was, instead of opening it again, which
+    would send the library to its folder and clear its filter.
   * A thumbnail that failed because its file was missing is made again
     once the folder lists the file. The library can ask for a thumbnail
     in the moment between a move and the folder being read again, and
-    without this the failure stayed after Undo until a restart.
+    without this the failure stayed after Undo until a restart. A decoder
+    crash keeps the file's stamp, so its thumbnail is made again only
+    when the file changes.
+  * Left as they are after the review: an Undo racing a later move's
+    notice, the marking bar moving marks in other folders (Undo puts them
+    all back), and a file the Linux Trash copied from another drive,
+    which Undo can't put back with a rename. Dolphin can.
 
 ### 9. Ultra HDR Gain Maps (Done)
 

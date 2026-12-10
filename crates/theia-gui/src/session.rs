@@ -374,6 +374,27 @@ impl Session {
         }
     }
 
+    /// An image put back, such as from the Recycle Bin, shows again where
+    /// it was, until the next read of the folder puts it in the library's
+    /// order. Returns false when it isn't from the folder being stepped
+    /// through.
+    pub fn put_back(&mut self, path: &Path) -> bool {
+        if self.folder.is_none() || path.parent() != self.folder.as_deref() {
+            return false;
+        }
+        let index = match self.files.iter().position(|file| file == path) {
+            Some(index) => index,
+            None => {
+                let at = self.index.min(self.files.len());
+                self.files.insert(at, path.to_owned());
+                at
+            }
+        };
+        self.index = index;
+        self.show_as = None;
+        true
+    }
+
     /// Show the compare view, keeping the page it was opened from. Opened
     /// from Settings, it keeps the page Settings was opened from instead,
     /// unless that was Compare: going back from Compare to Settings, and
@@ -857,6 +878,29 @@ mod tests {
         session.remove_files(&files[2..3]);
         assert!(session.files.is_empty());
         assert_eq!(session.page, Page::Library, "nothing left to show");
+    }
+
+    /// Undo shows the image where it was, in the folder being stepped
+    /// through; one from elsewhere is left to be opened.
+    #[test]
+    fn an_image_put_back_shows_where_it_was() {
+        let folder = PathBuf::from("captures");
+        let mut session = Session::new(Viewing::default());
+        session.folder = Some(folder.clone());
+        session.files = ["a.png", "b.png", "c.png"]
+            .map(|name| folder.join(name))
+            .to_vec();
+        session.page = Page::Image;
+        let files = session.files.clone();
+        session.go_to(1);
+        session.remove_files(&files[1..2]);
+        assert_eq!(session.current(), Some(files[2].as_path()));
+
+        assert!(session.put_back(&files[1]));
+        assert_eq!(session.files, files);
+        assert_eq!(session.current(), Some(files[1].as_path()));
+        assert!(!session.put_back(Path::new("elsewhere/d.png")));
+        assert_eq!(session.files, files);
     }
 
     /// Settings opened from Compare, then the Compare tab: going back

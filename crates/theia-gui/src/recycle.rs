@@ -260,6 +260,8 @@ fn move_all(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Option<Problem>) {
 
 /// Put images back from the trash, each from its newest entry there.
 fn put_back_all(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Option<Problem>) {
+    // The file that came back in the image's place: there, but not put back.
+    let mut clash = None;
     let why = match ::trash::os_limited::list() {
         Ok(items) => {
             let wanted: Vec<_> = paths
@@ -278,11 +280,15 @@ fn put_back_all(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Option<Problem>) {
                 .collect();
             match ::trash::os_limited::restore_all(wanted) {
                 Ok(()) => None,
-                Err(::trash::Error::RestoreCollision { path, .. }) => Some(format!(
-                    "{} is there again, so Theia left the one in the {}.",
-                    folder::file_name(&path),
-                    bin_name()
-                )),
+                Err(::trash::Error::RestoreCollision { path, .. }) => {
+                    let why = format!(
+                        "{} is there again, so Theia left the one in the {}.",
+                        folder::file_name(&path),
+                        bin_name()
+                    );
+                    clash = Some(path);
+                    Some(why)
+                }
                 Err(error) => Some(error.to_string()),
             }
         }
@@ -291,8 +297,16 @@ fn put_back_all(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Option<Problem>) {
     if let Some(why) = &why {
         warn!(%why, "could not put back from the {}", bin_name());
     }
-    let (restored, failed): (Vec<PathBuf>, Vec<PathBuf>) =
-        paths.into_iter().partition(|path| path.exists());
+    let (restored, failed): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|path| {
+        let clashed = clash.as_ref().is_some_and(|clash: &PathBuf| {
+            clash.file_name() == path.file_name()
+                && clash
+                    .parent()
+                    .zip(path.parent())
+                    .is_some_and(|(a, b)| same_file(a, b))
+        });
+        path.exists() && !clashed
+    });
     let problem = (!failed.is_empty()).then(|| Problem {
         paths: failed,
         why: why.unwrap_or_else(|| format!("It isn't in the {}.", bin_name())),
@@ -389,6 +403,30 @@ mod tests {
         assert_eq!(std::fs::read(&jxr).unwrap(), b"jxr");
         assert_eq!(std::fs::read(&avif).unwrap(), b"avif");
         assert_eq!(recycle.notice(), None, "Undo closes the notice");
+
+        // A file made again where the image was keeps Undo from putting it
+        // back, and the notice says so.
+        recycle.move_to_bin(vec![jxr.clone()], false);
+        assert_eq!(wait_for(&mut recycle), [Done::Moved(vec![jxr.clone()])]);
+        std::fs::write(&jxr, b"new").unwrap();
+        recycle.put_back();
+        let started = Instant::now();
+        while recycle
+            .notice()
+            .is_none_or(|notice| notice.problem.is_none())
+        {
+            assert!(recycle.take_done().is_empty(), "nothing was put back");
+            assert!(started.elapsed() < Duration::from_secs(30), "it was done");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let problem = recycle.notice().unwrap().problem.clone().unwrap();
+        assert_eq!(problem.paths, std::slice::from_ref(&jxr));
+        assert!(problem.putting_back);
+        assert_eq!(std::fs::read(&jxr).unwrap(), b"new");
+        std::fs::remove_file(&jxr).unwrap();
+        recycle.put_back();
+        assert_eq!(wait_for(&mut recycle), [Done::PutBack(vec![jxr.clone()])]);
+        assert_eq!(std::fs::read(&jxr).unwrap(), b"jxr");
         let _ = std::fs::remove_dir_all(&folder);
     }
 

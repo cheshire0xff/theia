@@ -346,7 +346,7 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>, tiles: &Tiles) {
     {
         frame.session.toggle_mark_of(&image.path);
     }
-    if pressed(Key::Delete)
+    if recycle::del_pressed(ctx)
         && let (Some(at), Some(Tile::Image(image))) = (focus, &focused)
     {
         focus_past(frame.library, tiles, at);
