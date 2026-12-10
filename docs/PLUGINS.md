@@ -10,8 +10,10 @@ comments of the `tools.toml` Theia writes.
 A plugin is a Python script that comes with Theia and runs as a tool. It
 can ask for settings in a terminal, remember them, and name its output
 after them, so runs at different settings sit side by side. The first
-one, `hdrshot_ultra_hdr.py`, asks for hdrshot's SDR white and writes
-`shot white250.jpg`.
+one, `hdrshot_ultra_hdr.py`, asks for hdrshot's SDR white, and, when
+hdrshot has them, the base image's quality and the gain map's quality
+and scale, all in one form. It writes `shot white250 q95 gm90 s1.jpg`,
+or `shot white250.jpg` with an hdrshot without gain map settings.
 
 Plugins run with [uv](https://docs.astral.sh/uv/), as
 `uv run --script <plugin> ...`. uv reads the Python version and the
@@ -125,7 +127,7 @@ if __name__ == "__main__":
 | Module | What it gives |
 |---|---|
 | `terminal` | `ask(questions, title=)`: the questions in a terminal, opened if needed; None when cancelled. `in_terminal()`. |
-| `prompt` | `ask_number` (arrow keys, Home and End, or typed digits; `keys=` for letters that end the question with a `Key`), `ask_text` (with a `check`), `hint` for a dimmed line of key help, `wait_for_key`, and `BOLD`, `DIM`, `RED`, `RESET`. |
+| `prompt` | `ask_number` (arrow keys, Home and End, or typed digits; `keys=` for letters that end the question with a `Key`), `ask_form` (several numbers at once, a `Field` per line: up and down pick one, left and right, Page Up and Page Down change it), `ask_text` (with a `check`), `hint` for a dimmed line of key help, `wait_for_key`, and `BOLD`, `DIM`, `RED`, `RESET`. |
 | `settings` | `load(section)` and `save(section, **values)` for `plugins.toml`. |
 | `programs` | `find(section, command)`: a program's saved path, or the command on PATH. `ask_path(section, command)`: asks once and saves it, accepting a pasted file or folder. |
 | `result` | `output(path)`: names a file the plugin wrote. |
@@ -146,6 +148,9 @@ path = 'C:\Portable\HDRShot\hdrshot-cli.exe'
 
 [hdrshot-ultra-hdr]
 sdr_white = 250
+quality = 95
+gain_map_quality = 90
+gain_map_scale = 1
 ```
 
 The plugins write the file again when a choice changes, so comments

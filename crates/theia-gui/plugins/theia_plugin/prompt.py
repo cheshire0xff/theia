@@ -1,9 +1,11 @@
 """Questions asked in a terminal, one key at a time, with the standard
 library only: msvcrt on Windows, termios on Linux and macOS. curses
-isn't part of Python on Windows, so it isn't used.
+isn't part of Python on Windows, and would take over the whole screen,
+so it isn't used.
 
-The question being edited is always the last line, and each key draws it
-again in place. Esc cancels any question.
+The question being edited is always at the bottom: one line, or a form's
+block of lines, which each key draws again in place with escape codes.
+Esc cancels any question.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from dataclasses import dataclass
 # Key names read_key returns. Anything else is the character typed.
 UP, DOWN, LEFT, RIGHT = "up", "down", "left", "right"
 HOME, END = "home", "end"
+PAGE_UP, PAGE_DOWN = "page up", "page down"
 ENTER, ESC, BACKSPACE = "enter", "esc", "backspace"
 
 DIM = "\x1b[2m"
@@ -91,6 +94,113 @@ def ask_number(
                 _finish()
                 return None
             elif key.lower() in keys:
+                _finish()
+                return Key(key.lower())
+            draw()
+
+
+@dataclass
+class Field:
+    """A whole number in a form. `value` follows the user's changes."""
+
+    label: str
+    value: int
+    minimum: int
+    maximum: int
+    unit: str = ""
+    step: int = 1
+    big_step: int = 10
+
+
+def ask_form(fields: list[Field], *, keys: Iterable[str] = ()) -> bool | Key | None:
+    """Ask for several whole numbers at once, one per line. Up and down
+    pick a line (with one line, they change it by its big step), left and
+    right change it by its step, Page Up and Page Down by its big step,
+    and digits type a new one. Enter gives True, Esc None, and a letter
+    in `keys` that Key. The fields' values are kept up to date, also when
+    cancelled."""
+    keys = {key.lower() for key in keys}
+    for field in fields:
+        field.value = max(field.minimum, min(field.maximum, field.value))
+    width = max(len(field.label) for field in fields)
+    at = 0
+    typed: str | None = None  # Digits typed into the current line.
+    problem = ""
+    drawn = False
+
+    def draw() -> None:
+        nonlocal drawn
+        lines = []
+        for i, field in enumerate(fields):
+            current = i == at
+            shown = typed if current and typed is not None else str(field.value)
+            marker = f"{BOLD}›{RESET}" if current else " "
+            label = field.label.ljust(width)
+            value = f"{BOLD}{shown:>4}{RESET}" if current else f"{shown:>4}"
+            unit = f" {DIM}{field.unit}{RESET}" if field.unit else ""
+            note = f"   {RED}{problem}{RESET}" if current and problem else ""
+            lines.append(f"{marker} {label}  {value}{unit}{note}")
+        up = f"\x1b[{len(lines) - 1}A" if drawn and len(lines) > 1 else ""
+        sys.stdout.write(up + "\r" + "\n".join("\x1b[2K" + line for line in lines))
+        sys.stdout.flush()
+        drawn = True
+
+    def commit() -> bool:
+        """Take the typed digits, if any. False if they are out of range."""
+        nonlocal typed, problem
+        if typed is None:
+            return True
+        field = fields[at]
+        number = int(typed)
+        if not field.minimum <= number <= field.maximum:
+            problem = f"Between {field.minimum} and {field.maximum}"
+            return False
+        field.value, typed = number, None
+        return True
+
+    with _RawInput():
+        draw()
+        while True:
+            key = read_key()
+            problem = ""
+            field = fields[at]
+            if len(fields) == 1 and key in (UP, DOWN):
+                key = PAGE_UP if key == UP else PAGE_DOWN
+            if key in (UP, DOWN):
+                if commit():
+                    at = (at + (1 if key == DOWN else -1)) % len(fields)
+            elif key in (LEFT, RIGHT, PAGE_UP, PAGE_DOWN):
+                if typed is not None:
+                    field.value = max(field.minimum, min(field.maximum, int(typed)))
+                    typed = None
+                change = {
+                    LEFT: -field.step,
+                    RIGHT: field.step,
+                    PAGE_DOWN: -field.big_step,
+                    PAGE_UP: field.big_step,
+                }[key]
+                field.value = max(
+                    field.minimum, min(field.maximum, field.value + change)
+                )
+            elif key == HOME:
+                field.value, typed = field.minimum, None
+            elif key == END:
+                field.value, typed = field.maximum, None
+            elif key.isdigit() and len(key) == 1:
+                typed = ((typed or "") + key).lstrip("0") or "0"
+                typed = typed[: len(str(field.maximum))]
+            elif key == BACKSPACE:
+                typed = (typed if typed is not None else str(field.value))[:-1] or None
+            elif key == ENTER:
+                if commit():
+                    _finish()
+                    return True
+            elif key == ESC:
+                _finish()
+                return None
+            elif key.lower() in keys:
+                commit()
+                typed = None
                 _finish()
                 return Key(key.lower())
             draw()
@@ -188,6 +298,8 @@ if sys.platform == "win32":
         "M": RIGHT,
         "G": HOME,
         "O": END,
+        "I": PAGE_UP,
+        "Q": PAGE_DOWN,
     }
 
     def read_key() -> str:
@@ -234,6 +346,8 @@ else:
         "[F": END,
         "[1~": HOME,
         "[4~": END,
+        "[5~": PAGE_UP,
+        "[6~": PAGE_DOWN,
         "OA": UP,
         "OB": DOWN,
         "OD": LEFT,

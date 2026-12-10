@@ -45,7 +45,7 @@ to run hdrshot from the viewer as an external tool (section 7).
 ### Out of Scope for Now
 
 * **A built-in converter.** hdrshot covers conversion. Revisit only if it stops
-  meeting the need.
+  meeting the need; "Own encoders" under "Deferred" says what that would be.
 * **An image editor** (curves, levels, color space changes, saving edits).
   Theia views and inspects; edits go through external tools (FR-7), and
   their results open in the compare view.
@@ -257,6 +257,15 @@ to run hdrshot from the viewer as an external tool (section 7).
 * **Saved comparisons:** Save a comparison as a JSON file of its images'
   paths, order, candidates, labels and alignment, and its layout, and open
   it again.
+* **Own encoders (maybe):** Encode Ultra HDR JPEG, HDR AVIF and SDR JPEG in
+  Theia, with `theia-cli` converting with the same code, so the viewer and
+  the library scripts make the same files. Worth it only if hdrshot stops
+  meeting the need. On 2026-12-10 a local build of hdrshot gained settings
+  for the base's quality and the gain map's quality and size, not yet in a
+  release, and with the Ultra HDR plugin they covered choosing settings. No encoding preview: one
+  conversion on its own says little, so settings are chosen by writing
+  several files and comparing them against the original in the compare
+  view, which a tool run already does (FR-7).
 * **Android viewer.**
 
 ---

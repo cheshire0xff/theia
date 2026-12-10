@@ -559,7 +559,11 @@ tool names its files.
   It finds hdrshot-cli on PATH, or asks for its path once. It writes
   `<name> white<N>.jpg` into `conversions-ultra-hdr`, so each setting
   keeps its own file. The ready-made tools file runs it as its third
-  tool.
+  tool. On 2026-12-10 it gained the base image's quality and the gain
+  map's quality and scale, for choosing smaller Ultra HDR files, in one
+  form with the SDR white (↑/↓ pick a line). It asks for them only when
+  hdrshot's `--help` lists `--gain-map-scale`, which came after hdrshot
+  2.10.0, and then names files `<name> white<N> q<Q> gm<G> s<S>.jpg`.
 * **Choices** are kept in `plugins.toml` in the config folder, one
   section per plugin, and one per program that several plugins run, such
   as `[hdrshot]` with its path.
@@ -593,7 +597,8 @@ tool names its files.
     "no terminal" is found through the console, since Windows counts
     Theia's empty input, `NUL`, as a terminal.
   * Keys are read with `msvcrt` and `termios`, not curses, which isn't
-    part of Python on Windows.
+    part of Python on Windows. A form redraws its lines in place with
+    escape codes, which curses would do by taking over the whole screen.
   * Files named after the setting, rather than one fixed output, so
     results can be compared. This is why tools can now name their files:
     Theia can't know a name before the tool asks for the setting.
@@ -619,6 +624,32 @@ tool names its files.
     the repaint loop's watch report egui as spinning.
 * **Left out:** turning the two hdrshot tools into plugins, and the
   torch plugins, with their models in the cache folder.
+* **For the next plugin:** move the generic part of the Ultra HDR
+  plugin's `questions()` into `theia_plugin`, as one function such as
+  `ask(title, settings, programs=..., action=...)`. It finds each program
+  or asks for its path, loads the saved values, shows the form with the
+  usual hints and keys (P for a program's path), and saves the values. A
+  plugin then only lists its settings, and all plugins look and behave
+  the same. Settings that depend on the program, as the Ultra HDR
+  plugin's gain map settings do, come from a function given the
+  program's path, since P can change it. Only number settings at first;
+  add choices or text when a plugin needs them. Left until then on
+  2026-12-10, so the function is shaped by two plugins, not one.
+  * Keep the settings plain data that can be written out as JSON, with
+    the terminal form as one way of showing them. Then a later step can
+    show them in Theia: `--describe` prints a plugin's settings and saved
+    values, Theia draws the form in egui and passes the answers back in
+    an environment variable, and the plugin skips its terminal. Run
+    outside Theia, it still asks in the terminal. That gives no terminal
+    window, so no question of which terminal KDE opens, and one form for
+    several images, which Theia then runs at once (hdrshot's own
+    start costs about 13 ms against about 440 ms per 4K Ultra HDR file).
+    Open points: `--describe` has to run the plugin's program check
+    again when a program's path changes; changing a path becomes a file
+    picker, and Theia then writes plugins.toml; each describe costs a
+    uv start, so Theia might keep the answer until the plugin or path
+    changes; and the form is new UI, so it goes to the user as a mockup
+    first.
 
 ### 9. Ultra HDR Gain Maps (Done)
 
