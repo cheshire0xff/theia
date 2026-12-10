@@ -34,6 +34,7 @@ pub enum Icon {
     OwnWindow,
     Done,
     Failed,
+    Bin,
 }
 
 impl Icon {
@@ -68,6 +69,7 @@ impl Icon {
             Self::OwnWindow => include_image!("../assets/icons/square-arrow-out-up-right.svg"),
             Self::Done => include_image!("../assets/icons/circle-check.svg"),
             Self::Failed => include_image!("../assets/icons/circle-x.svg"),
+            Self::Bin => include_image!("../assets/icons/trash-2.svg"),
         }
     }
 

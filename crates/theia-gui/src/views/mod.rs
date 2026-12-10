@@ -7,6 +7,7 @@ mod go_to;
 mod histogram;
 mod image;
 mod library;
+mod recycle;
 mod settings;
 mod tools;
 mod top_bar;
@@ -132,6 +133,8 @@ pub struct Frame<'a> {
     pub tools: &'a ToolsFile,
     /// The tools' runs, oldest first, until each notice is closed.
     pub runs: &'a [RunView],
+    /// The last move to the Recycle Bin, until its notice is closed.
+    pub recycled: Option<&'a crate::recycle::Notice>,
 }
 
 /// Things a view asks the app to do after the frame.
@@ -161,6 +164,15 @@ pub enum Action {
     OpenImage(PathBuf),
     /// Open the tools file in the default editor.
     EditToolsFile,
+    /// Move images to the Recycle Bin, or the Trash on Linux (FR-4.5).
+    MoveToBin(Vec<PathBuf>),
+    /// Move the image with the same name in another format too, joining
+    /// the last move, so Undo puts both back.
+    AlsoMoveToBin(PathBuf),
+    /// Undo: put back what the last move took.
+    PutBack,
+    /// Close the Recycle Bin's notice.
+    DismissRecycled,
 }
 
 #[cfg(test)]
@@ -197,6 +209,7 @@ impl<'a> Frame<'a> {
             covers_shown: Vec::new(),
             tools: Box::leak(Box::default()),
             runs: &[],
+            recycled: None,
         }
     }
 }

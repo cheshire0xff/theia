@@ -267,11 +267,13 @@ fn edit_row(ui: &mut Ui) -> Response {
         .on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// The runs' notices at the bottom right: of the image in the image view,
-/// of the window elsewhere. One per run, the newest nearest the corner.
+/// The notices at the bottom right: of the image in the image view, of the
+/// window elsewhere. One per run, the newest nearest the corner, then the
+/// Recycle Bin's.
 pub fn notices(ui: &mut Ui, frame: &mut Frame<'_>) {
     let runs = frame.runs;
-    if runs.is_empty() {
+    let recycled = frame.recycled;
+    if runs.is_empty() && recycled.is_none() {
         return;
     }
     let ctx = ui.ctx().clone();
@@ -304,6 +306,9 @@ pub fn notices(ui: &mut Ui, frame: &mut Frame<'_>) {
             ui.spacing_mut().item_spacing.y = 8.0;
             for run in shown {
                 notice(ui, frame, run, width);
+            }
+            if let Some(recycled) = recycled {
+                super::recycle::notice(ui, frame, recycled, width);
             }
         });
 }
@@ -400,9 +405,9 @@ fn exit_code(code: i32) -> String {
     }
 }
 
-/// One run's notice, in the field tone with a shadow.
-fn notice(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, width: f32) {
-    let accent = frame.accent;
+/// A notice at the bottom right, in the field tone with a shadow; `add`
+/// gets the width inside it.
+pub(super) fn notice_panel(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui, f32)) {
     Panel::NONE
         .fill(tone::FIELD)
         .stroke(Stroke::new(1.0, tone::OUTLINE))
@@ -423,65 +428,128 @@ fn notice(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, width: f32) {
             let inner = width - 32.0;
             ui.set_width(inner);
             ui.spacing_mut().item_spacing = vec2(8.0, 12.0);
-            notice_heading(ui, frame, run, inner);
-            match &run.end {
-                None => {
-                    if !run.last_line.is_empty() {
-                        last_line(ui, &run.last_line, inner);
+            add(ui, inner);
+        });
+}
+
+/// A notice's title over its detail, whose tooltip is the full text, after
+/// the icon's room, with `right_width` left at the right.
+pub(super) fn notice_title(
+    ui: &mut Ui,
+    id: Id,
+    rect: Rect,
+    right_width: f32,
+    [title, detail, full]: [&str; 3],
+) {
+    let text_left = rect.left() + 32.0;
+    let text_width = rect.right() - right_width - 8.0 - text_left;
+    let title = truncated(
+        ui,
+        title,
+        theme::strong(theme::BODY),
+        tone::TEXT,
+        text_width,
+    );
+    ui.painter()
+        .galley(pos2(text_left, rect.top()), title, tone::TEXT);
+    let detail = truncated(
+        ui,
+        detail,
+        theme::text(theme::SMALL),
+        tone::MUTED,
+        text_width,
+    );
+    let detail_rect = Rect::from_min_size(pos2(text_left, rect.top() + 22.0), detail.size());
+    ui.painter().galley(detail_rect.min, detail, tone::MUTED);
+    ui.interact(detail_rect, id, Sense::hover())
+        .on_hover_text(full);
+}
+
+/// The ✕ at a notice's top right corner. Returns whether it was clicked.
+pub(super) fn notice_close(ui: &mut Ui, rect: Rect, id: Id) -> bool {
+    let close = Rect::from_min_size(
+        pos2(rect.right() - 22.0, rect.top() - 4.0),
+        Vec2::splat(28.0),
+    );
+    let response = ui.interact(close, id, Sense::click());
+    if response.hovered() {
+        ui.painter()
+            .rect_filled(close, CornerRadius::same(4), tone::HOVER);
+    }
+    Icon::Close.paint(
+        ui,
+        Rect::from_center_size(close.center(), Vec2::splat(16.0)),
+        tone::MUTED,
+    );
+    response
+        .on_hover_text("Close")
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .clicked()
+}
+
+/// One run's notice.
+fn notice(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, width: f32) {
+    let accent = frame.accent;
+    notice_panel(ui, width, |ui, inner| {
+        notice_heading(ui, frame, run, inner);
+        match &run.end {
+            None => {
+                if !run.last_line.is_empty() {
+                    last_line(ui, &run.last_line, inner);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if widgets::text_button(ui, accent, "Stop", None)
+                        .on_hover_text("End the tool's process")
+                        .clicked()
+                    {
+                        frame.actions.push(Action::StopRun(run.id));
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if widgets::text_button(ui, accent, "Stop", None)
-                            .on_hover_text("End the tool's process")
+                });
+            }
+            Some(End::Done) => {
+                if let Some(output) = run
+                    .output
+                    .as_ref()
+                    .filter(|output| folder::is_supported(output))
+                {
+                    ui.horizontal(|ui| {
+                        if solid(ui, accent, "Compare")
+                            .on_hover_text("Mark the image and its output, and compare them")
                             .clicked()
                         {
-                            frame.actions.push(Action::StopRun(run.id));
+                            frame.actions.push(Action::CompareRun(run.id));
+                        }
+                        if widgets::text_button(ui, accent, "Open", None)
+                            .on_hover_text("Open the output here")
+                            .clicked()
+                        {
+                            frame.actions.push(Action::OpenImage(output.clone()));
+                        }
+                        if widgets::text_button(ui, accent, explorer_label(), None)
+                            .on_hover_text("Show the output in its folder")
+                            .clicked()
+                        {
+                            frame
+                                .actions
+                                .push(Action::ShowInExplorer(vec![output.clone()]));
                         }
                     });
                 }
-                Some(End::Done) => {
-                    if let Some(output) = run
-                        .output
-                        .as_ref()
-                        .filter(|output| folder::is_supported(output))
-                    {
-                        ui.horizontal(|ui| {
-                            if solid(ui, accent, "Compare")
-                                .on_hover_text("Mark the image and its output, and compare them")
-                                .clicked()
-                            {
-                                frame.actions.push(Action::CompareRun(run.id));
-                            }
-                            if widgets::text_button(ui, accent, "Open", None)
-                                .on_hover_text("Open the output here")
-                                .clicked()
-                            {
-                                frame.actions.push(Action::OpenImage(output.clone()));
-                            }
-                            if widgets::text_button(ui, accent, explorer_label(), None)
-                                .on_hover_text("Show the output in its folder")
-                                .clicked()
-                            {
-                                frame
-                                    .actions
-                                    .push(Action::ShowInExplorer(vec![output.clone()]));
-                            }
-                        });
-                    }
-                }
-                Some(End::NotWritten | End::Stopped) => {
-                    if run.printed_any {
-                        copy_output(ui, frame, run);
-                    }
-                }
-                Some(End::Failed(_)) => {
-                    error_box(ui, &run.errors, inner);
-                    if run.printed_any {
-                        copy_output(ui, frame, run);
-                    }
-                }
-                Some(End::NotStarted(why)) => error_box(ui, why, inner),
             }
-        });
+            Some(End::NotWritten | End::Stopped) => {
+                if run.printed_any {
+                    copy_output(ui, frame, run);
+                }
+            }
+            Some(End::Failed(_)) => {
+                error_box(ui, &run.errors, inner);
+                if run.printed_any {
+                    copy_output(ui, frame, run);
+                }
+            }
+            Some(End::NotStarted(why)) => error_box(ui, why, inner),
+        }
+    });
 }
 
 /// The icon, the title over the image or output, and the time while it
@@ -500,32 +568,13 @@ fn notice_heading(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, inner: f32)
             .paint_at(ui, icon),
     }
     let right_width = if run.end.is_none() { 48.0 } else { 28.0 };
-    let text_left = rect.left() + 32.0;
-    let text_width = rect.right() - right_width - 8.0 - text_left;
-    let title = truncated(
+    notice_title(
         ui,
-        &heading.title,
-        theme::strong(theme::BODY),
-        tone::TEXT,
-        text_width,
-    );
-    ui.painter()
-        .galley(pos2(text_left, rect.top()), title, tone::TEXT);
-    let detail = truncated(
-        ui,
-        &heading.detail,
-        theme::text(theme::SMALL),
-        tone::MUTED,
-        text_width,
-    );
-    let detail_rect = Rect::from_min_size(pos2(text_left, rect.top() + 22.0), detail.size());
-    ui.painter().galley(detail_rect.min, detail, tone::MUTED);
-    ui.interact(
-        detail_rect,
         ui.id().with(("run detail", run.id)),
-        Sense::hover(),
-    )
-    .on_hover_text(&heading.full);
+        rect,
+        right_width,
+        [&heading.title, &heading.detail, &heading.full],
+    );
     if run.end.is_none() {
         ui.painter().text(
             pos2(rect.right(), rect.top() + 10.0),
@@ -536,25 +585,7 @@ fn notice_heading(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, inner: f32)
         );
         return;
     }
-    let close = Rect::from_min_size(
-        pos2(rect.right() - 22.0, rect.top() - 4.0),
-        Vec2::splat(28.0),
-    );
-    let response = ui.interact(close, ui.id().with(("close run", run.id)), Sense::click());
-    if response.hovered() {
-        ui.painter()
-            .rect_filled(close, CornerRadius::same(4), tone::HOVER);
-    }
-    Icon::Close.paint(
-        ui,
-        Rect::from_center_size(close.center(), Vec2::splat(16.0)),
-        tone::MUTED,
-    );
-    if response
-        .on_hover_text("Close")
-        .on_hover_cursor(CursorIcon::PointingHand)
-        .clicked()
-    {
+    if notice_close(ui, rect, ui.id().with(("close run", run.id))) {
         frame.actions.push(Action::DismissRun(run.id));
     }
 }

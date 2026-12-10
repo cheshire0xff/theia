@@ -23,6 +23,7 @@ use crate::compare::Layout;
 use crate::gpu::{FrameDraw, ImageDraw, Renderer};
 use crate::library::{FolderTile, ImageFile, Library, Listing, Place};
 use crate::loader::{LoadedImage, decode};
+use crate::recycle::{Notice, Problem};
 use crate::runs::{End, RunView};
 use crate::session::{CompareTab, DetailsTab, Page, Session};
 use crate::theme::{self, Accent, tone};
@@ -117,6 +118,8 @@ struct Shooter {
     /// The tools file and the runs' notices the views show.
     tools: ToolsFile,
     runs: Vec<RunView>,
+    /// The Recycle Bin's notice the views show.
+    recycled: Option<Notice>,
 }
 
 impl Shooter {
@@ -209,6 +212,7 @@ impl Shooter {
             display: (Output::Sdr, Some(203.0)),
             tools: ToolsFile::default(),
             runs: Vec::new(),
+            recycled: None,
         })
     }
 
@@ -469,6 +473,7 @@ impl Shooter {
             let making = self.making;
             let tools = &self.tools;
             let runs = &self.runs[..];
+            let recycled = self.recycled.as_ref();
             let (output_kind, peak_nits) = self.display;
             let mut panes = Vec::new();
             let mut thumb_draws = Vec::new();
@@ -507,6 +512,7 @@ impl Shooter {
                     covers,
                     tools,
                     runs,
+                    recycled,
                     ..Frame::test(&mut *session, &mut *library, thumbs)
                 };
                 views::show(ui, &mut frame);
@@ -1112,6 +1118,60 @@ detached = true
         size,
         1.0,
         vec![key(Key::T)],
+    );
+}
+
+/// Move to Recycle Bin: the bin in the image view's top bar and the notice,
+/// a move that failed, and the library's menu and marking bar.
+#[test]
+#[ignore = "writes screenshots for checking the layout by eye"]
+fn recycle_screenshots() {
+    let Some(mut shooter) = Shooter::in_folder(r"D:\Captures\Cyberpunk 2077\") else {
+        eprintln!("no GPU adapter: no screenshots");
+        return;
+    };
+    let size = [1440.0, 900.0];
+    // The JXR just moved, the next image shown, and its AVIF offered.
+    let jxr = shooter.images[0].image.path.clone();
+    let avif = shooter.images[1].image.path.clone();
+    let mut session = shooter.session(Page::Image, 0);
+    session.go_to(2);
+    shooter.recycled = Some(Notice {
+        moved: vec![jxr.clone()],
+        partner: Some(avif.clone()),
+        problem: None,
+    });
+    shooter.shoot("recycle-notice", &mut session, size, 1.0, Vec::new());
+    // Also move took the AVIF too.
+    shooter.recycled = Some(Notice {
+        moved: vec![jxr.clone(), avif],
+        partner: None,
+        problem: None,
+    });
+    shooter.shoot("recycle-notice-both", &mut session, size, 1.0, Vec::new());
+    // A network drive has no Recycle Bin.
+    shooter.recycled = Some(Notice {
+        moved: Vec::new(),
+        partner: None,
+        problem: Some(Problem {
+            paths: vec![jxr],
+            why: "Its drive has no Recycle Bin, and Theia never deletes a file for good."
+                .to_owned(),
+            putting_back: false,
+        }),
+    });
+    shooter.shoot("recycle-problem", &mut session, size, 1.0, Vec::new());
+    shooter.recycled = None;
+
+    // The library: two marked, and a tile's menu.
+    shooter.fill_library();
+    let mut library = shooter.library_session(&[0, 1]);
+    shooter.shoot(
+        "recycle-library",
+        &mut library,
+        size,
+        1.0,
+        click_with(320.0, 420.0, PointerButton::Secondary),
     );
 }
 

@@ -4,8 +4,9 @@ How the viewer looks and how it is laid out. Approved on 2026-12-03, before
 phase 1 step 3; the compare view was redesigned and approved on 2026-12-04,
 and the library and the top bar later the same day, before step 7. Go to
 folder was approved on 2026-12-05, and gain maps (step 9) the same day.
-External tools and Settings (step 8) were approved on 2026-12-06. The
-mockups are the "Theia UI mockups" design canvas:
+External tools and Settings (step 8) were approved on 2026-12-06, and
+Move to Recycle Bin the same day. The mockups are the "Theia UI mockups"
+design canvas:
 - Start;
 - the image view, with details, and with images marked for comparing;
 - the compare view: grid, with details, split, side by side, the Images tab
@@ -17,7 +18,9 @@ mockups are the "Theia UI mockups" design canvas:
 - gain maps: an Ultra HDR image's Viewing tab with Full gain map, and its
   Color section;
 - external tools: the Tools menu, a tool running, done and failed, and
-  Settings.
+  Settings;
+- Move to Recycle Bin: an image just moved from the image view, and the
+  library's menu and marking bar.
 
 A calmer image view top bar is on the canvas too, parked on 2026-12-06: the
 bar stays as it is for now.
@@ -320,13 +323,14 @@ Redesigned and approved on 2026-12-04.
   - Compare (solid accent, C);
   - Copy paths;
   - Show in Explorer;
+  - Move to Recycle Bin, a bin, for the marked images (added on
+    2026-12-06, in place of "No Delete: Theia doesn't change files");
   - "2 marked" with ✕ to unmark all.
   - The grid leaves room under its last row, so the bar never hides a
     tile.
-  - No Delete: Theia doesn't change files.
 - **Right-click menu:** Open (Enter), Mark or Unmark (M), Show in Explorer,
-  Copy path, then the tools, as in the image view's Tools menu (added on
-  2026-12-06).
+  Copy path, Move to Recycle Bin (Del), then the tools, as in the image
+  view's Tools menu (both added on 2026-12-06).
 - **Thumbnails being made** show a spinner and fade in when ready. A file
   that can't be read gets a tile saying why, such as "Can't read this file:
   it ends early".
@@ -347,7 +351,8 @@ Redesigned and approved on 2026-12-04.
   - Previous and Next; Fit and 1:1 with the zoom in percent;
   - the SDR preview toggle, then Mark for comparing (M): an empty circle,
     which shows the image's letter on the accent while it is marked
-    (changed on 2026-12-04 from a bookmark). Then Tools (T), a wrench,
+    (changed on 2026-12-04 from a bookmark). Then Move to Recycle Bin
+    (Del), a bin (added on 2026-12-06), and Tools (T), a wrench,
     which opens the Tools menu (added on 2026-12-06), and the Details
     toggle;
   - the output and Settings at the right end. The Compare tab and C
@@ -565,6 +570,33 @@ Approved on 2026-12-06, as a view of its own rather than a dialog.
   - beside the list, "In a command": the placeholders and the four keys a
     tool has, and a note that no shell runs the command.
 
+### Move to Recycle Bin (step 8b)
+
+Approved on 2026-12-06, so images that didn't work out, such as tool
+experiments, can go. Theia only moves them to the system's trash, from
+which Explorer or Dolphin puts them back; it never deletes a file for good.
+On Linux it says Trash, as Dolphin does.
+
+- **Where:** Del, or the bin after Mark in the image view's top bar; Move
+  to Recycle Bin (Del) in a library tile's menu, and Del for the image in
+  the focus ring; Move to Recycle Bin in the marking bar, for the marked
+  images. The compare view has none.
+- **After a move:** the image view shows the next image, or the previous
+  one at the folder's end. Moved images leave the comparison.
+- **The notice,** at the bottom right, in the run notice's style with a
+  muted bin: "Moved to the Recycle Bin" and the file's name, or "Moved 3
+  images to the Recycle Bin". Undo puts them back where they were, and the
+  image view shows the image again. "Also move the AVIF" shows when the
+  image has the same name in another format, such as a capture's JXR and
+  AVIF, and moves that one too. The notice stays until closed, or until
+  the next move replaces it.
+- **No confirmation:** Undo stands in for it. On a drive without a Recycle
+  Bin, such as a network drive, the notice says the image couldn't be
+  moved, and nothing is deleted. Holding Del down moves one image, not one
+  after another, since Undo brings back only the last move. If a file of
+  the same name is there again, Undo leaves the image in the Recycle Bin
+  and the notice says why.
+
 ## Keyboard and Mouse
 
 | Input | Image view | Compare | Library |
@@ -585,6 +617,7 @@ Approved on 2026-12-06, as a view of its own rather than a dialog.
 | S | SDR preview | SDR preview | |
 | T | the Tools menu | | |
 | 1 to 9 | with the Tools menu open, run a tool | | |
+| Del | move the image to the Recycle Bin | | same, for the image in the focus ring |
 | E | exposure back to 0 | same | |
 | C | compare the marked images, or the other format or next image | | same, for the image in the focus ring |
 | Space | | flip: the next image | |

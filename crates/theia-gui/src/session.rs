@@ -340,6 +340,61 @@ impl Session {
         }
     }
 
+    /// Images moved away, such as to the Recycle Bin: they leave the images
+    /// being stepped through and the comparison. The image view shows the
+    /// next image, or the previous one at the end, and the library once
+    /// none is left.
+    pub fn remove_files(&mut self, gone: &[PathBuf]) {
+        let current = self.current().map(Path::to_owned);
+        if self.files.iter().any(|file| gone.contains(file)) {
+            let before = self.files[..self.index.min(self.files.len())]
+                .iter()
+                .filter(|file| !gone.contains(file))
+                .count();
+            self.files.retain(|file| !gone.contains(file));
+            self.index = before.min(self.files.len().saturating_sub(1));
+            if self.current() != current.as_deref() {
+                self.show_as = None;
+            }
+            if self.files.is_empty() && self.page == Page::Image {
+                self.page = Page::Library;
+            }
+        }
+        let marked: Vec<PathBuf> = self
+            .marks()
+            .into_iter()
+            .filter(|path| gone.iter().any(|gone| gone == path))
+            .map(Path::to_owned)
+            .collect();
+        for path in marked {
+            self.toggle_mark_of(&path);
+        }
+        if self.comparison.is_none() && self.page == Page::Compare {
+            self.leave_compare();
+        }
+    }
+
+    /// An image put back, such as from the Recycle Bin, shows again where
+    /// it was, until the next read of the folder puts it in the library's
+    /// order. Returns false when it isn't from the folder being stepped
+    /// through.
+    pub fn put_back(&mut self, path: &Path) -> bool {
+        if self.folder.is_none() || path.parent() != self.folder.as_deref() {
+            return false;
+        }
+        let index = match self.files.iter().position(|file| file == path) {
+            Some(index) => index,
+            None => {
+                let at = self.index.min(self.files.len());
+                self.files.insert(at, path.to_owned());
+                at
+            }
+        };
+        self.index = index;
+        self.show_as = None;
+        true
+    }
+
     /// Show the compare view, keeping the page it was opened from. Opened
     /// from Settings, it keeps the page Settings was opened from instead,
     /// unless that was Compare: going back from Compare to Settings, and
@@ -788,6 +843,64 @@ mod tests {
         session.open_settings();
         session.leave_settings();
         assert_eq!(session.page, Page::Image);
+    }
+
+    /// Moved to the Recycle Bin: the next image shows, or the previous at
+    /// the end, and moved images leave the comparison.
+    #[test]
+    fn moved_images_leave_the_folder_and_the_comparison() {
+        let mut session = session_with(4);
+        session.page = Page::Image;
+        let files = session.files.clone();
+        session.toggle_mark_of(&files[1]);
+        session.toggle_mark_of(&files[3]);
+        session.go_to(1);
+        session.remove_files(&files[1..2]);
+        assert_eq!(
+            session.files,
+            [&files[0], &files[2], &files[3]].map(Clone::clone)
+        );
+        assert_eq!(session.current(), Some(files[2].as_path()), "the next one");
+        assert_eq!(session.marks(), [files[3].as_path()]);
+
+        session.go_to(2);
+        session.remove_files(&files[3..4]);
+        assert_eq!(
+            session.current(),
+            Some(files[2].as_path()),
+            "the previous one"
+        );
+        assert_eq!(session.comparison, None);
+
+        // One moved from the library, before the current image.
+        session.remove_files(&files[0..1]);
+        assert_eq!(session.current(), Some(files[2].as_path()));
+        session.remove_files(&files[2..3]);
+        assert!(session.files.is_empty());
+        assert_eq!(session.page, Page::Library, "nothing left to show");
+    }
+
+    /// Undo shows the image where it was, in the folder being stepped
+    /// through; one from elsewhere is left to be opened.
+    #[test]
+    fn an_image_put_back_shows_where_it_was() {
+        let folder = PathBuf::from("captures");
+        let mut session = Session::new(Viewing::default());
+        session.folder = Some(folder.clone());
+        session.files = ["a.png", "b.png", "c.png"]
+            .map(|name| folder.join(name))
+            .to_vec();
+        session.page = Page::Image;
+        let files = session.files.clone();
+        session.go_to(1);
+        session.remove_files(&files[1..2]);
+        assert_eq!(session.current(), Some(files[2].as_path()));
+
+        assert!(session.put_back(&files[1]));
+        assert_eq!(session.files, files);
+        assert_eq!(session.current(), Some(files[1].as_path()));
+        assert!(!session.put_back(Path::new("elsewhere/d.png")));
+        assert_eq!(session.files, files);
     }
 
     /// Settings opened from Compare, then the Compare tab: going back

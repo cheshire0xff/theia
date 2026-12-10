@@ -13,6 +13,7 @@ use egui::{
     vec2,
 };
 
+use super::recycle;
 use super::tools::explorer_label;
 use super::top_bar::{self, Tab};
 use super::{Action, Frame, Thumb, ThumbDraw};
@@ -345,6 +346,14 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>, tiles: &Tiles) {
     {
         frame.session.toggle_mark_of(&image.path);
     }
+    if recycle::del_pressed(ctx)
+        && let (Some(at), Some(Tile::Image(image))) = (focus, &focused)
+    {
+        focus_past(frame.library, tiles, at);
+        frame
+            .actions
+            .push(Action::MoveToBin(vec![image.path.clone()]));
+    }
     if pressed(Key::C) {
         compare(frame);
     }
@@ -373,6 +382,15 @@ fn focused_image(frame: &Frame<'_>, files: &[PathBuf]) -> Option<PathBuf> {
         .focus
         .clone()
         .filter(|focus| files.contains(focus))
+}
+
+/// The focus ring moves on from a tile moved to the Recycle Bin: to the
+/// next tile, or the previous one at the end.
+fn focus_past(library: &mut library::Library, tiles: &Tiles, at: usize) {
+    let next = tiles
+        .get(at + 1)
+        .or_else(|| at.checked_sub(1).and_then(|at| tiles.get(at)));
+    library.focus = next.map(|tile| tile.path().to_owned());
 }
 
 /// The tile a row down or up, in the same column where there is one: the
@@ -1161,6 +1179,7 @@ enum TileAction {
     Forget,
     /// Run a tool, by its place in the tools file.
     RunTool(usize),
+    MoveToBin,
 }
 
 /// The tiles in a scrolling grid. Only those on screen are drawn.
@@ -1264,6 +1283,14 @@ fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
                 tool,
                 input: tile.path().to_owned(),
             }),
+            TileAction::MoveToBin => {
+                if let Some(at) = tiles.position(tile.path()) {
+                    focus_past(frame.library, tiles, at);
+                }
+                frame
+                    .actions
+                    .push(Action::MoveToBin(vec![tile.path().to_owned()]));
+            }
         }
     }
 }
@@ -1529,6 +1556,10 @@ fn image_tile(
         }
         if menu_item(ui, accent, "Copy path", None, false).clicked() {
             ui.ctx().copy_text(path.display().to_string());
+            ui.close();
+        }
+        if menu_item(ui, accent, &recycle::label(), Some("Del"), false).clicked() {
+            action = Some(TileAction::MoveToBin);
             ui.close();
         }
         // The tools, as in the image view's Tools menu (since 2026-12-06).
@@ -2054,7 +2085,8 @@ fn menu_separator(ui: &mut Ui) {
 }
 
 /// The bar for the marked images, floating at the bottom of a folder of
-/// images: Compare, Copy paths, Show in Explorer, and the count with ✕.
+/// images: Compare, Copy paths, Show in Explorer, Move to Recycle Bin, and
+/// the count with ✕.
 fn marking_bar(ui: &mut Ui, frame: &mut Frame<'_>, area: Rect) {
     let marks = frame.session.mark_count();
     let has_images = frame
@@ -2066,11 +2098,13 @@ fn marking_bar(ui: &mut Ui, frame: &mut Frame<'_>, area: Rect) {
     }
     let accent = frame.accent;
     let explorer = explorer_label();
+    let bin = recycle::label();
     let count = format!("{marks} marked");
     let widths = [
         button_width(ui, "Compare", true),
         button_width(ui, "Copy paths", false),
         button_width(ui, explorer, false),
+        button_width(ui, &bin, false),
         1.0 + 8.0,
         text_width(ui, &count, &theme::text(theme::BODY)) + 12.0 + 4.0 + 24.0 + 4.0,
     ];
@@ -2126,6 +2160,15 @@ fn marking_bar(ui: &mut Ui, frame: &mut Frame<'_>, area: Rect) {
                         .clicked()
                     {
                         frame.actions.push(Action::ShowInExplorer(paths.clone()));
+                    }
+                    if bar_button(ui, accent, &bin, Icon::Bin, false)
+                        .on_hover_text(format!(
+                            "Move the marked images to the {}",
+                            crate::recycle::bin_name()
+                        ))
+                        .clicked()
+                    {
+                        frame.actions.push(Action::MoveToBin(paths.clone()));
                     }
                     widgets::bar_separator(ui);
                     // "2 marked" and ✕ on the page tone.

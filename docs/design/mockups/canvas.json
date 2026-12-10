@@ -280,6 +280,24 @@
       "w": 1440,
       "x": 1520,
       "y": 10200
+    },
+    "ImageTrashed.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Del, or the bin after Mark, moves the image to the Recycle Bin and shows the next one. The notice offers Undo, and Also move the AVIF: the same capture in another format. On Linux it says Trash",
+      "w": 1440,
+      "x": 0,
+      "y": 11700
+    },
+    "LibraryTrash.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Library: Move to Recycle Bin (Del) in a tile's menu, before the tools, and for the marked images in the bar. The same notice, with Undo, follows",
+      "w": 1440,
+      "x": 1520,
+      "y": 11700
     }
   },
   "createdOnFiles": {
@@ -333,6 +351,13 @@
       "text": "A calmer image view top bar: parked on 2026-12-06, the bar stays as it is for now",
       "x": 0,
       "y": 9900
+    },
+    "trash": {
+      "kind": "title1",
+      "maxW": 2960,
+      "text": "Move to Recycle Bin, approved on 2026-12-06",
+      "x": 0,
+      "y": 11400
     }
   },
   "order": [
@@ -366,7 +391,9 @@
     "ImageToolFailed.dc.html",
     "Settings.dc.html",
     "ImageBarNow.dc.html",
-    "ImageBarCalm.dc.html"
+    "ImageBarCalm.dc.html",
+    "ImageTrashed.dc.html",
+    "LibraryTrash.dc.html"
   ],
   "pages": [],
   "title": "Theia UI mockups"
