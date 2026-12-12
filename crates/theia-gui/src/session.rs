@@ -112,6 +112,32 @@ pub struct Session {
     pub settings_from: Page,
     /// The tool Settings shows the arguments of, by its place in the file.
     pub settings_tool: Option<usize>,
+    /// The plugin dialog, while it shows (step 10b).
+    pub dialog: Option<Dialog>,
+}
+
+/// What a plugin dialog asks for: a built-in plugin's settings, or those
+/// a tool of tools.toml declares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Plugin(crate::builtins::Plugin),
+    /// A tool, by its place in the tools file.
+    Tool(usize),
+}
+
+/// The plugin dialog's state (views/dialog.rs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dialog {
+    pub target: Target,
+    /// The image it runs on.
+    pub input: PathBuf,
+    /// Each setting's value, by key.
+    pub values: theia_plugins::Values,
+    /// A field's text while it is typed in, which may not be a value in
+    /// range yet.
+    pub texts: std::collections::BTreeMap<String, String>,
+    /// Copy command was clicked: it says Copied.
+    pub copied: bool,
 }
 
 impl Session {
@@ -139,6 +165,7 @@ impl Session {
             compare_adding: false,
             settings_from: Page::Library,
             settings_tool: Some(0),
+            dialog: None,
         }
     }
 

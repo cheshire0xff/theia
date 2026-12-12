@@ -4,6 +4,7 @@ use egui::{
     Align2, CursorIcon, Event, Frame as Panel, Key, Modifiers, MouseWheelUnit, PointerButton, Rect,
     Sense, Ui, pos2, vec2,
 };
+use theia_core::color::SdrHighlights;
 
 use super::top_bar::{self, Tab};
 use super::{Action, Current, Frame, details, recycle, tools};
@@ -60,6 +61,10 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
     if pressed(Key::I) {
         session.details_open = !session.details_open;
     }
+    // Shift+S first: plain S would match it too.
+    if ctx.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::S)) {
+        session.viewing.sdr_highlights = session.viewing.sdr_highlights.other();
+    }
     if pressed(Key::S) {
         session.viewing.sdr_preview = !session.viewing.sdr_preview;
     }
@@ -75,7 +80,8 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
     if pressed(Key::T) {
         egui::Popup::toggle_id(ctx, tools::menu_id());
     }
-    // While the Tools menu is open, 1 to 9 run its tools, before 1 zooms.
+    // While the Tools menu is open, 1 to 9 pick its rows, before 1 zooms:
+    // 1 and 2 Theia's own plugins, then the tools.
     if egui::Popup::is_id_open(ctx, tools::menu_id()) {
         const NUMBERS: [Key; 9] = [
             Key::Num1,
@@ -131,10 +137,7 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>) {
         false,
         |ui, _| heading.show(ui),
         |ui, frame, _| {
-            // Laid out right to left. The chips repeat what the SDR preview
-            // button and the Viewing tab show, so a narrow bar leaves them
-            // out.
-            let roomy = ui.available_width() >= CHIPS_MIN_ROOM;
+            // Laid out right to left.
             let session = &mut *frame.session;
             if widgets::icon_button(
                 ui,
@@ -156,11 +159,13 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>) {
             if widgets::mark_button(ui, accent, letter).clicked() {
                 session.toggle_mark();
             }
+            let clipped = session.viewing.sdr_highlights == SdrHighlights::Clip;
+            let look = if clipped { "clipped" } else { "tone curve" };
             if widgets::icon_button(
                 ui,
                 accent,
                 Icon::SdrPreview,
-                "SDR preview (S)",
+                &format!("SDR preview (S), {look}. Shift+S switches"),
                 session.viewing.sdr_preview,
             )
             .clicked()
@@ -179,29 +184,51 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>) {
             {
                 session.step(-1);
             }
-            if roomy && (session.viewing.sdr_preview || session.viewing.exposure_stops != 0.0) {
-                widgets::bar_separator(ui);
-            }
-            if roomy && session.viewing.sdr_preview {
-                widgets::chip(ui, accent, "SDR preview", false);
-            }
+            // The chips repeat what the SDR preview button and the Viewing
+            // tab show. They come last, so they take only the room the
+            // left side leaves, and show only where it all fits.
+            let sdr = session.viewing.sdr_preview.then_some(if clipped {
+                "SDR preview, clipped"
+            } else {
+                "SDR preview"
+            });
             let exposure = session.viewing.exposure_stops;
-            if roomy && exposure != 0.0 {
-                let label = inspect::exposure(exposure);
-                if widgets::chip(ui, accent, &label, true)
+            let exposure_label = (exposure != 0.0).then(|| inspect::exposure(exposure));
+            let gap = ui.spacing().item_spacing.x;
+            let chips: f32 = [
+                sdr.map(|label| widgets::chip_width(ui, label, false)),
+                exposure_label
+                    .as_deref()
+                    .map(|label| widgets::chip_width(ui, label, true)),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|width| gap + width)
+            .sum();
+            let separator = 9.0 + gap;
+            if chips == 0.0 || ui.available_width() < separator + chips + LEFT_ROOM {
+                return;
+            }
+            widgets::bar_separator(ui);
+            if let Some(label) = sdr {
+                widgets::chip(ui, accent, label, false);
+            }
+            if let Some(label) = exposure_label
+                && widgets::chip(ui, accent, &label, true)
                     .on_hover_text("Reset exposure (E)")
                     .clicked()
-                {
-                    session.viewing.exposure_stops = 0.0;
-                }
+            {
+                session.viewing.exposure_stops = 0.0;
             }
         },
     );
 }
 
-/// The room, in points, the right side needs before it shows the SDR
-/// preview and exposure chips: the bar is about 900 points wide then.
-const CHIPS_MIN_ROOM: f32 = 640.0;
+/// The room, in points, the top bar's left side keeps before the SDR
+/// preview and exposure chips show: the tabs with their labels and
+/// Compare's badge, Go to folder's icon, and the file name cut to
+/// [`NAME_MIN_WIDTH`].
+const LEFT_ROOM: f32 = 460.0;
 
 /// The narrowest the file name gets before the summary makes way for it.
 const NAME_MIN_WIDTH: f32 = 120.0;
@@ -621,6 +648,7 @@ mod tests {
                 &session.viewing,
                 Output::ScRgb,
                 None,
+                None,
                 at,
             )
         };
@@ -628,6 +656,201 @@ mod tests {
         let pinned = read(session.pins[0].at).unwrap();
         assert_eq!(pinned, inspected);
         assert!((pinned.stored[0] - 160.0 / 255.0).abs() < 1e-6);
+    }
+
+    /// Shift+S switches the SDR look and leaves SDR preview alone; S turns
+    /// the preview on, and its chip says when highlights clip.
+    #[test]
+    fn shift_s_switches_highlights_in_sdr() {
+        use std::path::PathBuf;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        use theia_codecs::{DecodedImage, Samples, SourceFormat, SourceInfo};
+        use theia_core::color::{ColorOrigin, Viewing};
+
+        use crate::loader::LoadedImage;
+
+        let image = DecodedImage {
+            path: PathBuf::from("look.png"),
+            width: 1,
+            height: 1,
+            samples: Samples::U8(vec![128, 128, 128, 255]),
+            color: theia_core::color::ColorDescription::srgb(ColorOrigin::Embedded),
+            gain_map: None,
+            source: SourceInfo::new(SourceFormat::Png, 8),
+        };
+        let loaded = LoadedImage {
+            image: Arc::new(image),
+            file_bytes: 0,
+            decode_time: Duration::ZERO,
+        };
+        let mut session = Session::new(Viewing::default());
+        session.files = vec![PathBuf::from("look.png")];
+        session.page = Page::Image;
+        let ctx = egui::Context::default();
+        theme::install(&ctx, crate::theme::Accent::from_rgb([0x00, 0x78, 0xd4]));
+        let thumbs = std::collections::HashMap::new();
+        let run = |session: &mut Session, events: Vec<Event>| {
+            let mut library = crate::library::Library::default();
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1400.0, 800.0))),
+                events,
+                ..RawInput::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let mut frame = Frame {
+                    current: Current::Ready(&loaded),
+                    ..Frame::test(&mut *session, &mut library, &thumbs)
+                };
+                show(ui, &mut frame);
+            });
+            output.textures_delta.clear();
+            output
+                .shapes
+                .into_iter()
+                .filter_map(|clipped| match clipped.shape {
+                    egui::Shape::Text(shape) => Some(shape.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<String>>()
+        };
+        let s = |modifiers| Event::Key {
+            key: Key::S,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        run(&mut session, vec![s(Modifiers::SHIFT)]);
+        assert_eq!(session.viewing.sdr_highlights, SdrHighlights::Clip);
+        assert!(!session.viewing.sdr_preview);
+        run(&mut session, vec![s(Modifiers::NONE)]);
+        assert!(session.viewing.sdr_preview);
+        assert_eq!(session.viewing.sdr_highlights, SdrHighlights::Clip);
+        let texts = run(&mut session, Vec::new());
+        assert!(
+            texts.iter().any(|text| text == "SDR preview, clipped"),
+            "{texts:?}"
+        );
+        run(&mut session, vec![s(Modifiers::SHIFT)]);
+        assert_eq!(session.viewing.sdr_highlights, SdrHighlights::ToneCurve);
+        let texts = run(&mut session, Vec::new());
+        assert!(texts.iter().any(|text| text == "SDR preview"), "{texts:?}");
+    }
+
+    /// At any window width, the chips show only where nothing in the top
+    /// bar overlaps, and a 1440-point window has room for both.
+    #[test]
+    fn the_chips_never_cover_the_tabs() {
+        use std::path::PathBuf;
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        use theia_codecs::{DecodedImage, Samples, SourceFormat, SourceInfo};
+        use theia_core::color::{ColorOrigin, Viewing};
+
+        use crate::loader::LoadedImage;
+
+        let name = "hdr_cosmos01650_cicp9-16-9_yuv420_limited_qp10.avif";
+        let image = DecodedImage {
+            path: PathBuf::from(name),
+            width: 1,
+            height: 1,
+            samples: Samples::U8(vec![128, 128, 128, 255]),
+            color: theia_core::color::ColorDescription::srgb(ColorOrigin::Embedded),
+            gain_map: None,
+            source: SourceInfo::new(SourceFormat::Avif, 8),
+        };
+        let loaded = LoadedImage {
+            image: Arc::new(image),
+            file_bytes: 0,
+            decode_time: Duration::ZERO,
+        };
+        let mut session = Session::new(Viewing {
+            sdr_preview: true,
+            sdr_highlights: SdrHighlights::Clip,
+            exposure_stops: -1.5,
+            ..Viewing::default()
+        });
+        session.files = ["a.avif", name, "c.avif"].map(PathBuf::from).to_vec();
+        for index in 0..3 {
+            session.index = index;
+            session.toggle_mark();
+        }
+        session.index = 1;
+        session.page = Page::Image;
+        let ctx = egui::Context::default();
+        theme::install(&ctx, crate::theme::Accent::from_rgb([0x00, 0x78, 0xd4]));
+        let thumbs = std::collections::HashMap::new();
+        let mut chips_at = Vec::new();
+        for width in (720..=1920).step_by(10) {
+            // The bar's sides size each other from the frame before: the
+            // third frame at a width is settled.
+            let mut library = crate::library::Library::default();
+            let mut run = || {
+                let input = RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        pos2(0.0, 0.0),
+                        vec2(width as f32, 600.0),
+                    )),
+                    ..RawInput::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| {
+                    let mut frame = Frame {
+                        current: Current::Ready(&loaded),
+                        ..Frame::test(&mut session, &mut library, &thumbs)
+                    };
+                    show(ui, &mut frame);
+                });
+                output.textures_delta.clear();
+                output
+            };
+            run();
+            run();
+            let output = run();
+            // What the bar holds: its widgets, and its text, which the
+            // tabs and the heading paint. The bar's own overflow in the
+            // narrowest windows is another matter: here, the chips.
+            let mut parts: Vec<Rect> = ctx.viewport(|viewport| {
+                viewport
+                    .this_pass
+                    .widgets
+                    .layers()
+                    .flat_map(|(_, widgets)| widgets.iter())
+                    .map(|widget| widget.rect)
+                    .filter(|rect| rect.bottom() <= 56.0 && rect.width() < 400.0)
+                    .collect()
+            });
+            let mut chips = Vec::new();
+            for clipped in &output.shapes {
+                if let egui::Shape::Text(shape) = &clipped.shape {
+                    let rect = Rect::from_min_size(shape.pos, shape.galley.size());
+                    if rect.bottom() > 56.0 {
+                        continue;
+                    }
+                    parts.push(rect);
+                    if ["SDR preview, clipped", "−1.5 EV"].contains(&shape.galley.text()) {
+                        chips.push(rect.expand2(vec2(4.0, 0.0)));
+                    }
+                }
+            }
+            for chip in &chips {
+                for part in &parts {
+                    let overlap = chip.intersect(*part);
+                    let inside = chip.contains_rect(*part) || part.contains_rect(*chip);
+                    assert!(
+                        inside || overlap.width() <= 0.5 || overlap.height() <= 0.5,
+                        "the chip at {chip:?} covers {part:?} in a {width}-point window"
+                    );
+                }
+            }
+            if !chips.is_empty() {
+                assert_eq!(chips.len(), 2, "both chips or neither");
+                chips_at.push(width);
+            }
+        }
+        assert!(chips_at.contains(&1440), "{chips_at:?}");
     }
 
     #[test]

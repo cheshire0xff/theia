@@ -39,7 +39,7 @@ body{margin:0}
         <section aria-labelledby="tools-title" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
           <div style="display: flex; flex-direction: column; gap: 6px">
             <h2 id="tools-title" style="margin: 0; font-size: 20px; font-weight: 600">Tools</h2>
-            <p style="margin: 0; color: #c4c4c4; line-height: 20px">Tools run on the image you're viewing, from Tools (T) in the image view or the library's right-click menu. Each is a command line in a file you edit, and Theia reloads it when you save. For anything more, such as asking for settings or running several programs, write a script and run it from the command.</p>
+            <p style="margin: 0; color: #c4c4c4; line-height: 20px">{{intro}}</p>
           </div>
 
           <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
@@ -55,6 +55,9 @@ body{margin:0}
                   <span style="flex: 0 0 168px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{r.name}}</span>
                   <span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
                     <span style="color: #c4c4c4; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{r.command}}</span>
+                    <sc-if value="{{r.hasSettings}}" hint-placeholder-val="{{false}}">
+                      <span style="color: #c4c4c4; font-size: 13px">{{r.asks}}</span>
+                    </sc-if>
                     <sc-if value="{{r.hasProblem}}" hint-placeholder-val="{{false}}">
                       <span style="color: #ffb86b; font-size: 13px; display: flex; align-items: center; gap: 6px">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>
@@ -99,12 +102,18 @@ body{margin:0}
             </sc-for>
           </div>
           <p style="margin: 0; color: #c4c4c4; font-size: 13px; line-height: 18px">No shell runs the command. Quotes keep words together, and a filled-in path stays one argument, spaces and all.</p>
+          <sc-if value="{{builtIns}}" hint-placeholder-val="{{false}}">
+            <span style="height: 1px; margin: 4px 0; background: #212121"></span>
+            <h3 style="margin: 0; font-size: 15px; font-weight: 600">Settings to ask for</h3>
+            <p style="margin: 0; color: #c4c4c4; font-size: 13px; line-height: 18px">A tool can ask for numbers before it runs, in the same dialog as Theia's own plugins. Each goes to the end of the command as <span style="color: #ffffff; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace">--key value</span>, and <span style="color: #40acff; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace">${key}</span> puts it in the output's name, so each setting keeps its own file.</p>
+            <pre style="margin: 0; padding: 10px 12px; border-radius: 4px; background: #1c1c1c; color: #c4c4c4; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere">{{example}}</pre>
+          </sc-if>
         </aside>
       </div>
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"builtIns":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const accent = '#40acff';
@@ -118,34 +127,56 @@ class Component extends DCLogic {
     };
     const input = parts(folder + '\\' + file);
     // Fills ${input}, ${output} and their parts into one word; the word stays one argument.
-    const fill = (word, output) => {
+    const fill = (word, output, settings) => {
       let filled = false;
       const text = word.replace(/\$\{(input|output)(?:\.(dir|name|stem|ext))?\}/g, (_, base, part) => {
         filled = true;
         const from = base === 'input' ? input : output;
         return from[part ?? 'path'];
+      }).replace(/\$\{([a-z_]+)\}/g, (all, key) => {
+        const s = (settings ?? []).find((x) => x.key === key);
+        if (!s) return all;
+        filled = true;
+        return String(s.value);
       });
       return { text, filled };
     };
+    // Plugins inside Theia (step 10b): a tool can declare settings, which the Tools menu asks for first.
+    const builtIns = this.props.builtIns ?? false;
     // The lines of tools.toml.
     const tools = [
       { name: 'Ultra HDR to share', command: 'hdrshot-cli --hdr --format ultrahdr --sdr-white 203 --overwrite -o ${output.dir} --name {name} ${input}', output: '${input.dir}/conversions-ultra-hdr/${input.stem}.jpg' },
       { name: 'AVIF to keep', command: 'hdrshot-cli --hdr --format avif --avif-quality 98 --overwrite -o ${output.dir} --name {name} ${input}', output: '${input.dir}/conversions-avif/${input.stem}.avif' },
       { name: 'DLSS 5, keeping HDR', command: 'cmd /c start "" /wait python C:/Scripts/dlss5_hdr.py ${input} ${output}', output: '${input.dir}/dlss5/${input.stem}.avif' },
-      { name: 'Upscale 2×', command: 'python C:/Scripts/upscale.py ${input} ${output} 2', output: '${input.dir}/upscaled/${input.stem}.png' },
+      builtIns
+        ? { name: 'Upscale', command: 'python C:/Scripts/upscale.py ${input} ${output}', output: '${input.dir}/upscaled/${input.stem} x${scale}.png',
+            settings: [
+              { key: 'scale', label: 'Scale', min: 1, max: 4, value: 2, start: 2, unit: '×' },
+              { key: 'denoise', label: 'Denoise', min: 0, max: 100, value: 50, start: 50, unit: '%' }
+            ] }
+        : { name: 'Upscale 2×', command: 'python C:/Scripts/upscale.py ${input} ${output} 2', output: '${input.dir}/upscaled/${input.stem}.png' },
       { name: 'SDR to HDR', command: 'python C:/Scripts/sdr_to_pq.py ${input} 203 ${output}', output: '${input.dir}/sdr-to-hdr/${input.stem}.png' },
-      { name: 'Open in Krita', command: 'krita --nosplash ${input}', detached: true, problem: "Not found: krita isn't on PATH. Give its full path." }
+      { name: 'Open in Krita', command: 'krita --nosplash ${input}', detached: true, problem: "Not found: krita isn't on PATH. Give its full path." },
+      // A line from the ready-made file of step 8d, which ran the Python plugin. Theia's own plugin takes its place.
+      ...(builtIns ? [{ name: 'SDR JPEG', command: 'uv run --script ${plugins}/sdr_jpeg.py ${input}', output: '${input.dir}/conversions-sdr-jpeg/${input.stem}.jpg',
+        problem: 'Theia has SDR JPEG built in now, first in the Tools menu, so this line is left out. It can go.' }] : [])
     ];
     // Programs named without a path, as found on PATH.
     const found = {
       'hdrshot-cli': 'C:\\Tools\\hdrshot-cli.exe',
       'cmd': 'C:\\Windows\\System32\\cmd.exe',
+      uv: 'C:\\Users\\fanta\\.local\\bin\\uv.exe',
       python: 'C:\\Python313\\python.exe'
     };
-    const selected = this.state.selected ?? 0;
+    const selected = this.state.selected ?? (builtIns ? 3 : 0);
     const rows = tools.map((t, i) => {
-      const outputPath = t.output ? fill(t.output, null).text.replace(/\//g, '\\') : '';
+      const outputPath = t.output ? fill(t.output, null, t.settings).text.replace(/\//g, '\\') : '';
       const output = t.output ? parts(outputPath) : null;
+      // Each setting goes to the end of the command as --key value, with its last value.
+      const flags = (t.settings ?? []).flatMap((s) => [
+        { text: '--' + s.key, color: accent, hint: 'From its setting ' + s.label },
+        { text: String(s.value), color: accent, hint: s.label + ', as last chosen' }
+      ]);
       const args = t.command.split(' ').map((word, k) => {
         if (k === 0) {
           const path = found[word];
@@ -157,13 +188,16 @@ class Component extends DCLogic {
         }
         const f = fill(word, output);
         return { text: f.text, color: f.filled ? accent : '#c4c4c4', hint: f.filled ? 'Filled in from ' + word : 'As written' };
-      });
+      }).concat(flags);
+      const withUnit = (s, v) => v + (s.unit ?? '');
       const expanded = i === selected;
       return {
         name: t.name,
         command: t.command,
         hint: t.name + ': show the arguments it gets',
         detached: !!t.detached,
+        hasSettings: !!t.settings,
+        asks: t.settings ? 'Asks for ' + t.settings.map((s) => s.label + ', ' + withUnit(s, s.min) + ' to ' + withUnit(s, s.max)).join('; ') : '',
         hasProblem: !!t.problem,
         problem: t.problem ?? '',
         args,
@@ -178,6 +212,11 @@ class Component extends DCLogic {
     return {
       file,
       rows,
+      builtIns,
+      intro: builtIns
+        ? "Tools run on the image you're viewing, from Tools (T) in the image view or the library's right-click menu, after Theia's own SDR JPEG and Ultra HDR. Each is a command line in a file you edit, and Theia reloads it when you save. A tool can ask for numbers first; for anything more, such as running several programs, write a script and run it from the command."
+        : "Tools run on the image you're viewing, from Tools (T) in the image view or the library's right-click menu. Each is a command line in a file you edit, and Theia reloads it when you save. For anything more, such as asking for settings or running several programs, write a script and run it from the command.",
+      example: '[[tool]]\nname = "Upscale"\ncommand = "python C:/Scripts/upscale.py ${input} ${output}"\noutput = "${input.dir}/upscaled/${input.stem} x${scale}.png"\n\n[[tool.setting]]\nkey = "scale"\nlabel = "Scale"\ndefault = 2\nmin = 1\nmax = 4\nunit = "×"\n\n[[tool.setting]]\nkey = "denoise"\nlabel = "Denoise"\ndefault = 50\nmin = 0\nmax = 100\nstep = 5\nunit = "%"',
       placeholders: [
         { code: '${input}', text: "The image's full path" },
         { code: '${input.dir}', text: 'Its folder' },

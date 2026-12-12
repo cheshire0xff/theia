@@ -14,7 +14,7 @@ use theia_codecs::{
     Analysis, DecodedImage, Samples, SourceFormat, SourceInfo, THUMBNAIL_MAX, analyze,
     make_thumbnail,
 };
-use theia_core::color::{ColorDescription, ColorOrigin, Output, Viewing};
+use theia_core::color::{ColorDescription, ColorOrigin, Output, SdrHighlights, Viewing};
 use theia_render_wgpu::gfx::pipeline::ImageUniform;
 use theia_render_wgpu::gfx::texture::{GfxTexture, optional_features};
 
@@ -535,8 +535,17 @@ impl Shooter {
                 let loaded = &self.images[index];
                 // Screenshots are SDR, whose peak is SDR white.
                 let peak = Some(session.viewing.sdr_white_nits);
+                let look = crate::inspect::sdr_look(
+                    &loaded.image,
+                    &loaded.image.color,
+                    self.analyses.get(index),
+                    &session.viewing,
+                    Output::Sdr,
+                    peak,
+                );
                 let uniform = ImageUniform::new(&loaded.image.color, &session.viewing, Output::Sdr)
                     .with_gain_map_of(&loaded.image, &session.viewing, peak)
+                    .with_sdr_look(look.as_ref(), &session.viewing, Output::Sdr)
                     .placed(rectangle, pixels, placed_scale);
                 let left = clip.left.max(0.0).round() as u32;
                 let top = clip.top.max(0.0).round() as u32;
@@ -884,6 +893,19 @@ fn screenshots() {
         1.0,
         Vec::new(),
     );
+    // SDR preview clipped, with exposure: the longest chips, in a window
+    // just wide enough for them.
+    let mut chips = shooter.session(Page::Image, 3);
+    chips.viewing.sdr_preview = true;
+    chips.viewing.sdr_highlights = SdrHighlights::Clip;
+    chips.viewing.exposure_stops = 0.5;
+    shooter.shoot(
+        "image-sdr-clipped",
+        &mut chips,
+        [1440.0, 560.0],
+        1.0,
+        Vec::new(),
+    );
     let mut narrow = shooter.session(Page::Compare, 3);
     shooter.shoot(
         "compare-narrowest",
@@ -1011,6 +1033,33 @@ output = "${{input.dir}}/upscaled/${{input.stem}}.png"
 name = "Open in Krita"
 command = "krita ${{input}}"
 detached = true
+
+[[tool]]
+name = "Upscale"
+command = "python upscale.py ${{input}} ${{output}}"
+output = "${{input.dir}}/upscaled/${{input.stem}} x${{scale}}.png"
+
+[[tool.setting]]
+key = "scale"
+label = "Scale"
+default = 2
+min = 1
+max = 4
+unit = "×"
+
+[[tool.setting]]
+key = "denoise"
+label = "Denoise"
+default = 50
+min = 0
+max = 100
+step = 5
+unit = "%"
+note = "How much noise the model takes out; 0 keeps it all"
+
+[[tool]]
+name = "SDR JPEG"
+command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
 "#,
         tools::READY_MADE
     ));
@@ -1028,9 +1077,47 @@ detached = true
         vec![key(Key::T), hover(1000.0, 140.0)],
     );
 
+    // The plugin dialogs (steps 10b and 10c): SDR JPEG, Ultra HDR, and a
+    // tool that asks.
+    let input = shooter.images[0].image.path.clone();
+    let upscale = shooter
+        .tools
+        .tools
+        .iter()
+        .position(|tool| tool.name == "Upscale")
+        .unwrap();
+    let tool_defaults = shooter.tools.tools[upscale].page().defaults();
+    let dialog = |target| crate::session::Dialog {
+        target,
+        input: input.clone(),
+        values: match target {
+            crate::session::Target::Plugin(plugin) => {
+                plugin.start(&crate::remembered::Remembered::default())
+            }
+            crate::session::Target::Tool(_) => tool_defaults.clone(),
+        },
+        texts: Default::default(),
+        copied: false,
+    };
+    use crate::builtins::Plugin;
+    use crate::session::Target;
+    session.dialog = Some(dialog(Target::Plugin(Plugin::SdrJpeg)));
+    shooter.shoot("plugin-sdr-jpeg", &mut session, size, 1.0, Vec::new());
+    session.dialog = Some(dialog(Target::Plugin(Plugin::UltraHdr)));
+    shooter.shoot("plugin-ultra-hdr", &mut session, size, 1.0, Vec::new());
+    session.dialog = Some(dialog(Target::Tool(upscale)));
+    shooter.shoot("plugin-tool", &mut session, size, 1.0, Vec::new());
+    shooter.shoot(
+        "plugin-tool-narrowest",
+        &mut session,
+        [720.0, 480.0],
+        1.0,
+        Vec::new(),
+    );
+    session.dialog = None;
+
     // A notice in each state: running, done, failed, and done without its
     // output.
-    let input = shooter.images[0].image.path.clone();
     let folder = input.parent().unwrap().to_owned();
     let stem = input.file_stem().unwrap().to_string_lossy().into_owned();
     let run = |id, name: &str, output: Option<PathBuf>, end| {
@@ -1044,6 +1131,7 @@ detached = true
         errors: "Traceback (most recent call last):\n  File \"upscale.py\", line 12, in <module>\n    model = load(\"x2.pth\")\nFileNotFoundError: x2.pth".to_owned(),
         printed_any: true,
         end,
+        built_in: false,
     }
     };
     shooter.runs = vec![
@@ -1092,9 +1180,18 @@ detached = true
         click_with(320.0, 420.0, PointerButton::Secondary),
     );
 
-    // Settings, the first tool open, and the narrowest window.
+    // Settings, the first tool open, and the narrowest window; then the
+    // tool that asks.
     let mut session = shooter.session(Page::Settings, 0);
     shooter.shoot("settings", &mut session, size, 1.0, Vec::new());
+    session.settings_tool = Some(upscale);
+    shooter.shoot(
+        "settings-tool-settings",
+        &mut session,
+        size,
+        1.0,
+        Vec::new(),
+    );
     session.settings_tool = Some(2);
     shooter.shoot(
         "settings-narrowest",

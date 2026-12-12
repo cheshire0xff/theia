@@ -26,6 +26,13 @@ unused-allowed-license = "allow"
 crate = "epaint_default_fonts"
 allow = ["OFL-1.1", "Ubuntu-font-1.0"]
 
+# The SDR JPEG plugin's encoder. Its DCT is ported from the Independent JPEG
+# Group's code, whose permissive license asks only that the docs say so;
+# the README does.
+[[licenses.exceptions]]
+crate = "jpeg-encoder"
+allow = ["IJG"]
+
 # Theia's own crates are unpublished and carry no license field.
 [licenses.private]
 ignore = true

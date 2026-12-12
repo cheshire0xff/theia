@@ -1,7 +1,15 @@
 //! External tools (FR-7.1 to FR-7.4; docs/PHASE1_PLAN.md, step 8). A tool
-//! is one command line in `tools.toml`, with `${input}`, `${output}`,
-//! their parts and `${plugins}` filled in. Anything more complex is a script the command
-//! runs, so there are no parameters, steps or conditions here.
+//! is one command line in `tools.toml`, with `${input}`, `${output}` and
+//! their parts filled in. A tool can also ask for whole numbers first
+//! (step 10b), in the dialog of Theia's own plugins: each
+//! `[[tool.setting]]` goes to the end of its command as `--key value`, and
+//! `${key}` fills it in anywhere else. Anything more complex is a script
+//! the command runs, so there are no steps or conditions here.
+//!
+//! `${plugins}` still names `plugins` in the config folder, where Theia
+//! wrote its Python plugins before step 10b, so a tools file of that time
+//! keeps working. Theia no longer writes there, and new tools files don't
+//! mention it.
 //!
 //! No shell runs a command. It is split into arguments by its quotes first,
 //! and each placeholder is then filled in inside its own argument, so a path
@@ -14,19 +22,22 @@ use std::fmt;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
+use theia_plugins::{Setting, Values};
+
 /// The tools file's name, in the config folder next to `library.txt`.
 pub const FILE_NAME: &str = "tools.toml";
 
-/// The file Theia writes when there is none (FR-7.4): hdrshot's two
-/// presets from docs/research/HDR_FINDINGS.md. They pass `--overwrite`
+/// The file Theia writes when there is none (FR-7.4): hdrshot's AVIF
+/// preset from docs/research/HDR_FINDINGS.md. It passes `--overwrite`
 /// because hdrshot skips an output that exists and still exits with 0. Its
 /// `--name` is a pattern that has to hold `{name}`, the image's name, so a
 /// folder's files don't all get one name: the file is then the image's
-/// stem and the format's extension, where `output` points. The third runs
-/// Theia's plugin that asks for the SDR white (plugins.rs).
+/// stem and the format's extension, where `output` points. SDR JPEG and
+/// Ultra HDR are Theia's own plugins, above the tools in the menu, so the
+/// file no longer has them (step 10b).
 pub const READY_MADE: &str = r#"# Theia's tools: each runs on the image you're viewing, from Tools (T) in
-# the image view or the library's right-click menu. Theia reads this file
-# again when it changes.
+# the image view or the library's right-click menu, after Theia's own SDR
+# JPEG and Ultra HDR. Theia reads this file again when it changes.
 #
 # name      the name in the Tools menu
 # command   the program, then its arguments. No shell runs it: quotes keep
@@ -45,12 +56,32 @@ pub const READY_MADE: &str = r#"# Theia's tools: each runs on the image you're v
 #   ${input.stem}  its name without the extension
 #   ${input.ext}   its extension, without the dot
 #   ${output} and ${output.dir}, .name, .stem, .ext: the same for the output
-#   ${plugins}     the folder of Theia's plugins, next to this file
 #   $$             a $ sign
 #
-# For anything more, such as asking for settings or running several
-# programs, write a script and run it from the command. To give it a
-# terminal, open one in the command, as in
+# A tool can ask for whole numbers before it runs, in the same dialog as
+# Theia's own plugins: a [[tool.setting]] under it for each. Each goes to
+# the end of the command as --key value, unless the command puts ${key}
+# where it wants it, and ${key} in the output gives each value its own
+# file:
+#
+#   [[tool]]
+#   name = "Upscale"
+#   command = "python C:/Scripts/upscale.py ${input} ${output}"
+#   output = "${input.dir}/upscaled/${input.stem} x${scale}.png"
+#
+#   [[tool.setting]]
+#   key = "scale"      # --scale, and ${scale}
+#   label = "Scale"    # its name in the dialog
+#   default = 2
+#   min = 1
+#   max = 4
+#   step = 1           # what the arrow keys add; 1 when left out
+#   unit = "×"         # left out for none
+#   note = "How many times wider and taller"   # a line under it, or none
+#
+# For anything more, such as running several programs, write a script and
+# run it from the command. To give it a terminal, open one in the command,
+# as in
 #   command = 'cmd /c start "" /wait python script.py ${input}'
 # on Windows, or "konsole --separate -e python3 script.py ${input}" on KDE.
 # Both wait for the script, so Theia knows when it ends.
@@ -59,7 +90,7 @@ pub const READY_MADE: &str = r#"# Theia's tools: each runs on the image you're v
 # ${input}': in "...", TOML reads \ as the start of a code, such as \t for
 # a tab. Or write it with \\ or /.
 #
-# These two need hdrshot-cli on PATH; otherwise give its full path.
+# This one needs hdrshot-cli on PATH; otherwise give its full path.
 # hdrshot names the file itself: {name}, without a $, is its own pattern
 # for the image's name, so the output says where that file ends up.
 
@@ -67,20 +98,6 @@ pub const READY_MADE: &str = r#"# Theia's tools: each runs on the image you're v
 name = "AVIF to keep"
 command = "hdrshot-cli --hdr --format avif --avif-quality 98 --overwrite -o ${output.dir} --name {name} ${input}"
 output = "${input.dir}/conversions-avif/${input.stem}.avif"
-
-[[tool]]
-name = "Ultra HDR to share"
-command = "hdrshot-cli --hdr --format ultrahdr --sdr-white 203 --overwrite -o ${output.dir} --name {name} ${input}"
-output = "${input.dir}/conversions-ultra-hdr/${input.stem}.jpg"
-
-# Theia's plugin for the same, which asks for the SDR white in a terminal,
-# remembers it, and names the file after it, as "shot white250.jpg", so
-# you can compare several. It asks for hdrshot-cli the first time if it
-# isn't on PATH. Plugins run with uv: https://docs.astral.sh/uv/
-
-[[tool]]
-name = "Ultra HDR, pick SDR white"
-command = "uv run --script ${plugins}/hdrshot_ultra_hdr.py ${input}"
 "#;
 
 /// One `[[tool]]` of the file.
@@ -96,13 +113,54 @@ pub struct Tool {
     pub line: Option<usize>,
     /// Why it can't run, such as a program not found.
     pub problem: Option<String>,
+    /// The numbers it asks for first, from its `[[tool.setting]]`s.
+    pub settings: Vec<Setting>,
+    /// The built-in plugin that took its place, for a line of the
+    /// ready-made file of step 8d that ran the Python plugin: the menus
+    /// leave it out, and Settings says it can go.
+    pub superseded: Option<&'static str>,
 }
 
 impl Tool {
     pub fn can_run(&self) -> bool {
         self.problem.is_none()
     }
+
+    /// Whether the menus list it.
+    pub fn is_listed(&self) -> bool {
+        self.superseded.is_none()
+    }
+
+    /// Whether it asks for settings first, in the dialog.
+    pub fn asks(&self) -> bool {
+        !self.settings.is_empty()
+    }
+
+    /// Its settings as a page, as the dialog shows them.
+    pub fn page(&self) -> theia_plugins::Page {
+        theia_plugins::Page::new(self.settings.clone())
+    }
+
+    /// Why Settings shows it without the menus listing it.
+    pub fn superseded_note(&self) -> Option<String> {
+        self.superseded.map(|plugin| {
+            format!(
+                "Theia has {plugin} built in now, first in the Tools menu, so this line is \
+                 left out. It can go."
+            )
+        })
+    }
 }
+
+/// The Python plugins of step 8d whose lines the built-in plugins replace:
+/// a word of the command, and the plugin.
+const SUPERSEDED: &[(&str, &str)] = &[
+    ("${plugins}/sdr_jpeg.py", theia_plugins::sdr_jpeg::NAME),
+    (
+        "${plugins}/hdrshot_ultra_hdr.py",
+        theia_plugins::ultra_hdr::NAME,
+    ),
+];
 
 /// The tools file as last read.
 #[derive(Clone, Debug, Default)]
@@ -311,25 +369,47 @@ fn read_tool(table: &toml_edit::Table, line: Option<usize>, text: &str) -> Tool 
         }),
     };
     for (key, _) in table.iter() {
-        if !["name", "command", "output", "detached"].contains(&key) {
+        if !["name", "command", "output", "detached", "setting"].contains(&key) {
             let at = table
                 .key(key)
                 .and_then(toml_edit::Key::span)
                 .map(|span| format!(" on line {}", line_of(text, span.start)))
                 .unwrap_or_default();
             problems.push(format!(
-                "Unknown key “{key}”{at}: a tool has name, command, output and detached."
+                "Unknown key “{key}”{at}: a tool has name, command, output, detached and \
+                 [[tool.setting]]s."
             ));
         }
     }
+    let settings = match table.get("setting") {
+        None => Vec::new(),
+        Some(toml_edit::Item::ArrayOfTables(array)) => {
+            let mut settings: Vec<Setting> = Vec::new();
+            for setting in array.iter() {
+                match read_setting(setting, text, &settings) {
+                    Ok(setting) => settings.push(setting),
+                    Err(problem) => problems.push(problem),
+                }
+            }
+            settings
+        }
+        Some(_) => {
+            problems.push("Each setting has to be a [[tool.setting]] table.".to_owned());
+            Vec::new()
+        }
+    };
     let name = name.filter(|name| !name.trim().is_empty());
     if name.is_none() {
         problems.push("It has no name.".to_owned());
     }
     let command = command.unwrap_or_default();
+    let superseded = SUPERSEDED
+        .iter()
+        .find(|(word, _)| command.split_whitespace().any(|part| part == *word))
+        .map(|(_, plugin)| *plugin);
     if command.trim().is_empty() {
         problems.push("It has no command.".to_owned());
-    } else if let Err(problem) = check(&command, output.as_deref()) {
+    } else if let Err(problem) = check(&command, output.as_deref(), &settings) {
         problems.push(problem);
     }
     Tool {
@@ -342,15 +422,107 @@ fn read_tool(table: &toml_edit::Table, line: Option<usize>, text: &str) -> Tool 
         detached,
         line,
         problem: (!problems.is_empty()).then(|| problems.join(" ")),
+        settings,
+        superseded,
     }
+}
+
+/// The keys a setting's table can have.
+const SETTING_KEYS: &[&str] = &[
+    "key", "label", "default", "min", "max", "step", "unit", "note",
+];
+
+/// One `[[tool.setting]]`, checked, after the tool's `earlier` ones.
+fn read_setting(
+    table: &toml_edit::Table,
+    text: &str,
+    earlier: &[Setting],
+) -> Result<Setting, String> {
+    let at = table
+        .span()
+        .map(|span| format!(" on line {}", line_of(text, span.start)))
+        .unwrap_or_default();
+    let fail = |what: String| Err(format!("The setting{at} {what}"));
+    for (key, _) in table.iter() {
+        if !SETTING_KEYS.contains(&key) {
+            return fail(format!(
+                "has an unknown key “{key}”: a setting has key, label, default, min, max, \
+                 step, unit and note."
+            ));
+        }
+    }
+    let text_of = |key: &str| -> Result<Option<String>, String> {
+        match table.get(key) {
+            None => Ok(None),
+            Some(item) => item
+                .as_str()
+                .map(|value| Some(value.to_owned()))
+                .ok_or_else(|| format!("The setting{at} has a {key} that isn't text in quotes.")),
+        }
+    };
+    let number = |key: &str| -> Result<Option<i64>, String> {
+        match table.get(key) {
+            None => Ok(None),
+            Some(item) => item
+                .as_integer()
+                .map(Some)
+                .ok_or_else(|| format!("The setting{at} has a {key} that isn't a whole number.")),
+        }
+    };
+    let Some(key) = text_of("key")? else {
+        return fail("has no key.".to_owned());
+    };
+    let well_formed = key.starts_with(|c: char| c.is_ascii_lowercase())
+        && key
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    if !well_formed {
+        return fail(format!(
+            "has the key “{key}”: a key is lowercase letters, digits and _, starting with a letter."
+        ));
+    }
+    if ["input", "output", "plugins"].contains(&key.as_str()) {
+        return fail(format!("can't have the key {key}: ${{{key}}} is Theia's."));
+    }
+    if earlier.iter().any(|setting| setting.key == key) {
+        return fail(format!("has the key {key}, which an earlier one has."));
+    }
+    let (Some(min), Some(max)) = (number("min")?, number("max")?) else {
+        return fail(format!("{key} needs a min and a max."));
+    };
+    if min >= max {
+        return fail(format!("{key} has a min that isn't below its max."));
+    }
+    let default = number("default")?.unwrap_or(min);
+    if !(min..=max).contains(&default) {
+        return fail(format!("{key} has a default outside {min} to {max}."));
+    }
+    let step = number("step")?.unwrap_or(1);
+    if step < 1 || step > max - min {
+        return fail(format!(
+            "{key} has a step that isn't from 1 to {}.",
+            max - min
+        ));
+    }
+    let label = text_of("label")?.unwrap_or_else(|| key.clone());
+    let mut setting =
+        Setting::new(&key, &label, default, min, max).steps(step, (step * 10).min(max - min));
+    if let Some(unit) = text_of("unit")? {
+        setting = setting.unit(&unit);
+    }
+    if let Some(note) = text_of("note")? {
+        setting = setting.note(&note);
+    }
+    Ok(setting)
 }
 
 /// The problems a command has whatever the image: quotes, placeholders, an
 /// output it uses without having one, and a program that isn't there.
-fn check(command: &str, output: Option<&str>) -> Result<(), String> {
+fn check(command: &str, output: Option<&str>, settings: &[Setting]) -> Result<(), String> {
+    let keys = keys(settings);
     let words = split(command).map_err(|error| error.to_string())?;
     for word in &words {
-        for placeholder in placeholders(word).map_err(|error| error.to_string())? {
+        for placeholder in placeholders(word, &keys).map_err(|error| error.to_string())? {
             if placeholder.base == Base::Output && output.is_none() {
                 return Err(format!(
                     "The command uses ${{{}}}, but the tool has no output.",
@@ -360,14 +532,15 @@ fn check(command: &str, output: Option<&str>) -> Result<(), String> {
         }
     }
     if let Some(output) = output {
-        for placeholder in placeholders(output).map_err(|error| error.to_string())? {
+        for placeholder in placeholders(output, &keys).map_err(|error| error.to_string())? {
             if placeholder.base == Base::Output {
                 return Err("The output can't use ${output}: it names it.".to_owned());
             }
         }
     }
     let program = &words[0];
-    if placeholders(program).is_ok_and(|found| found.is_empty()) && find_program(program).is_none()
+    if placeholders(program, &keys).is_ok_and(|found| found.is_empty())
+        && find_program(program).is_none()
     {
         return Err(not_found(program));
     }
@@ -378,10 +551,6 @@ fn check(command: &str, output: Option<&str>) -> Result<(), String> {
 fn not_found(program: &str) -> String {
     if Path::new(program).components().count() > 1 {
         format!("Not found: {program}")
-    } else if program == "uv" {
-        "Not found: uv isn't on PATH. Theia's plugins run with uv: \
-         https://docs.astral.sh/uv/"
-            .to_owned()
     } else {
         format!("Not found: {program} isn't on PATH. Give its full path.")
     }
@@ -452,8 +621,18 @@ pub fn split(command: &str) -> Result<Vec<String>, SplitError> {
 enum Base {
     Input,
     Output,
-    /// Theia's plugins folder, with no parts.
+    /// The folder of the Python plugins before step 10b, with no parts.
     Plugins,
+    /// One of the tool's settings, by the text between the braces.
+    Setting,
+}
+
+/// The keys of a tool's settings, which `${key}` fills in.
+fn keys(settings: &[Setting]) -> Vec<&str> {
+    settings
+        .iter()
+        .map(|setting| setting.key.as_str())
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -482,7 +661,7 @@ pub enum FillError {
     Unclosed,
     /// `${output}` in a tool without an output.
     NoOutput,
-    /// `${plugins}` without a config folder to keep them in.
+    /// `${plugins}` without a config folder.
     NoPlugins,
 }
 
@@ -491,7 +670,8 @@ impl fmt::Display for FillError {
         match self {
             Self::Unknown(name) => write!(
                 f,
-                "Unknown placeholder ${{{name}}}: there are input and output, with .dir, .name, .stem and .ext, and plugins."
+                "Unknown placeholder ${{{name}}}: there are input and output, with .dir, .name, \
+                 .stem and .ext, and the keys of the tool's settings."
             ),
             Self::Unclosed => f.write_str("A ${ has no closing }."),
             Self::NoOutput => {
@@ -514,7 +694,7 @@ enum Piece<'a> {
 /// Cut a word into text and placeholders. `$$` is a `$`; a `$` before
 /// anything else stays as it is, so hdrshot's own `{name}` patterns and a
 /// lone `$` need nothing.
-fn pieces(word: &str) -> Result<Vec<Piece<'_>>, FillError> {
+fn pieces<'a>(word: &'a str, keys: &[&str]) -> Result<Vec<Piece<'a>>, FillError> {
     let mut pieces = Vec::new();
     let mut rest = word;
     while let Some(at) = rest.find('$') {
@@ -526,7 +706,7 @@ fn pieces(word: &str) -> Result<Vec<Piece<'_>>, FillError> {
         } else if let Some(inside) = after.strip_prefix('{') {
             pieces.push(Piece::Text(&rest[..at]));
             let end = inside.find('}').ok_or(FillError::Unclosed)?;
-            pieces.push(Piece::Placeholder(placeholder(&inside[..end])?));
+            pieces.push(Piece::Placeholder(placeholder(&inside[..end], keys)?));
             rest = &inside[end + 1..];
         } else {
             pieces.push(Piece::Text(&rest[..=at]));
@@ -537,8 +717,15 @@ fn pieces(word: &str) -> Result<Vec<Piece<'_>>, FillError> {
     Ok(pieces)
 }
 
-fn placeholder(text: &str) -> Result<Placeholder, FillError> {
+fn placeholder(text: &str, keys: &[&str]) -> Result<Placeholder, FillError> {
     let unknown = || FillError::Unknown(text.to_owned());
+    if keys.contains(&text) {
+        return Ok(Placeholder {
+            base: Base::Setting,
+            part: Part::Path,
+            text: text.to_owned(),
+        });
+    }
     let (base, part) = match text.split_once('.') {
         Some((base, part)) => (base, Some(part)),
         None => (text, None),
@@ -564,8 +751,8 @@ fn placeholder(text: &str) -> Result<Placeholder, FillError> {
     })
 }
 
-fn placeholders(word: &str) -> Result<Vec<Placeholder>, FillError> {
-    Ok(pieces(word)?
+fn placeholders(word: &str, keys: &[&str]) -> Result<Vec<Placeholder>, FillError> {
+    Ok(pieces(word, keys)?
         .into_iter()
         .filter_map(|piece| match piece {
             Piece::Placeholder(placeholder) => Some(placeholder),
@@ -574,14 +761,24 @@ fn placeholders(word: &str) -> Result<Vec<Placeholder>, FillError> {
         .collect())
 }
 
-/// The paths a command's placeholders are filled from.
+/// `plugins` in the config folder, which `${plugins}` names.
+fn plugins_folder() -> Option<PathBuf> {
+    crate::dirs::config_dir().map(|dir| dir.join("plugins"))
+}
+
+/// The paths and values a command's placeholders are filled from.
 #[derive(Clone, Copy, Debug)]
 pub struct Paths<'a> {
     pub input: &'a Path,
     pub output: Option<&'a Path>,
-    /// Theia's plugins folder.
+    /// `plugins` in the config folder, for `${plugins}`.
     pub plugins: Option<&'a Path>,
+    /// The tool's settings, by key, as chosen in the dialog.
+    pub values: &'a Values,
 }
+
+/// No settings, for a tool that asks for none.
+pub static NO_VALUES: Values = Values::new();
 
 /// A path's part: its folder, file name, name without the extension, or
 /// extension without the dot.
@@ -600,7 +797,8 @@ fn part_of(path: &Path, part: Part) -> &OsStr {
 pub fn fill(word: &str, paths: Paths<'_>) -> Result<(OsString, bool), FillError> {
     let mut filled = OsString::new();
     let mut any = false;
-    for piece in pieces(word)? {
+    let keys: Vec<&str> = paths.values.keys().map(String::as_str).collect();
+    for piece in pieces(word, &keys)? {
         match piece {
             Piece::Text(text) => filled.push(text),
             Piece::Dollar => filled.push("$"),
@@ -609,6 +807,11 @@ pub fn fill(word: &str, paths: Paths<'_>) -> Result<(OsString, bool), FillError>
                     Base::Input => paths.input,
                     Base::Output => paths.output.ok_or(FillError::NoOutput)?,
                     Base::Plugins => paths.plugins.ok_or(FillError::NoPlugins)?,
+                    Base::Setting => {
+                        filled.push(paths.values[&placeholder.text].to_string());
+                        any = true;
+                        continue;
+                    }
                 };
                 filled.push(part_of(path, placeholder.part));
                 any = true;
@@ -660,55 +863,9 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
     same || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
-/// A program by its full path, or a name found on PATH. On Windows a name
-/// without an extension also tries PATHEXT's, as `hdrshot-cli` finds
-/// `hdrshot-cli.exe`.
-pub fn find_program(program: &str) -> Option<PathBuf> {
-    let path = Path::new(program);
-    if path.components().count() > 1 || path.is_absolute() {
-        return with_extensions(path).find(|path| is_program(path));
-    }
-    let paths = std::env::var_os("PATH")?;
-    std::env::split_paths(&paths)
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .flat_map(|dir| with_extensions(&dir.join(program)).collect::<Vec<_>>())
-        .find(|path| is_program(path))
-}
-
-/// The path, and on Windows the path with each of PATHEXT's extensions
-/// when it has none of its own.
-fn with_extensions(path: &Path) -> impl Iterator<Item = PathBuf> {
-    let mut candidates = vec![path.to_owned()];
-    if cfg!(windows) && path.extension().is_none() {
-        let extensions = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-        for extension in extensions.split(';').filter(|ext| !ext.is_empty()) {
-            let mut with = path.as_os_str().to_owned();
-            with.push(extension.to_ascii_lowercase());
-            candidates.push(PathBuf::from(with));
-        }
-        // Without an extension Windows can't run it.
-        candidates.remove(0);
-    }
-    candidates.into_iter()
-}
-
-fn is_program(path: &Path) -> bool {
-    // Not followed: Windows' app aliases, such as the Store's python.exe,
-    // are links that can't be read but run.
-    let Ok(metadata) = path.symlink_metadata() else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let metadata = std::fs::metadata(path).unwrap_or(metadata);
-        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        !metadata.is_dir()
-    }
-}
+/// A program by its full path, or a name found on PATH, as the built-in
+/// plugins find hdrshot.
+pub use theia_plugins::programs::find as find_program;
 
 /// A tool made ready to run on one image.
 #[derive(Clone, Debug, PartialEq)]
@@ -731,17 +888,45 @@ pub struct Preview {
     pub output: Option<PathBuf>,
 }
 
+/// The tool's settings at `chosen`, each kept in its range, or at its
+/// default where `chosen` has none. Keys it doesn't ask for are left out.
+pub fn values_for(tool: &Tool, chosen: &Values) -> Values {
+    tool.page().start(|key| chosen.get(key).copied())
+}
+
+/// The flags its settings add at the end of its command, `--key value`
+/// each, but for those the command puts in place itself with `${key}`.
+pub fn added_flags(tool: &Tool, values: &Values) -> Vec<String> {
+    let placed: Vec<String> = split(&tool.command)
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|word| placeholders(word, &keys(&tool.settings)).unwrap_or_default())
+        .filter(|placeholder| placeholder.base == Base::Setting)
+        .map(|placeholder| placeholder.text)
+        .collect();
+    tool.settings
+        .iter()
+        .filter(|setting| !placed.contains(&setting.key))
+        .flat_map(|setting| {
+            let value = values.get(&setting.key).copied().unwrap_or(setting.default);
+            [setting.flag(), value.to_string()]
+        })
+        .collect()
+}
+
 /// The output's path for an image: the tool's output with the input's
-/// parts filled in, relative to the image's folder.
-pub fn output_for(tool: &Tool, input: &Path) -> Result<Option<PathBuf>, String> {
+/// parts and the settings filled in, relative to the image's folder.
+pub fn output_for(tool: &Tool, input: &Path, chosen: &Values) -> Result<Option<PathBuf>, String> {
     let Some(template) = &tool.output else {
         return Ok(None);
     };
-    let plugins = crate::plugins::folder();
+    let plugins = plugins_folder();
+    let values = values_for(tool, chosen);
     let paths = Paths {
         input,
         output: None,
         plugins: plugins.as_deref(),
+        values: &values,
     };
     let (filled, _) = fill(template, paths).map_err(|error| match error {
         FillError::NoOutput => "The output can't use ${output}: it names it.".to_owned(),
@@ -753,13 +938,14 @@ pub fn output_for(tool: &Tool, input: &Path) -> Result<Option<PathBuf>, String> 
     Ok(Some(normalize(Path::new(&filled), input.parent())))
 }
 
-/// The tool for `input`: its program found, its words filled in, and its
-/// output checked. It refuses to run when the output is the image itself.
-pub fn prepare(tool: &Tool, input: &Path) -> Result<Prepared, String> {
+/// The tool for `input` at the settings `chosen`: its program found, its
+/// words filled in, its settings' flags added, and its output checked. It
+/// refuses to run when the output is the image itself.
+pub fn prepare(tool: &Tool, input: &Path, chosen: &Values) -> Result<Prepared, String> {
     if let Some(problem) = &tool.problem {
         return Err(problem.clone());
     }
-    let output = output_for(tool, input)?;
+    let output = output_for(tool, input, chosen)?;
     if let Some(output) = &output
         && same_file(output, input)
     {
@@ -768,17 +954,20 @@ pub fn prepare(tool: &Tool, input: &Path) -> Result<Prepared, String> {
             output.display()
         ));
     }
-    let plugins = crate::plugins::folder();
+    let plugins = plugins_folder();
+    let values = values_for(tool, chosen);
     let paths = Paths {
         input,
         output: output.as_deref(),
         plugins: plugins.as_deref(),
+        values: &values,
     };
     let words = split(&tool.command).map_err(|error| error.to_string())?;
     let mut filled = Vec::with_capacity(words.len());
     for word in &words {
         filled.push(fill(word, paths).map_err(|error| error.to_string())?.0);
     }
+    filled.extend(added_flags(tool, &values).into_iter().map(OsString::from));
     let program_word = filled.remove(0);
     let program_text = program_word.to_string_lossy();
     let program = find_program(&program_text).ok_or_else(|| not_found(&program_text))?;
@@ -792,14 +981,18 @@ pub fn prepare(tool: &Tool, input: &Path) -> Result<Prepared, String> {
     })
 }
 
-/// What the tool's command becomes for `input`, for Settings.
-pub fn preview(tool: &Tool, input: &Path) -> Result<Preview, String> {
-    let output = output_for(tool, input)?;
-    let plugins = crate::plugins::folder();
+/// What the tool's command becomes for `input`, at the settings `chosen`,
+/// for Settings. The flags its settings add are filled in, as a
+/// placeholder is.
+pub fn preview(tool: &Tool, input: &Path, chosen: &Values) -> Result<Preview, String> {
+    let output = output_for(tool, input, chosen)?;
+    let plugins = plugins_folder();
+    let values = values_for(tool, chosen);
     let paths = Paths {
         input,
         output: output.as_deref(),
         plugins: plugins.as_deref(),
+        values: &values,
     };
     let words = split(&tool.command).map_err(|error| error.to_string())?;
     let mut args = Vec::with_capacity(words.len());
@@ -807,6 +1000,11 @@ pub fn preview(tool: &Tool, input: &Path) -> Result<Preview, String> {
         let (text, any) = fill(word, paths).map_err(|error| error.to_string())?;
         args.push((text.to_string_lossy().into_owned(), any));
     }
+    args.extend(
+        added_flags(tool, &values)
+            .into_iter()
+            .map(|flag| (flag, true)),
+    );
     let (program, _) = args.remove(0);
     Ok(Preview {
         program: find_program(&program).ok_or_else(|| not_found(&program)),
@@ -857,6 +1055,7 @@ mod tests {
             input,
             output: Some(output),
             plugins: Some(plugins),
+            values: &NO_VALUES,
         };
         let fill = |word: &str| fill(word, paths).map(|(text, _)| text.into_string().unwrap());
         assert_eq!(fill("${input}").unwrap(), input.to_str().unwrap());
@@ -909,8 +1108,10 @@ mod tests {
             detached: false,
             line: None,
             problem: None,
+            settings: Vec::new(),
+            superseded: None,
         };
-        let preview = preview(&tool, input).unwrap();
+        let preview = preview(&tool, input, &NO_VALUES).unwrap();
         assert_eq!(
             preview.args,
             [
@@ -935,10 +1136,12 @@ mod tests {
             detached: false,
             line: None,
             problem: None,
+            settings: Vec::new(),
+            superseded: None,
         };
         let refused = |output: &str| {
             let tool = tool(output);
-            let output = output_for(&tool, input).unwrap().unwrap();
+            let output = output_for(&tool, input, &NO_VALUES).unwrap().unwrap();
             same_file(&output, input)
         };
         assert!(refused("${input}"));
@@ -953,7 +1156,7 @@ mod tests {
         assert!(!refused("${input.dir}/${input.stem}.avif"));
         // The output is relative to the image's folder.
         assert_eq!(
-            output_for(&tool("out/${input.stem}.avif"), input).unwrap(),
+            output_for(&tool("out/${input.stem}.avif"), input, &NO_VALUES).unwrap(),
             Some(normalize(
                 &input.parent().unwrap().join("out/shot.avif"),
                 None
@@ -1081,7 +1284,7 @@ detached = true
         // At start, the ready-made file, folder and all.
         write_ready_made(&path);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), READY_MADE);
-        assert_eq!(ToolsFile::load(path.clone()).tools.len(), 3);
+        assert_eq!(ToolsFile::load(path.clone()).tools.len(), 1);
         // Never over a file that is there.
         std::fs::write(&path, "# mine\n").unwrap();
         write_ready_made(&path);
@@ -1100,36 +1303,14 @@ detached = true
         let file = ToolsFile::parse(READY_MADE);
         assert_eq!(file.problem, None);
         let names: Vec<&str> = file.tools.iter().map(|tool| tool.name.as_str()).collect();
-        assert_eq!(
-            names,
-            [
-                "AVIF to keep",
-                "Ultra HDR to share",
-                "Ultra HDR, pick SDR white"
-            ]
-        );
+        assert_eq!(names, ["AVIF to keep"]);
         for tool in &file.tools {
-            // hdrshot-cli or uv may be missing here; nothing else may be
-            // wrong.
+            // hdrshot-cli may be missing here; nothing else may be wrong.
             if let Some(problem) = &tool.problem {
-                assert!(
-                    problem.starts_with("Not found: hdrshot-cli")
-                        || problem.starts_with("Not found: uv"),
-                    "{problem}"
-                );
+                assert!(problem.starts_with("Not found: hdrshot-cli"), "{problem}");
             }
             let input = Path::new("shots").join("a b.jxr");
-            let Some(output) = output_for(tool, &input).unwrap() else {
-                // The plugin names its files itself; it has to be one
-                // Theia writes.
-                let script = tool.command.split_whitespace().nth(3).unwrap();
-                let name = script.strip_prefix("${plugins}/").unwrap();
-                assert!(
-                    crate::plugins::FILES.iter().any(|(file, _)| *file == name),
-                    "{name}"
-                );
-                continue;
-            };
+            let output = output_for(tool, &input, &NO_VALUES).unwrap().unwrap();
             assert!(!same_file(&output, &input));
             assert!(output.to_string_lossy().contains("conversions-"));
             // hdrshot names its file from {name}: the image's stem, which
@@ -1137,6 +1318,148 @@ detached = true
             assert!(tool.command.contains("--name {name} "), "{}", tool.command);
             assert_eq!(output.file_stem(), input.file_stem());
         }
+        // The example in its comments reads too, as a tool that asks.
+        let example: String = READY_MADE
+            .lines()
+            .skip_while(|line| !line.starts_with("#   [[tool]]"))
+            .take_while(|line| *line == "#" || line.starts_with("#   "))
+            .map(|line| format!("{}\n", line.strip_prefix("#   ").unwrap_or("")))
+            .collect();
+        let file = ToolsFile::parse(&example);
+        assert_eq!(file.problem, None, "{example}");
+        let upscale = &file.tools[0];
+        assert_eq!(upscale.settings.len(), 1, "{example}");
+        assert_eq!(upscale.settings[0].with_unit(2), "2×");
+    }
+
+    /// A tool's settings: read and checked, filled in for ${key}, and
+    /// added to the end of the command as --key value unless the command
+    /// places them itself.
+    #[test]
+    fn a_tool_asks_for_settings() {
+        let exe = std::env::current_exe().unwrap();
+        let file = ToolsFile::parse(&format!(
+            r#"
+[[tool]]
+name = "Upscale"
+command = '"{}" ${{input}} --model m ${{output}}'
+output = "${{input.dir}}/upscaled/${{input.stem}} x${{scale}}.png"
+
+[[tool.setting]]
+key = "scale"
+label = "Scale"
+default = 2
+min = 1
+max = 4
+unit = "×"
+
+[[tool.setting]]
+key = "denoise_level"
+default = 50
+min = 0
+max = 100
+step = 5
+note = "How much noise goes"
+
+[[tool]]
+name = "Places it"
+command = '"{}" --strength=${{strength}} ${{input}}'
+
+[[tool.setting]]
+key = "strength"
+min = 0
+max = 10
+"#,
+            exe.display(),
+            exe.display()
+        ));
+        assert_eq!(file.problem, None);
+        let upscale = &file.tools[0];
+        assert!(upscale.can_run(), "{:?}", upscale.problem);
+        assert!(upscale.asks());
+        let denoise = &upscale.settings[1];
+        assert_eq!(
+            (denoise.label.as_str(), denoise.step, denoise.big_step),
+            ("denoise_level", 5, 50)
+        );
+        assert_eq!(denoise.note.as_deref(), Some("How much noise goes"));
+        let input = std::path::absolute(Path::new("shots").join("a.jxr")).unwrap();
+        // Out of range is kept in range; missing is the default.
+        let chosen = Values::from([("scale".to_owned(), 9)]);
+        let prepared = prepare(upscale, &input, &chosen).unwrap();
+        assert_eq!(
+            prepared.output.as_deref().unwrap().file_name().unwrap(),
+            "a x4.png"
+        );
+        let args: Vec<String> = prepared
+            .args
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            &args[args.len() - 4..],
+            ["--scale", "4", "--denoise-level", "50"]
+        );
+        let preview = preview(upscale, &input, &chosen).unwrap();
+        assert_eq!(preview.args.last(), Some(&("50".to_owned(), true)));
+
+        // A setting the command places itself isn't added again.
+        let places = &file.tools[1];
+        assert!(places.can_run(), "{:?}", places.problem);
+        let prepared = prepare(places, &input, &NO_VALUES).unwrap();
+        assert_eq!(prepared.args[0], "--strength=0");
+        assert_eq!(prepared.args.len(), 2);
+    }
+
+    #[test]
+    fn settings_say_what_is_wrong_with_them() {
+        let problem = |setting: &str| {
+            let file = ToolsFile::parse(&format!(
+                "[[tool]]\nname = \"t\"\ncommand = \"theia-tests-x ${{input}}\"\n\n\
+                 [[tool.setting]]\n{setting}\n"
+            ));
+            file.tools[0].problem.clone().unwrap_or_default()
+        };
+        assert!(problem("min = 0\nmax = 1").contains("has no key"));
+        assert!(problem("key = \"Scale\"\nmin = 0\nmax = 1").contains("lowercase"));
+        assert!(problem("key = \"input\"\nmin = 0\nmax = 1").contains("Theia's"));
+        assert!(problem("key = \"a\"\nmax = 1").contains("needs a min and a max"));
+        assert!(problem("key = \"a\"\nmin = 2\nmax = 1").contains("isn't below its max"));
+        assert!(problem("key = \"a\"\nmin = 0\nmax = 4\ndefault = 5").contains("outside 0 to 4"));
+        assert!(problem("key = \"a\"\nmin = 0\nmax = 4\nstep = 0").contains("step"));
+        assert!(problem("key = \"a\"\nmin = 0.5\nmax = 4").contains("whole number"));
+        assert!(problem("key = \"a\"\nmin = 0\nmax = 4\nlog = true").contains("unknown key “log”"));
+        // ${key} names only a setting the tool has.
+        let file = ToolsFile::parse(
+            "[[tool]]\nname = \"t\"\ncommand = \"theia-tests-x ${input} ${scale}\"\n",
+        );
+        assert!(
+            file.tools[0]
+                .problem
+                .as_deref()
+                .unwrap()
+                .contains("Unknown placeholder ${scale}")
+        );
+    }
+
+    /// The lines of the ready-made file of step 8d that ran the Python
+    /// plugins: left out of the menus, with a note in Settings.
+    #[test]
+    fn the_python_plugins_lines_give_way_to_the_built_in_ones() {
+        let file = ToolsFile::parse(
+            "[[tool]]\nname = \"SDR JPEG\"\ncommand = \"uv run --script ${plugins}/sdr_jpeg.py ${input}\"\n\n\
+             [[tool]]\nname = \"Ultra HDR, pick SDR white\"\n\
+             command = \"uv run --script ${plugins}/hdrshot_ultra_hdr.py ${input}\"\n\n\
+             [[tool]]\nname = \"Mine\"\ncommand = \"uv run --script C:/mine/sdr_jpeg.py ${input}\"\n",
+        );
+        let superseded: Vec<Option<&str>> = file.tools.iter().map(|tool| tool.superseded).collect();
+        assert_eq!(superseded, [Some("SDR JPEG"), Some("Ultra HDR"), None]);
+        assert!(!file.tools[0].is_listed());
+        assert_eq!(
+            file.tools[1].superseded_note().unwrap(),
+            "Theia has Ultra HDR built in now, first in the Tools menu, so this line is left out. \
+             It can go."
+        );
     }
 
     #[test]

@@ -5,8 +5,9 @@ phase 1 step 3; the compare view was redesigned and approved on 2026-12-04,
 and the library and the top bar later the same day, before step 7. Go to
 folder was approved on 2026-12-05, and gain maps (step 9) the same day.
 External tools and Settings (step 8) were approved on 2026-12-06, and
-Move to Recycle Bin the same day. The mockups are the "Theia UI mockups"
-design canvas:
+Move to Recycle Bin the same day. SDR preview's tone curve (step 10) was
+approved on 2026-12-11, and the plugin dialog (step 10b) on 2026-12-12.
+The mockups are the "Theia UI mockups" design canvas:
 - Start;
 - the image view, with details, and with images marked for comparing;
 - the compare view: grid, with details, split, side by side, the Images tab
@@ -20,7 +21,14 @@ design canvas:
 - external tools: the Tools menu, a tool running, done and failed, and
   Settings;
 - Move to Recycle Bin: an image just moved from the image view, and the
-  library's menu and marking bar.
+  library's menu and marking bar;
+- SDR preview with a tone curve: Tone curve and Clip in the Viewing tab,
+  the Inspect tab's On screen row, and an Ultra HDR image;
+- plugins: the Tools menu with Theia's own plugins first, the SDR JPEG
+  and Ultra HDR dialogs, Ultra HDR without hdrshot, a tool that asks for
+  settings, and Settings with that tool. Since step 10c the Ultra HDR
+  dialog has no hdrshot field and asks for the peak cap too, so its two
+  boards show it as it was in step 10b.
 
 A calmer image view top bar is on the canvas too, parked on 2026-12-06: the
 bar stays as it is for now.
@@ -347,9 +355,12 @@ Redesigned and approved on 2026-12-04.
     "format · size · 9 of 312";
   - an accent chip with the exposure when it isn't 0 EV, which resets it on
     click (FR-3.4);
-  - an "SDR preview" chip while the preview is on;
+  - an "SDR preview" chip while the preview is on, "SDR preview,
+    clipped" with Clip chosen (since 2026-12-11);
   - Previous and Next; Fit and 1:1 with the zoom in percent;
-  - the SDR preview toggle, then Mark for comparing (M): an empty circle,
+  - the SDR preview toggle (S), whose tooltip names the look, "SDR
+    preview (S), tone curve. Shift+S switches", then Mark for comparing
+    (M): an empty circle,
     which shows the image's letter on the accent while it is marked
     (changed on 2026-12-04 from a bookmark). Then Move to Recycle Bin
     (Del), a bin (added on 2026-12-06), and Tools (T), a wrench,
@@ -359,8 +370,10 @@ Redesigned and approved on 2026-12-04.
     compare, so the "Compare 3" chip and the Compare button are gone
     (since 2026-12-04);
   - in a narrow window, the file name is cut short with "…", then the
-    summary goes, and below 900 points wide the chips go. The window is at
-    least 720 by 480 points.
+    summary goes, and the chips go when they would leave the tabs, Go to
+    folder and 120 points of file name too little room: below about 1400
+    points wide with both (since 2026-12-11; the bar had grown since the
+    chips went at 900 points). The window is at least 720 by 480 points.
 - **Image** on the panel tone. Full screen (F11) hides the top bar.
 - **Details sidebar**, hidden by default, in three tabs. The last tab used
   is kept.
@@ -371,7 +384,9 @@ Redesigned and approved on 2026-12-04.
       value; codes added on 2026-12-04); the linear values in the file's
       primaries, with the luminance in nits (from the file for PQ and
       scRGB, at the SDR white level for relative content); and the scRGB
-      values and nits on screen after exposure and SDR preview. A note
+      values and nits on screen after exposure and SDR preview, with
+      Highlights in SDR's tone curve when it applies (since 2026-12-11). A
+      note
       under it gives the linear scale (1.0 = 80 nits, or 1.0 = SDR white).
       For a gain-map image the code row is Base, the SDR image as stored;
       linear is the full HDR picture, with all of the map; and the note
@@ -422,7 +437,19 @@ Redesigned and approved on 2026-12-04.
     the compositor's target peak, with Reset back to it; "unknown" until
     set when the system reports none; added on 2026-12-04, Linux wording
     on 2026-12-05); exposure
-    with Reset; the SDR preview switch; the Full gain map switch (added on
+    with Reset; the SDR preview switch; Highlights in SDR (added on
+    2026-12-11, FR-3.8), Tone curve or Clip, for SDR preview and SDR
+    displays alike: Tone curve, the default, rolls highlights off to white
+    with Theia's SDR look, as the SDR JPEG plugin writes it, and Clip shows
+    everything above SDR white as white, to see which highlights SDR
+    loses. Shift+S switches, and the segments' tooltips say so. A note
+    under it says what it does to this image: where white is, the
+    image's brightest 0.1% up to the 800-nit cap ("White is the 800-nit
+    cap: this image's brightest 0.1% starts at 1,240 nits"); that SDR
+    images show as they are; that gain-map images show their own SDR
+    image, and with Full gain map their HDR picture tone-mapped; or that
+    highlights clip until the image is measured. Then the Full gain map
+    switch (added on
     2026-12-05): on, gain-map images get all of their map, clipped at the
     display's peak, as captured; off, the default, the map is fitted to the
     display's headroom as ISO 21496-1 says and other viewers show it; and
@@ -511,7 +538,8 @@ comparison is a few chosen shots, not a folder.
     of the folder's other images; Choose a file; and dropped files add too.
     An image added here is marked.
   - **Viewing:** the image view's controls, applied to every image, Full
-    gain map included.
+    gain map and Highlights in SDR included. Highlights in SDR's note says
+    each image's white is where its own brightest 0.1% starts.
 - **Saving a comparison** comes later: a JSON file listing the images'
   paths in order, which are candidates, their labels and alignment, and
   the layout. Everything a comparison holds is kept per image with this in
@@ -526,6 +554,8 @@ compare view has none.
 
 - **Tools menu:** Tools (T) in the image view's top bar opens it under the
   button, 400 points wide, in the field tone with a shadow:
+  - since step 10b, Theia's own plugins first, then a line (see Plugins
+    below);
   - a row per tool, in the file's order: its name, and under it, muted,
     "Writes to conversions-avif\" or "Opens in its own window" with an
     arrow-out icon for a detached tool. A keycap at the right numbers it;
@@ -606,6 +636,67 @@ On Linux it says Trash, as Dolphin does.
   the same name is there again, Undo leaves the image in the Recycle Bin
   and the notice says why.
 
+### Plugins (step 10b)
+
+Approved on 2026-12-12. Theia's own conversions, SDR JPEG and Ultra HDR,
+ask for their settings in a dialog in Theia, and so can a tool of the
+tools file. The plan's step 10b says how they run. Step 10c, the same
+day, made Ultra HDR Theia's own: its dialog lost the hdrshot field and
+asks for what SDR JPEG does, then the gain map's quality and scale.
+
+- **In the menus:** the Tools menu lists "SDR JPEG…" and "Ultra HDR…"
+  first, keys 1 and 2, each with "Writes to conversions-sdr-jpeg\" under
+  it; then a line, then the tools file's tools from key 3. A tool that
+  asks for settings has "…" after its name. The library's right-click
+  menu lists them the same way, after Move to Recycle Bin.
+- **The dialog** opens in the middle of the window, which dims behind it
+  (black at 55%), over any view. It is 480 points wide, on the page tone
+  with the outline tone's border, 8 px corners and a deep shadow:
+  - the plugin's or tool's name at 20 px, "From shot.jxr" under it,
+    muted, and ✕ at the right;
+  - for a plugin that runs a program, its path first: a field with
+    Browse…, and a note saying whether the program was found, on PATH or
+    at the path given. Its hint shows the one found on PATH. When none is
+    found the field has a border in the warning tone and the note says to
+    give the path. The Ultra HDR dialog had this for hdrshot until step
+    10c; no plugin has it now;
+  - a row per setting: its label, and at the right its value in a small
+    field, typed or shown, with its unit; under it a slider, a 2 px track
+    with an 18 px accent knob, logarithmic for the peak cap; then its
+    note, muted. A typed value out of range shows in the warning tone and
+    doesn't count;
+  - a box on the panel tone with where it writes, "Writes to
+    conversions-sdr-jpeg\", the file's name in mono, named after the
+    settings, and "Already there, from an earlier run: Convert writes it
+    again." when it is. For a tool, "Added to its command" and the flags
+    in accent;
+  - at the bottom, Copy command (plugins only: the `theia-cli` line for
+    these settings, "Copied" once clicked) and Reset at the left; Cancel
+    and Convert (Run for a tool, solid accent) at the right. Run is
+    greyed while the tool can't run, such as its program not found, and
+    its tooltip says why.
+- **Values** start where they were left, and are saved when the plugin
+  runs. Reset goes back to the defaults, which its tooltip lists.
+- **Keys:** Enter converts, Esc cancels, and ← and → move a slider with
+  the focus by a step, with Shift by a big step. While the dialog shows,
+  no key reaches the view under it.
+- **A short window:** the settings scroll, and the buttons stay.
+- **Runs** show on the run notice as a tool's do, with Stop. An SDR image
+  given to SDR JPEG says "It's an SDR image already: SDR JPEG converts HDR
+  images." and writes nothing.
+- **New plugins:** the dialog is drawn from the plugin's page of
+  settings, so a new plugin whose settings are kinds the dialog already
+  has (whole numbers, and a program's path) uses it as it is, with a row
+  of its own in the menus, and needs no mockup (decided 2026-12-12). A
+  new kind of control, such as a choice, text or a checkbox, goes to the
+  user as a mockup the first time a plugin needs it.
+- **Settings:** the Tools intro names the plugins. A tool that asks lists
+  them under its command, as "Asks for Scale, 1× to 4×". A line of the
+  tools file that runs one of the old Python plugins says "Theia has SDR
+  JPEG built in now, first in the Tools menu, so this line is left out.
+  It can go." Beside the list, under "In a command", "Settings to ask
+  for" explains `[[tool.setting]]` with an example.
+
 ## Keyboard and Mouse
 
 | Input | Image view | Compare | Library |
@@ -624,8 +715,10 @@ On Linux it says Trash, as Dolphin does.
 | Ctrl+click | | | mark |
 | Right-click | | | the tile's menu, with the tools |
 | S | SDR preview | SDR preview | |
+| Shift+S | Highlights in SDR: Tone curve or Clip | same | |
 | T | the Tools menu | | |
-| 1 to 9 | with the Tools menu open, run a tool | | |
+| 1 to 9 | with the Tools menu open: 1 and 2 Theia's plugins, 3 on the tools | | |
+| Enter, Esc | in a plugin's dialog: convert, cancel | same | same |
 | Del | move the image to the Recycle Bin | | same, for the image in the focus ring |
 | E | exposure back to 0 | same | |
 | C | compare the marked images, or the other format or next image | | same, for the image in the focus ring |
@@ -638,10 +731,10 @@ On Linux it says Trash, as Dolphin does.
 | Ctrl+P | go to folder | same | same |
 | Drop files | open | add to the comparison | open |
 
-Esc closes Go to folder and the Tools menu and leaves full screen, and in
-compare it leaves flip, before it goes back. In the library it closes Go to
-folder before it clears the filter. In Settings it goes back to where
-Settings was opened from.
+Esc closes a plugin's dialog, Go to folder and the Tools menu and leaves
+full screen, and in compare it leaves flip, before it goes back. In the
+library it closes Go to folder before it clears the filter. In Settings it
+goes back to where Settings was opened from.
 
 ## Step 3 Builds
 

@@ -11,7 +11,7 @@
 
 use half::f16;
 use rayon::prelude::*;
-use theia_core::color::{ColorDescription, Primaries, Transfer};
+use theia_core::color::{ColorDescription, Primaries, SDR_LOOK_PEAK_QUANTILE, Transfer};
 
 use crate::{DecodedImage, Samples};
 
@@ -46,6 +46,9 @@ pub struct Analysis {
     pub outside_srgb: u64,
     /// R, G, B and luminance.
     pub histograms: [Histogram; 4],
+    /// Each pixel's mean R, G and B in Rec. 2020 primaries: what drives
+    /// Theia's SDR look, whose white is near the top of it (FR-3.8).
+    pub mean_rec2020: Histogram,
 }
 
 /// Luminance within this share of a level counts as at it, not above it,
@@ -58,6 +61,13 @@ impl Analysis {
     /// than [`LEVEL_TOLERANCE`].
     pub fn share_above(&self, value: f32) -> f64 {
         self.histograms[LUMINANCE].share_above(value * (1.0 + LEVEL_TOLERANCE))
+    }
+
+    /// The light that sets the SDR look's white: the
+    /// [`SDR_LOOK_PEAK_QUANTILE`] of each pixel's mean RGB in Rec. 2020, in
+    /// the transfer's units. `None` when no pixel is finite.
+    pub fn sdr_look_top(&self) -> Option<f32> {
+        self.mean_rec2020.quantile(SDR_LOOK_PEAK_QUANTILE)
     }
 }
 
@@ -93,6 +103,7 @@ struct Reader<'a> {
     transfer: &'a Transfer,
     weights: [f32; 3],
     to_scrgb: [[f32; 3]; 3],
+    to_rec2020: [[f32; 3]; 3],
     scrgb_weights: [f32; 3],
     /// The image, for its gain map and size.
     image: &'a DecodedImage,
@@ -105,6 +116,12 @@ impl<'a> Reader<'a> {
             transfer: &color.transfer,
             weights: color.luminance_weights(),
             to_scrgb: color.to_scrgb_matrix().to_f32_rows(),
+            to_rec2020: Primaries::REC2020
+                .to_scrgb_matrix()
+                .inverse()
+                .expect("Rec. 2020's primaries are independent")
+                .multiply(color.to_scrgb_matrix())
+                .to_f32_rows(),
             scrgb_weights: Primaries::SRGB
                 .luminance_weights()
                 .map(|weight| weight as f32),
@@ -162,7 +179,9 @@ impl<'a> Reader<'a> {
                     }
                     // As the inspector reads nits: from scRGB.
                     let luminance = dot(self.scrgb_weights, scrgb);
-                    partial.add([linear[0], linear[1], linear[2], luminance]);
+                    let rec2020 = self.to_rec2020.map(|row| dot(row, linear));
+                    let mean_rec2020 = (rec2020[0] + rec2020[1] + rec2020[2]) / 3.0;
+                    partial.add([linear[0], linear[1], linear[2], luminance], mean_rec2020);
                 }
                 partial
             })
@@ -177,6 +196,7 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 /// What one share of the pixels adds up to.
 struct Partial {
     counts: [Vec<u32>; 4],
+    mean_rec2020: Vec<u32>,
     minimum: [f32; 4],
     maximum: [f32; 4],
     sum: [f64; 4],
@@ -189,6 +209,7 @@ impl Partial {
     fn new() -> Self {
         Self {
             counts: std::array::from_fn(|_| vec![0; BINS]),
+            mean_rec2020: vec![0; BINS],
             minimum: [f32::INFINITY; 4],
             maximum: [f32::NEG_INFINITY; 4],
             sum: [0.0; 4],
@@ -198,8 +219,9 @@ impl Partial {
         }
     }
 
-    fn add(&mut self, values: [f32; 4]) {
+    fn add(&mut self, values: [f32; 4], mean_rec2020: f32) {
         self.finite_pixels += 1;
+        self.mean_rec2020[bin(mean_rec2020)] += 1;
         for (channel, value) in values.into_iter().enumerate() {
             self.counts[channel][bin(value)] += 1;
             self.minimum[channel] = self.minimum[channel].min(value);
@@ -209,6 +231,9 @@ impl Partial {
     }
 
     fn merge(mut self, other: Self) -> Self {
+        for (count, more) in self.mean_rec2020.iter_mut().zip(&other.mean_rec2020) {
+            *count += more;
+        }
         for channel in 0..4 {
             for (count, more) in self.counts[channel].iter_mut().zip(&other.counts[channel]) {
                 *count += more;
@@ -237,6 +262,7 @@ impl Partial {
             maximum: self.maximum.map(or_nan),
             outside_srgb: self.outside_srgb,
             histograms: self.counts.map(Histogram::new),
+            mean_rec2020: Histogram::new(self.mean_rec2020),
         }
     }
 }
@@ -319,6 +345,30 @@ impl Histogram {
     /// How many values lie from `low` to `high`.
     pub fn between(&self, low: f32, high: f32) -> f64 {
         (self.below(high) - self.below(low)).max(0.0)
+    }
+
+    /// The value that a `share` of the values (0 to 1) are below, taking
+    /// those in a bin as spread evenly across it, as [`Self::below`] does.
+    /// Values too low for a bin of their own read as 0, and those too high
+    /// as [`HISTOGRAM_HIGHEST`]. `None` when there are no values.
+    pub fn quantile(&self, share: f64) -> Option<f32> {
+        let total = self.total();
+        if total == 0 {
+            return None;
+        }
+        let rank = share.clamp(0.0, 1.0) * total as f64;
+        // The first bin whose values reach the rank.
+        let index = self.before[1..].partition_point(|&reached| (reached as f64) < rank);
+        if index == 0 {
+            return Some(0.0);
+        }
+        if index >= BINS - 1 {
+            return Some(HISTOGRAM_HIGHEST);
+        }
+        let lower = lower_edge(index);
+        let upper = lower_edge(index + 1);
+        let into = (rank - self.before[index] as f64) / f64::from(self.counts[index]);
+        Some(lower + (upper - lower) * into.clamp(0.0, 1.0) as f32)
     }
 
     /// The share of values above `value`, 0 to 1.
@@ -457,6 +507,48 @@ mod tests {
         for channel in 0..3 {
             assert!((analysis.mean[channel] - linear[channel]).abs() < 1e-6);
         }
+    }
+
+    #[test]
+    fn quantile_reads_below_backwards() {
+        let mut counts = vec![0; BINS];
+        counts[0] = 10;
+        counts[bin(1.0)] = 80;
+        counts[bin(100.0)] = 10;
+        let histogram = Histogram::new(counts);
+        assert_eq!(histogram.quantile(0.05), Some(0.0));
+        for share in [0.2, 0.5, 0.85, 0.95, 0.999] {
+            let value = histogram.quantile(share).unwrap();
+            assert!(
+                (histogram.below(value) / 100.0 - share).abs() < 1e-6,
+                "{share}"
+            );
+        }
+        assert!((histogram.quantile(0.95).unwrap() / 100.0 - 1.0).abs() < 0.006);
+        assert_eq!(Histogram::new(vec![0; BINS]).quantile(0.5), None);
+    }
+
+    #[test]
+    fn the_sdr_looks_white_reads_mean_rgb_in_rec2020() {
+        // 999 dim grey pixels and one at 25 (2,000 nits): the 99.9th
+        // percentile is near the grey's top, not the bright pixel.
+        let mut values = Vec::new();
+        for _ in 0..999 {
+            values.extend([0.5, 0.5, 0.5, 1.0]);
+        }
+        values.extend([25.0, 25.0, 25.0, 1.0]);
+        let grey = image(1000, 1, halves(&values), scrgb());
+        let top = analyze(&grey, &grey.color).sdr_look_top().unwrap();
+        assert!((0.5..0.51).contains(&top), "{top}");
+        // A pure sRGB red's mean in Rec. 2020 is a third of its channels'
+        // sum there, not of its sRGB ones.
+        let red = image(1, 1, halves(&[1.0, 0.0, 0.0, 1.0]), scrgb());
+        let top = analyze(&red, &red.color).sdr_look_top().unwrap();
+        let rec2020 = (0.627_404 + 0.069_097 + 0.016_391) / 3.0;
+        assert!(
+            (top / rec2020 - 1.0).abs() < 0.006,
+            "{top} against {rec2020}"
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Settings (docs/design/README.md, Settings): a view of its own behind
 //! the gear, under the same top bar. Its one section so far is Tools: the
-//! tools file, each tool as read with its problem, and the arguments the
-//! picked tool would get for the current image.
+//! tools file, each tool as read with its problem and the settings it asks
+//! for, and the arguments the picked tool would get for the current image.
 
 use std::path::Path;
 use std::time::Duration;
@@ -16,6 +16,7 @@ use super::top_bar;
 use super::{Action, Frame};
 use crate::folder;
 use crate::icons::Icon;
+use crate::remembered::{self, Remembered};
 use crate::theme::{self, Accent, tone};
 use crate::tools::{self, Tool};
 use crate::widgets;
@@ -101,6 +102,7 @@ fn page(ui: &mut Ui, frame: &mut Frame<'_>) {
                             ui.set_width(ASIDE_WIDTH);
                             ui.add_space(6.0);
                             in_a_command(ui, frame.accent);
+                            settings_to_ask_for(ui, frame.accent);
                         });
                     });
                 } else {
@@ -109,6 +111,7 @@ fn page(ui: &mut Ui, frame: &mut Frame<'_>) {
                         tools_section(ui, frame, inner);
                         ui.add_space(32.0);
                         in_a_command(ui, frame.accent);
+                        settings_to_ask_for(ui, frame.accent);
                     });
                 }
             });
@@ -128,9 +131,10 @@ fn tools_section(ui: &mut Ui, frame: &mut Frame<'_>, width: f32) {
         paragraph(
             ui,
             "Tools run on the image you're viewing, from Tools (T) in the image view or the \
-             library's right-click menu. Each is a command line in a file you edit, and Theia \
-             reads it again when you save. For anything more, such as asking for settings or \
-             running several programs, write a script and run it from the command.",
+             library's right-click menu, after Theia's own SDR JPEG and Ultra HDR. Each is a \
+             command line in a file you edit, and Theia reads it again when you save. A tool \
+             can ask for numbers first; for anything more, such as running several programs, \
+             write a script and run it from the command.",
             theme::BODY,
         );
     });
@@ -154,7 +158,15 @@ fn tools_section(ui: &mut Ui, frame: &mut Frame<'_>, width: f32) {
         ui.spacing_mut().item_spacing.y = 2.0;
         for (index, tool) in file.tools.iter().enumerate() {
             let expanded = picked == Some(index);
-            let clicked = tool_entry(ui, accent, tool, expanded, input.as_deref(), width);
+            let clicked = tool_entry(
+                ui,
+                accent,
+                tool,
+                expanded,
+                input.as_deref(),
+                frame.remembered,
+                width,
+            );
             if clicked {
                 frame.session.settings_tool = (!expanded).then_some(index);
             }
@@ -243,6 +255,7 @@ fn tool_entry(
     tool: &Tool,
     expanded: bool,
     input: Option<&Path>,
+    remembered: &Remembered,
     width: f32,
 ) -> bool {
     let fill = if expanded {
@@ -260,16 +273,41 @@ fn tool_entry(
             let response = tool_row(ui, accent, tool, expanded, width);
             clicked = response.clicked();
             if expanded {
-                arguments(ui, accent, tool, input, width);
+                let section = remembered::tool_section(&tool.name);
+                let values = tool.page().start(|key| remembered.number(&section, key));
+                arguments(ui, accent, tool, input, &values, width);
             }
         });
     clicked
 }
 
-/// The name, the command in mono with its problem under it, an "Own
-/// window" pill for a detached tool, and a chevron.
+/// What a tool asks for: "Asks for Scale, 1× to 4×; Denoise, 0% to 100%".
+fn asks_for(tool: &Tool) -> Option<String> {
+    tool.asks().then(|| {
+        let settings: Vec<String> = tool
+            .settings
+            .iter()
+            .map(|setting| {
+                format!(
+                    "{}, {} to {}",
+                    setting.label,
+                    setting.with_unit(setting.min),
+                    setting.with_unit(setting.max)
+                )
+            })
+            .collect();
+        format!("Asks for {}", settings.join("; "))
+    })
+}
+
+/// The name, the command in mono with what it asks for and its problem
+/// under it, an "Own window" pill for a detached tool, and a chevron. A
+/// line the built-in plugins replace says so, in place of a problem.
 fn tool_row(ui: &mut Ui, accent: Accent, tool: &Tool, expanded: bool, width: f32) -> Response {
-    let height = if tool.problem.is_some() { 64.0 } else { 52.0 };
+    let warning = tool.superseded_note().or_else(|| tool.problem.clone());
+    let asks = asks_for(tool);
+    let lines = 1 + usize::from(warning.is_some()) + usize::from(asks.is_some());
+    let height = 52.0 + 22.0 * (lines - 1) as f32 - if lines > 1 { 10.0 } else { 0.0 };
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     if response.hovered() && !expanded {
         ui.painter()
@@ -301,7 +339,7 @@ fn tool_row(ui: &mut Ui, accent: Accent, tool: &Tool, expanded: bool, width: f32
             .on_hover_text("detached = true: Theia starts it and doesn't wait");
         right = pill_rect.left() - 12.0;
     }
-    let first_line = if tool.problem.is_some() {
+    let first_line = if lines > 1 {
         rect.top() + 12.0
     } else {
         rect.center().y - 9.0
@@ -326,8 +364,20 @@ fn tool_row(ui: &mut Ui, accent: Accent, tool: &Tool, expanded: bool, width: f32
     );
     ui.painter()
         .galley(pos2(command_left, first_line + 1.0), command, tone::MUTED);
-    if let Some(problem) = &tool.problem {
-        let y = first_line + 22.0;
+    let mut y = first_line + 22.0;
+    if let Some(asks) = &asks {
+        let text = truncated(
+            ui,
+            asks,
+            theme::text(theme::SMALL),
+            tone::MUTED,
+            command_width,
+        );
+        ui.painter()
+            .galley(pos2(command_left, y), text, tone::MUTED);
+        y += 22.0;
+    }
+    if let Some(problem) = &warning {
         Icon::Warning.paint(
             ui,
             Rect::from_min_size(pos2(command_left, y + 2.0), Vec2::splat(14.0)),
@@ -351,7 +401,7 @@ fn tool_row(ui: &mut Ui, accent: Accent, tool: &Tool, expanded: bool, width: f32
             egui::StrokeKind::Inside,
         );
     }
-    let hint = match &tool.problem {
+    let hint = match &warning {
         Some(problem) => format!("{}: {problem}", tool.name),
         None => format!("{}: show the arguments it gets", tool.name),
     };
@@ -361,8 +411,16 @@ fn tool_row(ui: &mut Ui, accent: Accent, tool: &Tool, expanded: bool, width: f32
 }
 
 /// For the current image: the program as found, each argument in its own
-/// box, filled-in ones in the accent, and where the output goes.
-fn arguments(ui: &mut Ui, accent: Accent, tool: &Tool, input: Option<&Path>, width: f32) {
+/// box, filled-in ones in the accent, and where the output goes. A tool's
+/// settings are at the values last chosen.
+fn arguments(
+    ui: &mut Ui,
+    accent: Accent,
+    tool: &Tool,
+    input: Option<&Path>,
+    values: &theia_plugins::Values,
+    width: f32,
+) {
     // Under the command, past the name's column.
     let left = 12.0 + NAME_WIDTH + 12.0;
     ui.horizontal_top(|ui| {
@@ -379,7 +437,7 @@ fn arguments(ui: &mut Ui, accent: Accent, tool: &Tool, input: Option<&Path>, wid
                 );
                 return;
             };
-            let preview = match tools::preview(tool, input) {
+            let preview = match tools::preview(tool, input, values) {
                 Ok(preview) => preview,
                 Err(problem) => {
                     problem_line(ui, &problem, inner);
@@ -516,6 +574,90 @@ fn in_a_command(ui: &mut Ui, accent: Accent) {
     );
 }
 
+/// How a tool asks for settings, with an example.
+fn settings_to_ask_for(ui: &mut Ui, accent: Accent) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().hline(
+        rect.x_range(),
+        rect.center().y,
+        Stroke::new(1.0, tone::LINE),
+    );
+    widgets::label(
+        ui,
+        "Settings to ask for",
+        theme::strong(theme::HEADING),
+        tone::TEXT,
+    );
+    // One block of text, so its lines are spaced evenly.
+    let mut job = egui::text::LayoutJob::default();
+    let muted = egui::TextFormat {
+        font_id: theme::text(theme::SMALL),
+        color: tone::MUTED,
+        line_height: Some(18.0),
+        ..Default::default()
+    };
+    let code = |color| egui::TextFormat {
+        font_id: theme::numbers(),
+        color,
+        line_height: Some(18.0),
+        ..Default::default()
+    };
+    job.append(
+        "A tool can ask for numbers before it runs, in the same dialog as Theia's own plugins. \
+         Each goes to the end of the command as ",
+        0.0,
+        muted.clone(),
+    );
+    job.append("--key value", 0.0, code(tone::TEXT));
+    job.append(", unless the command puts ", 0.0, muted.clone());
+    job.append("${key}", 0.0, code(accent.color));
+    job.append(
+        " where it wants it. In the output's name, it gives each value its own file.",
+        0.0,
+        muted,
+    );
+    job.wrap.max_width = ui.available_width();
+    ui.label(job);
+    Panel::NONE
+        .fill(tone::FIELD)
+        .corner_radius(CornerRadius::same(4))
+        .inner_margin(Margin::symmetric(12, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(
+                egui::Label::new(
+                    RichText::new(SETTING_EXAMPLE)
+                        .font(egui::FontId::new(12.0, theme::numbers().family))
+                        .color(tone::MUTED),
+                )
+                .wrap(),
+            );
+        });
+}
+
+/// A tool that asks for two settings, as tools.toml has it.
+const SETTING_EXAMPLE: &str = r#"[[tool]]
+name = "Upscale"
+command = "python C:/Scripts/upscale.py ${input} ${output}"
+output = "${input.dir}/upscaled/${input.stem} x${scale}.png"
+
+[[tool.setting]]
+key = "scale"
+label = "Scale"
+default = 2
+min = 1
+max = 4
+unit = "×"
+
+[[tool.setting]]
+key = "denoise"
+label = "Denoise"
+default = 50
+min = 0
+max = 100
+step = 5
+unit = "%""#;
+
 /// Two columns: mono codes, then what they mean, wrapped.
 fn table(ui: &mut Ui, id: &str, rows: &[(&str, &str)], code_color: Color32) {
     egui::Grid::new(id)
@@ -535,4 +677,26 @@ fn table(ui: &mut Ui, id: &str, rows: &[(&str, &str)], code_color: Color32) {
                 ui.end_row();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The example reads as a tool that asks for two settings.
+    #[test]
+    fn the_example_is_a_tool_that_asks() {
+        let file = crate::tools::ToolsFile::parse(SETTING_EXAMPLE);
+        assert_eq!(file.problem, None);
+        let tool = &file.tools[0];
+        let problem = tool.problem.as_deref().unwrap_or("");
+        assert!(
+            problem.is_empty() || problem.starts_with("Not found: python"),
+            "{problem}"
+        );
+        assert_eq!(
+            asks_for(tool).as_deref(),
+            Some("Asks for Scale, 1× to 4×; Denoise, 0% to 100%")
+        );
+    }
 }

@@ -57,7 +57,35 @@ Delete this file when phase 1 is done.
   at several SDR whites meant editing the tools file each time, and each
   run overwrote the last. The plugin was tried on Windows the same day.
   A try on KDE, where it opens its own terminal, is still to come.
-* Next: step 10.
+* On 2026-12-11 an SDR look was chosen for Theia, after recreating
+  Zonerama's SDR and comparing curves on captures from several games (the
+  SDR Tone Mapping section of
+  [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md)). hdrshot's SDR
+  curve lost to it, so step 10 now uses the chosen look, and step 8d, a
+  plugin that writes SDR JPEGs with it, comes first.
+* Step 8d, the SDR JPEG plugin, was built on 2026-12-11, with the
+  shared settings form and CI for the plugins (ruff, mypy and pytest on
+  Windows and Linux). A try from Theia's Tools menu is still to come.
+* On 2026-12-11 the built-in plugins were planned to move inside Theia,
+  in Rust, after step 10 (step 10b): the look then exists once, in
+  `theia-core`, and settings are asked in a dialog in Theia rather than
+  in a terminal.
+* Step 10 was designed and its mockup approved on 2026-12-11, and built
+  the same day: SDR preview, and SDR displays, roll HDR highlights off
+  with Theia's SDR look by default, and Viewing's Highlights in SDR
+  switches to clipping. A try in a real window is still to come.
+* Step 10b was designed and its mockup approved on 2026-12-12, and built
+  the same day: SDR JPEG and Ultra HDR are part of Theia, in Rust, with a
+  settings dialog, and `theia-cli` converts folders with them. The same
+  day the user tried the dialogs on Windows and found the Rust and Python
+  SDR JPEGs alike by eye, and the Python plugins were removed. A try on
+  KDE is still to come.
+* Step 10c, approved on 2026-12-12 as the step after 10b, was built the
+  same day: Theia writes Ultra HDR files itself, with the SDR JPEG as
+  the base and a gain map with a channel per color, and no longer runs
+  hdrshot for them. The same day the user tried it on Windows and found
+  its files right in Theia, in Google Photos in Chrome and in Google
+  Photos on Android, in HDR; Windows Photos shows the SDR image.
 
 ## Decisions
 
@@ -377,7 +405,8 @@ runs. Theia then needs no parameter forms, pipelines or template logic.
   one, and Theia doesn't know: `cmd /c start "" /wait python …` on
   Windows, `konsole --separate -e python3 …` on KDE. Both wait for the
   script, so Theia still knows when it ends. `wt.exe` returns at once, so a
-  tool started through it must be `detached`.
+  tool started through it must be `detached`. Since step 10b a tool can
+  also ask for whole numbers in Theia's own dialog.
 * **No shell:** Theia splits the command into arguments by its quotes
   first, then fills in each placeholder inside its own argument. A path
   with spaces, `'` or `&` stays one argument and can't add more. Backslashes
@@ -424,7 +453,8 @@ runs. Theia then needs no parameter forms, pipelines or template logic.
   exits with 0. They write into `conversions-avif` and
   `conversions-ultra-hdr` next to the image, which the user can change.
   hdrshot reads every HDR format Theia does, AVIF and Ultra HDR included,
-  so they work on more than JPEG XR captures.
+  so they work on more than JPEG XR captures. Since step 10b the file has
+  only the AVIF one: Ultra HDR is one of Theia's plugins.
 * **On screen,** as the design README shows: Tools (T) in the image view's
   top bar and in the library's right-click menu, a notice for each run at
   the bottom right, and Settings, a view of its own behind the gear, with
@@ -485,6 +515,7 @@ runs. Theia then needs no parameter forms, pipelines or template logic.
     would bounce between the two and never reach the library.
 * **Left out:** parameters drawn by Theia, steps, several images in one
   run, and tools in the compare view. Scripts cover the first three.
+  Step 10b added the parameters.
 
 ### 8b. Move to Recycle Bin
 
@@ -544,9 +575,10 @@ but only to the system's trash, never for good.
 
 FR-7.5
 
-Built on 2026-12-10 and tried on Windows the same day; a try on KDE is
-still to come. [PLUGINS.md](PLUGINS.md) says how to write one and how a
-tool names its files.
+Built on 2026-12-10 and tried on Windows the same day. Step 10b put its
+plugins in Rust, and the Python ones below were removed on 2026-12-12;
+the result file and `${plugins}` stay. [PLUGINS.md](PLUGINS.md) says how
+to write a plugin and how a tool names its files.
 
 * **Plugins** are Python scripts in `crates/theia-gui/plugins`, built
   into Theia and written to `plugins` in the config folder at start. A
@@ -559,7 +591,11 @@ tool names its files.
   It finds hdrshot-cli on PATH, or asks for its path once. It writes
   `<name> white<N>.jpg` into `conversions-ultra-hdr`, so each setting
   keeps its own file. The ready-made tools file runs it as its third
-  tool.
+  tool. On 2026-12-10 it gained the base image's quality and the gain
+  map's quality and scale, for choosing smaller Ultra HDR files, in one
+  form with the SDR white (↑/↓ pick a line). It asks for them only when
+  hdrshot's `--help` lists `--gain-map-scale`, which came after hdrshot
+  2.10.0, and then names files `<name> white<N> q<Q> gm<G> s<S>.jpg`.
 * **Choices** are kept in `plugins.toml` in the config folder, one
   section per plugin, and one per program that several plugins run, such
   as `[hdrshot]` with its path.
@@ -593,7 +629,8 @@ tool names its files.
     "no terminal" is found through the console, since Windows counts
     Theia's empty input, `NUL`, as a terminal.
   * Keys are read with `msvcrt` and `termios`, not curses, which isn't
-    part of Python on Windows.
+    part of Python on Windows. A form redraws its lines in place with
+    escape codes, which curses would do by taking over the whole screen.
   * Files named after the setting, rather than one fixed output, so
     results can be compared. This is why tools can now name their files:
     Theia can't know a name before the tool asks for the setting.
@@ -619,6 +656,108 @@ tool names its files.
     the repaint loop's watch report egui as spinning.
 * **Left out:** turning the two hdrshot tools into plugins, and the
   torch plugins, with their models in the cache folder.
+* **For the next plugin:** done in step 8d as `form.ask`. Move the
+  generic part of the Ultra HDR plugin's `questions()` into
+  `theia_plugin`, as one function, such as
+  `ask(title, settings, programs=..., action=...)`. It finds each program
+  or asks for its path, loads the saved values, shows the form with the
+  usual hints and keys (P for a program's path), and saves the values. A
+  plugin then only lists its settings, and all plugins look and behave
+  the same. Settings that depend on the program, as the Ultra HDR
+  plugin's gain map settings do, come from a function given the
+  program's path, since P can change it. Only number settings at first;
+  add choices or text when a plugin needs them. Left until then on
+  2026-12-10, so the function is shaped by two plugins, not one.
+  * Keep the settings plain data that can be written out as JSON, with
+    the terminal form as one way of showing them. Then a later step can
+    show them in Theia: `--describe` prints a plugin's settings and saved
+    values, Theia draws the form in egui and passes the answers back in
+    an environment variable, and the plugin skips its terminal. Run
+    outside Theia, it still asks in the terminal. That gives no terminal
+    window, so no question of which terminal KDE opens, and one form for
+    several images, which Theia then runs at once (hdrshot's own
+    start costs about 13 ms against about 440 ms per 4K Ultra HDR file).
+    Open points: `--describe` has to run the plugin's program check
+    again when a program's path changes; changing a path becomes a file
+    picker, and Theia then writes plugins.toml; each describe costs a
+    uv start, so Theia might keep the answer until the plugin or path
+    changes; and the form is new UI, so it goes to the user as a mockup
+    first.
+
+### 8d. SDR JPEG Plugin (Done)
+
+FR-3.8, FR-7.5
+
+Built on 2026-12-11. Step 10b wrote it again in Rust, and this Python
+plugin was removed on 2026-12-12, once the user found the two versions'
+JPEGs alike by eye.
+
+* **Why:** hdrshot's SDR JPEG, and the SDR base of its Ultra HDR files,
+  use hdrshot's curve, which lost to the look chosen on 2026-12-11 (The
+  Chosen Look in [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md)).
+  This plugin writes SDR JPEGs with that look. It comes before step 10,
+  so the look is settled in Python, where variants are cheap to try,
+  before it goes into Rust and the shader.
+* **The plugin,** `sdr_jpeg.py`, runs hdrshot to decode the image to a
+  16-bit PQ PNG in a temporary folder, applies the look with numpy, and
+  saves an sRGB JPEG, 4:4:4, with OpenCV. hdrshot reads every HDR format
+  Theia does, so AVIF and Ultra HDR files work too, not only JPEG XR. A
+  4K capture takes about 3 seconds. The ready-made tools file runs it as
+  its fourth tool, "SDR JPEG".
+* **The form** asks for SDR white (203 nits), the peak cap (800 nits)
+  and the JPEG quality (95). The file is
+  `<name> white<W> peak<P> q<Q>.jpg` in `conversions-sdr-jpeg`, with
+  the input's modified time, as hdrshot's files have.
+* **Flags:** every form setting is also a flag, and flags reach what the
+  form leaves out: `--curve` (hable, zonerama, reinhard, mobius, bt2390,
+  aces), `--drive` (mean, luminance, max, channels), `--fade-strength`,
+  `--fade-start` and `--exposure` in stops. A flag that differs from the
+  look adds itself to the file name, such as `reinhard`. `--no-form`
+  asks nothing, `--name` sets the name from `{name}` and `{settings}`,
+  and several inputs can be given at once, so an agent can write a
+  folder of variants with the plugin itself.
+* **Shared form:** `theia_plugin/form.py`, as step 8c planned. A plugin
+  lists `Setting`s in a `Page`, or gives a function of the program's
+  path that returns one; `form.ask` finds the program or asks for it,
+  starts each setting at its last value, shows the form and saves the
+  values, and gives an `Answer`. The Ultra HDR plugin uses it and looks
+  as before.
+* **Checks:** `pyproject.toml` at the root holds ruff, strict mypy and
+  pytest, locked in `uv.lock`, and `scripts/check_plugins.py` runs them,
+  as wallpaper_py's `check.py` does. CI runs it on Windows and Linux.
+  The tests, in `crates/theia-gui/plugin_tests`, check the look (18%
+  grey at a peak of 1 comes out at 22.1%, light above the cap doesn't
+  set the peak, the fade adds blue to orange, every curve and drive
+  keeps black and reaches white), the file names, and the form driven
+  by keys.
+* **Result:** on the Uncharted sunset in `..\tonemap-curves-test`, the
+  plugin's JPEG is within 0.30 codes RMS of the cap-800 render the look
+  was chosen from, and with `--curve zonerama` within 0.33 of the
+  Zonerama render: JPEG noise.
+* **Choices made while building:**
+  * OpenCV in place of Pillow: Pillow reads a 16-bit RGB PNG as 8 bits.
+    OpenCV reads it whole and writes 4:4:4 JPEGs too, so one package
+    does both. The headless build, without GUI libraries.
+  * The peak is the 99.9th percentile over all pixels; the research
+    scripts used every seventh.
+  * Zonerama's fitted curve peaks at its white, about 3,700 nits, and
+    bends down a little above it, to 99.2% at 10,000 nits. Light above
+    its white now stays white.
+  * Zonerama's curve and ACES ignore the peak, so their file names leave
+    out the peak cap. Zonerama's curve takes SDR white as an exposure
+    against the 203 nits it was fitted at.
+  * Ruff in place of black and pylint, which wallpaper_py uses: one tool
+    for format and lint, and black's format. The typographic characters
+    the forms show are allowed (RUF001 off). mypy checks against Python
+    3.11, the oldest the plugins ask for.
+  * The plugins stay in this repository rather than their own or a
+    submodule: Theia builds them in, a test checks that every plugin
+    file is, and changes to the result file or `${plugins}` touch both
+    sides. A separate repository is worth it once plugins have their
+    own releases, such as torch plugins, or outside authors.
+* **Left out:** running the look without hdrshot. Theia's decoder would
+  need an export first (Deferred in [requirements.md](../requirements.md)).
+  Step 10b does it by moving the plugin into Theia, in Rust.
 
 ### 9. Ultra HDR Gain Maps (Done)
 
@@ -657,7 +796,9 @@ FR-1.7
   * SDR preview and an SDR output show the base, the SDR image the file
     holds, rather than the HDR picture clipped. With Full gain map on, an
     SDR output shows the HDR picture clipped at SDR white. With the
-    display's peak unknown, all of the map applies.
+    display's peak unknown, all of the map applies. Changed in step 10:
+    Full gain map wins over SDR preview too, and the HDR picture gets the
+    SDR look unless Highlights in SDR is at Clip.
   * The histogram, the statistics, the pixel table's linear row and the
     library's thumbnails read the full HDR picture, whatever the display.
     The pixel table's On screen row shows what is applied, and its code
@@ -690,32 +831,378 @@ FR-1.7
     HDR base are rare; fix the wording with gain-map AVIF, where they
     are common.
 
-### 10. Tone-Curve SDR Preview
+### 10. Tone-Curve SDR Preview (Done)
 
 FR-3.8
 
 * SDR preview clips at SDR white (FR-3.5). That shows which highlights an
-  SDR screen loses, but not how an SDR copy of the capture looks: hdrshot's
-  sRGB JPEG and its Ultra HDR base roll highlights off toward white.
-* Add a choice to SDR preview: Clip or Tone curve. Tone curve uses
-  hdrshot's SDR curve (`ToneCurve` and `tone_map_sdr` in hdrshot-core's
-  `color.rs`): the identity up to 75% of SDR white, then an extended
-  Reinhard curve that brings the image's 99.9th percentile to white. It is
-  driven by each pixel's brightest channel, so hue is kept, with the
-  viewer's SDR white as hdrshot's `--sdr-white`.
-* That percentile, of each pixel's brightest channel, is new to the
+  SDR screen loses, but not how an SDR copy of the capture looks, since an
+  SDR copy rolls highlights off toward white.
+* Add a choice to SDR preview: Clip or Tone curve. Tone curve uses the
+  look chosen on 2026-12-11 (The Chosen Look in
+  [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md)), the one the SDR
+  JPEG plugin (step 8d) writes: mpv's Hable curve driven by each pixel's
+  mean RGB, brought to the image's peak, then Zonerama's fade toward white
+  for bright colors. The viewer's SDR white is the plugin's SDR white, and
+  the peak cap is 800 nits, as in the plugin.
+* The peak is the 99.9th percentile of each pixel's mean RGB, new to the
   statistics, which run in the background. Until they are ready the
   preview clips.
+* Until 2026-12-11 this step was to use hdrshot's SDR curve, which lost
+  to the chosen look. hdrshot's SDR JPEGs and the bases of its Ultra HDR
+  files therefore won't match the preview.
 * Mockup first: where the choice sits in the Viewing tab and on the image
   view's SDR preview control, and how the compare view shows it.
 * Decide in the mockup whether gain-map files keep showing their base, the
   SDR image the file holds, or the tone-mapped HDR picture.
 * The curve lives in `theia-core` as the CPU reference, and the shader
   mirrors it. Tests: a parity test against the CPU, and the chart's PQ
-  file previewed with Tone curve matches the base of its Ultra HDR file,
-  which is hdrshot's SDR output of it.
+  file previewed with Tone curve matches the SDR JPEG plugin's output of
+  it, kept in `test_assets`, within JPEG's error.
 * It can't show how a game looks with HDR off. The game renders that image
   itself, with its own curve and often its own grade.
+* **Mockup:** approved on 2026-12-11. Highlights in SDR, Tone curve or
+  Clip, sits under SDR preview in the Viewing tab and in compare's, with
+  a note saying where white is for the image. The chip says "SDR preview,
+  clipped" with Clip, and Shift+S switches, as the SDR preview toggle's
+  tooltip says.
+* **Built** on 2026-12-11:
+  * `SdrLook` in `theia-core` (`color/sdr_look.rs`) is the CPU reference,
+    and `sdr_look_peak` puts the image's white. `Viewing` gained
+    `sdr_highlights`, and `Viewing::sdr_look` says when the look applies.
+  * The statistics gained a histogram of each pixel's mean RGB in
+    Rec. 2020; `Analysis::sdr_look_top` reads its 99.9th percentile,
+    interpolated within a bin.
+  * The shader gets the look's white and matrices in the image uniform,
+    and applies `sdr_look` where SDR preview clipped.
+  * `inspect::sdr_look` decides the look for an image as drawn, so the
+    image view, compare's panes, the pixel table's On screen row and the
+    headless screenshots agree. `inspect::sdr_look_note` writes the note.
+* **Tests:** the look against the plugin's Python on five pixels, within
+  0.0001; the GPU against the CPU on a PQ ramp, in SDR preview and SDR
+  output (at worst 0.02% apart on an RTX 5090); the chart's PQ PNG
+  through Theia's decoder, statistics and look against
+  `test_assets/hdr-chart-pq-sdr-look.jpg`, the plugin's JPEG of it at
+  quality 100 (0.38 codes RMS, at most 1.5 codes); the note in each case;
+  and headlessly, the row, Shift+S in both views and the chip.
+* **Choices made while building:**
+  * Tone curve is the default, and it applies on SDR displays as well as
+    in SDR preview: an SDR display shows an HDR capture as its SDR copy
+    looks.
+  * The look is for HDR light. SDR images show as they are, and so do
+    gain-map images showing their SDR base, as an SDR screen shows the
+    file.
+  * Full gain map wins over SDR preview: with both on, the HDR picture
+    shows, tone-mapped. Before, SDR preview showed the base whatever Full
+    gain map said.
+  * Compare shares the choice, and each image gets its own white, as its
+    note says.
+  * Until the statistics arrive, highlights clip, and the note says so.
+  * When exposure puts the image's white at or below SDR white, white is
+    SDR white. The mockup had no note for that; the note says so.
+  * The note says "Gain-map images" where the mockup said "Ultra HDR
+    images", as the Full gain map switch does.
+  * Highlights in SDR isn't kept between runs, like the rest of Viewing.
+  * The top bar's chips came on with 640 points of room on the bar's
+    right side, set before Tools, Move to Recycle Bin and Mark joined it.
+    Since then they had covered the tabs at widths from 900 to about 1400
+    points, and "SDR preview, clipped" is longer still. They now show
+    only when the tabs, Go to folder and 120 points of file name keep
+    their room: from 1400 points with both chips and three images
+    marked. A test sweeps windows from 720 to 1920 points.
+  * Found, not fixed: the narrowest windows' image view top bar is
+    overfull without any chips. At 720 points Previous and Next sit over
+    the Compare tab and Go to folder's icon, and the cut-off file name
+    under Fit. What a narrow bar leaves out needs a mockup.
+  * The README's screenshots were made again: the HDR sunset now has the
+    SDR look, and the bar its newer buttons.
+
+### 10b. Plugins Inside Theia (Done)
+
+FR-7.5
+
+Planned on 2026-12-11. The dialog is new UI, so it goes to the user as a
+mockup first.
+
+* **Why:**
+  * After step 10 the look lives in `theia-core` and the shader. A Python
+    SDR JPEG plugin would be a third copy, and every change to the look
+    would be made three times. In Rust the plugin reuses `theia-core`'s
+    copy, so the JPEG and the preview can't drift apart. It also decodes
+    through `theia-codecs`, so it needs no hdrshot, reads every format
+    Theia opens, and skips the 16-bit PNG in between.
+  * The terminal forms were where the plugins' bugs were: keys like '²',
+    narrow terminals, keys read differently on Windows and Linux, and a
+    terminal window to open in Windows Terminal, conhost or Konsole. A
+    dialog in Theia has none of that, and looks like the rest of Theia.
+  * The built-in plugins need neither uv nor Python, and their first run
+    downloads nothing.
+* **Step 8's choice changes:** on 2026-12-06 step 8 kept parameter forms
+  out of Theia, so that scripts would ask for their own settings. On
+  2026-12-11 that changed for the reasons above.
+* **Three layers:**
+  * The work: a new library crate, `crates/theia-plugins`, with no UI.
+    Each plugin is a function that takes an input, its settings and a
+    progress callback, and returns the files it wrote. SDR JPEG reuses
+    `theia-core`'s look and `theia-codecs`' decoding; Ultra HDR still
+    runs hdrshot. The crate may use `theia-core` and `theia-codecs`, but
+    no GPU, windowing or UI crates.
+  * The settings page, as data: each field's label, range, unit and
+    steps, the notes, and the program the plugin needs. A plugin can give
+    a different page for the program it finds, as the Ultra HDR plugin
+    does for an older hdrshot.
+  * The front ends, which call the same functions: Theia's settings
+    dialog, and `theia-cli` subcommands with the flags of step 8d
+    (`theia-cli sdr-jpeg`), for scripts and agents. `theia-cli` already
+    runs without a display, so no second program ships.
+* **Inside Theia:** the Tools menu lists the built-in plugins next to the
+  tools in `tools.toml`. Choosing one opens the dialog, which starts from
+  the last values in `plugins.toml`. The plugin runs on the worker thread
+  tools use, its progress shows as a tool's last line does, and what it
+  wrote opens in compare, as a tool's result does. A program the plugin
+  needs, such as hdrshot, is a path field in the dialog.
+* **Batches from the command line:** settings are chosen in Theia, by
+  trying them and comparing the files, then a whole folder is converted
+  with `theia-cli`:
+  * It starts from fixed defaults, the chosen look at SDR white 203, a
+    peak cap of 800 nits and quality 95, never from saved values.
+    Anything else is a flag, so the command says what it does and gives
+    the same files every time, for a person, a script or an agent.
+    Starting from the values last chosen in Theia was considered and
+    turned down on 2026-12-11: each try in Theia would change what a
+    later batch does, unseen.
+  * The dialog has a Copy command button that copies the `theia-cli`
+    line for its current values. Settings go from Theia to a batch by
+    pasting that line and adding the folder.
+  * Maybe later, `--same-as <file>`: the SDR JPEG plugin would store its
+    settings in the JPEG, and a batch would reuse those of a file picked
+    in a comparison, flag-only ones included. It can't work for Ultra
+    HDR, whose file hdrshot writes, and adding data to it could break
+    the gain map. Left out unless Copy command proves too much copying.
+  * It takes files, folders and patterns such as `*.jxr`, and expands
+    them itself, because Windows shells don't.
+  * It skips images whose output already exists, so running it again on
+    a growing captures folder converts only the new ones. `--overwrite`
+    converts them again.
+  * It converts several images at once, as many as memory allows, keeps
+    going when one fails, and ends with a summary. The exit code says
+    whether any failed.
+* **External tools with settings:** a tool in `tools.toml` can declare
+  settings. Theia shows the same dialog, keeps the answers in
+  `plugins.toml` under the tool's own section, and adds them to the
+  command as `--key value` flags, so the placeholders stay as they are.
+  Decided with the mockup: a tool declares them in `tools.toml`, as
+  `[[tool.setting]]` tables, rather than printing them when asked.
+* **What goes away:** the terminal form (`form`, `prompt` and `terminal`
+  in `theia_plugin`), the Python built-in plugins, and the copying of
+  plugin files into the config folder once nothing uses it. A Python
+  script still reports its files through `THEIA_RESULT`. The Python
+  checks stay only while Python code stays in the repository.
+* **Existing tools files:** Theia writes its ready-made tools only when
+  there is no tools file, so old entries that run `sdr_jpeg.py` or
+  `hdrshot_ultra_hdr.py` need a fix: Theia drops its own ready-made
+  lines, now that the built-ins come from Theia, or the scripts stay a
+  while as stubs. Decided with the mockup: Theia leaves those lines out
+  of the Tools menu, and Settings says why beside them.
+* **Tests:** the chart's PQ file through the Rust plugin matches the
+  Python plugin's JPEG of it, kept in `test_assets` for step 10, within
+  JPEG's error. The dialog is tested headlessly, as the views are. The
+  flags are tested as in step 8d. A batch over a test folder ignores
+  saved values, expands a pattern, skips a file already converted, and
+  goes on past a broken file. Copy command's line, run, gives the same
+  file as the dialog.
+* The decoder and the JPEG encoder change, so check one comparison set
+  by eye before removing the Python plugins.
+* Cost: about as much code as a terminal form in Rust would have been,
+  but in egui, with no terminals to try by hand. Each later plugin is a
+  function and a page.
+* When built: FR-7.5 says plugins that ask for their settings in Theia,
+  rather than scripts; step 8's Scripts and terminals bullet,
+  [PLUGINS.md](PLUGINS.md), ARCHITECTURE.md and the design README change;
+  and the image export item in the Deferred list of
+  [requirements.md](../requirements.md) loses its reason, as
+  `theia-cli` reads every format itself.
+* **Mockup:** approved on 2026-12-12, with these choices:
+  * Theia's plugins come first in the Tools menu, keys 1 and 2, and the
+    tools file's tools follow from 3.
+  * A tool declares its settings in `tools.toml`.
+  * Lines of an old tools file that run the Python plugins are left out
+    of the menu, with a note in Settings.
+  * The Python plugin's other looks, `--curve`, `--drive`,
+    `--fade-strength` and `--fade-start`, stay, in `theia-cli` only. The
+    dialog never had them.
+  * The Python plugins go after the by-eye check.
+  * Theia's own Ultra HDR writer comes next (step 10c).
+* **Built** on 2026-12-12:
+  * `theia-plugins`: `page` (a page of whole-number settings, whose keys
+    are the flags), `sdr_jpeg`, `ultra_hdr`, `looks` (the other curves
+    and drives, for the command line), `batch` and `programs` (finding
+    hdrshot). SDR JPEG decodes with `theia-codecs`, measures the 99.9th
+    percentile of mean RGB as the statistics do, applies `theia-core`'s
+    `SdrLook`, and writes a 4:4:4 JPEG with `jpeg-encoder`. An Ultra HDR
+    file converts from its HDR picture, not its base. A 4K JPEG XR
+    capture takes 0.35 s in a release build.
+  * `theia-cli sdr-jpeg` and `theia-cli ultra-hdr`, with the batch
+    behavior above: `--folder`, `--name`, `--overwrite` and `--jobs`.
+  * In the viewer: `builtins.rs` (the plugins, finding hdrshot and Copy
+    command's line), `remembered.rs` (`plugins.toml`), `views/dialog.rs`
+    (the dialog), and `[[tool.setting]]` in `tools.rs`. `runs.rs` runs a
+    plugin as a function on a thread, so its notice, Stop and Compare
+    are a tool's.
+* **Tests:**
+  * The chart's PQ PNG through the Rust plugin gives the same pixels as
+    the Python plugin's JPEG of it, at quality 100 (0 codes apart). The
+    other looks match the Python plugin's curves at six levels; their
+    JPEGs of the chart, made by hand for each flag, were the same, but
+    for BT.2390 at most 1 code apart.
+  * Copy command's flags, run through `theia-cli`, write the same bytes
+    as the dialog's settings. A batch expands folders and patterns, skips
+    what is done, goes on past a broken file, and refuses a setting out
+    of range.
+  * Headlessly: the menu's keys, the dialogs, typed values, Enter and
+    Esc, keys kept from the page, Ultra HDR without hdrshot, a tool's
+    settings and flags, the old lines left out, and Settings.
+  * `plugins.toml` as the Python plugins wrote it reads, and is written
+    back the same way. Copy command quotes for PowerShell and sh. A
+    plugin runs, stops and fails as a tool does.
+* **Choices made while building:**
+  * A new tools file holds only "AVIF to keep". "Ultra HDR to share" and
+    the plugin lines went, as Theia has them built in.
+  * A setting the command places itself, with `${key}`, gets no flag.
+    `${key}` in the output gives each value its own file.
+  * `plugins.toml` is written as the Python plugins wrote it, the whole
+    file each time, so each reads what the other wrote while both exist.
+    Only the dialog reads it.
+  * Copy command starts with `theia-cli` when it is on PATH, or else the
+    one next to Theia, by its full path. It quotes for PowerShell on
+    Windows, the default shell of Windows Terminal, and for sh elsewhere.
+    It adds `--hdrshot` only when a path was given, since `theia-cli`
+    looks on PATH too. It quotes a comma, which PowerShell reads as a
+    list, and PowerShell's typographic quotes (“ ” ‘ ’) (2026-12-12,
+    after review).
+  * Fixed on 2026-12-12, after review: each write goes through its own
+    temporary file, so two runs writing one output can't mix their
+    bytes. A batch counts `a.jxr` and `./a.jxr` as one file, and on
+    Windows ignores letter case. A path that is there is taken as it is,
+    even with `*` or `?` in it. The progress counts only the images that
+    run. A NaN pixel no longer gives its gain map block the least gain.
+  * Enter converts unless Convert is greyed; Esc, ✕ and Cancel close.
+  * The dialog's settings scroll in a short window, and the buttons stay
+    under them.
+  * At its defaults the SDR JPEG goes through `SdrLook`, the preview's
+    code. The other looks take a path of their own, which matches it
+    within 1 code at the defaults, as a test checks.
+  * Debug builds compile `theia-core` and `theia-plugins` optimized, so a
+    conversion in a debug build doesn't take minutes.
+  * `jpeg-encoder`'s DCT is the Independent JPEG Group's, under the IJG
+    license. It asks only that the docs say so, so `deny.toml` allows it
+    for that crate, and the README says so.
+  * Whether an hdrshot has gain map settings is asked once per path. A
+    newer hdrshot put at the same path is asked again only after Theia
+    restarts.
+  * The requirements' image export item was dropped: the plugins decode
+    with Theia's own decoders now.
+  * AVIF stays a line in the tools file. A built-in AVIF plugin was
+    considered on 2026-12-12 and left out: it has nothing to ask for, and
+    the user's batches call hdrshot directly.
+* **Tried** on 2026-12-12: the user found the dialogs pleasant on
+  Windows, and the Rust and the Python SDR JPEGs of six captures alike
+  by eye, in `tonemap-curves-test/rust-vs-python-sdr-jpeg` beside the
+  repository. The Python plugins then went: `crates/theia-gui/plugins`,
+  `plugin_tests`, `pyproject.toml`, `uv.lock`,
+  `scripts/check_plugins.py`, their CI job and `plugins.rs`. Theia no
+  longer writes them to the config folder, and leaves the copies there
+  alone. `${plugins}` still names that folder, so a tools file of that
+  time keeps working; it can go later.
+* **Still to come:** a try on KDE.
+
+### 10c. Theia's Own Ultra HDR Writer (Done)
+
+FR-7.5
+
+Approved on 2026-12-12 as the step after 10b, when the user asked
+whether the SDR look could reach Ultra HDR files too.
+
+* **Why:** hdrshot makes an Ultra HDR file's base with its own tone
+  curve, so the SDR image most viewers show doesn't match SDR preview or
+  Theia's SDR JPEG. Written by Theia, the base is the SDR JPEG, and the
+  Ultra HDR plugin no longer needs hdrshot. AVIF still comes from
+  hdrshot, through the tools file.
+* **The file:** the base is the SDR JPEG plugin's image. The gain map
+  holds, for each pixel, how much brighter the HDR picture is than the
+  base. It needs three channels, one per color: the fade toward white
+  changes colors, which a single brightness channel can't undo. The
+  metadata are those hdrshot writes, MPF, `hdrgm` XMP and ISO 21496-1;
+  adapt its Apache-2.0 writer, keeping its notice, as decision 1 did
+  for the AVIF reader.
+* **Settings:** SDR white, the peak cap, the base's quality, and the
+  gain map's quality and scale. The dialog loses its hdrshot field. The
+  approved dialog covers that, so no mockup is needed.
+* **Tests:** Theia's own reader reads the file back: its base matches the
+  SDR JPEG, and its HDR picture matches the original within the gain
+  map's error. The user checks it in other viewers.
+* **Built** on 2026-12-12:
+  * `ultra_hdr` in `theia-plugins` makes the file in one pass over the
+    image: each pixel's light goes through the SDR JPEG plugin's look for
+    the base, and its ratio to the base's light, as viewers decode the
+    base, goes into the gain map in stops, from each block's mean light
+    at a larger scale. Each channel gets its own range.
+  * `ultra_hdr/container.rs` is hdrshot's writer, adapted, with its
+    notice and license beside it: the XMP lists a range per channel, and
+    the ISO 21496-1 metadata says three channels.
+  * The dialog asks for SDR white, the peak cap, the base's quality, and
+    the gain map's quality and scale. Its hdrshot field, the hdrshot
+    probe and `--hdrshot` went. `theia-cli ultra-hdr` takes the same five
+    flags.
+  * A 4K JPEG XR capture takes 0.47 s in a release build.
+* **Tests:**
+  * The chart's file, read back with Theia's reader: its base is the SDR
+    JPEG's, pixel for pixel, and its HDR picture is 0.01 stops from the
+    original on average, with 99% of samples within 0.08 stops (about
+    6%). At scale 4, 0.03 stops on average. hdrshot's Ultra HDR chart
+    converts again, from its HDR picture, and an SDR image is refused.
+  * On the six captures of the by-eye check, with Theia's reader, the HDR
+    picture is as close to the original as in hdrshot's files at the
+    same SDR white and qualities: 0.02 to 0.06 stops on average for both,
+    each ahead on three. Theia's files are 5 to 40% larger, for the gain
+    map's three channels. They are in
+    `tonemap-curves-test/ultra-hdr-theia-vs-hdrshot` beside the
+    repository, with hdrshot's and the originals.
+  * One channel was tried on the same captures, with one gain for all
+    three colors: the HDR picture came out 0.05 to 0.16 stops from the
+    original on average, against 0.02 to 0.06: up to four times as far,
+    and about the same only in the overcast capture, which has almost
+    nothing above SDR white. In one capture, 1%
+    of the samples above SDR white were more than 1.2 stops off, against
+    0.14 with three channels. Bright, saturated colors came
+    back washed out, as faded as in the base. hdrshot gets by with one
+    channel because its base doesn't fade toward white. The files were
+    4 to 11% smaller. The set is in
+    `tonemap-curves-test/ultra-hdr-one-vs-three-channels`.
+  * The file's layout: MPF finds the gain map, the XMP has a range per
+    channel, and the ISO 21496-1 metadata has three channels in the
+    base's colors.
+  * `theia-cli ultra-hdr`'s flags write the same bytes as the dialog's
+    settings. Headlessly, the Ultra HDR dialog converts at its defaults.
+* **Choices made while building:**
+  * The gain map works in the base's sRGB primaries, as hdrshot's does,
+    so colors outside sRGB come back clipped to it. A wider space would
+    need the HDR picture's colors described in the file as well, which
+    fewer viewers read.
+  * Light above 10,000 nits, PQ's most, counts as 10,000, so a broken
+    float pixel can't stretch the map's range.
+  * As in hdrshot, the least gain is at most 0, each range is at least
+    1/64 stop, and the offsets are 1/64.
+  * The plugin's section in `plugins.toml` is `ultra-hdr`, its command's
+    name. The `[hdrshot-ultra-hdr]` and `[hdrshot]` sections of step 10b
+    stay in the file, unread.
+  * The mockups keep the Ultra HDR dialog as step 10b approved it, with
+    the hdrshot field; the design README says what changed.
+* **Tried** on 2026-12-12 on Windows: converting and the dialog's sliders
+  work. The files look right in Theia, in Google Photos in Chrome and in
+  Google Photos on Android, in HDR; on the phone the HDR only shows once
+  the screen's brightness is turned up. Windows Photos doesn't read the
+  gain map and shows the SDR image, which looks right.
 
 ## Linux
 

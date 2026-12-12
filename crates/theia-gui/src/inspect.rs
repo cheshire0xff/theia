@@ -5,8 +5,96 @@ use theia_codecs::analysis::LUMINANCE;
 use theia_codecs::{Analysis, DecodedImage, Samples};
 use theia_core::color::{
     ColorDescription, ColorOrigin, GainMapParams, Luminance, Output, Primaries, SCRGB_WHITE_NITS,
-    Transfer, Viewing,
+    SDR_LOOK_PEAK_CAP_NITS, SdrHighlights, SdrLook, Transfer, Viewing, sdr_look_peak,
 };
+
+/// Theia's SDR look for an image as the window shows it (FR-3.8), or
+/// `None` where its highlights clip: in HDR, with Clip chosen, for an SDR
+/// image or a gain-map image showing its SDR base, and until `analysis`,
+/// its statistics in `color`, has arrived. `peak_nits` is the display's, as
+/// for the gain map.
+pub fn sdr_look(
+    image: &DecodedImage,
+    color: &ColorDescription,
+    analysis: Option<&Analysis>,
+    viewing: &Viewing,
+    output: Output,
+    peak_nits: Option<f32>,
+) -> Option<SdrLook> {
+    let hdr_map = image.gain_map.as_ref().is_some_and(|map| {
+        map.params.base_is_sdr() && viewing.gain_map_weight(&map.params, peak_nits) > 0.0
+    });
+    let top_nits = sdr_look_top_nits(color, analysis, viewing);
+    viewing.sdr_look(output, color.transfer.is_hdr() || hdr_map, top_nits)
+}
+
+/// Where the image's brightest 0.1% starts, in nits: where the SDR look
+/// puts white, up to its cap.
+fn sdr_look_top_nits(
+    color: &ColorDescription,
+    analysis: Option<&Analysis>,
+    viewing: &Viewing,
+) -> Option<f32> {
+    analysis
+        .and_then(Analysis::sdr_look_top)
+        .map(|top| top * color.luminance().unit_nits(viewing.sdr_white_nits))
+}
+
+/// The note under Highlights in SDR: what the choice does to `image`, its
+/// color and its statistics, or with no image, as in the compare view, to
+/// every image.
+pub fn sdr_look_note(
+    image: Option<(&DecodedImage, &ColorDescription, Option<&Analysis>)>,
+    viewing: &Viewing,
+) -> String {
+    const ROLL_OFF: &str = "Highlights roll off to white, as in Theia's SDR JPEGs.";
+    const ALSO: &str = "Also on an SDR display.";
+    if viewing.sdr_highlights == SdrHighlights::Clip {
+        return format!(
+            "Everything above SDR white shows as white, so you see which highlights SDR \
+             loses. {ALSO}"
+        );
+    }
+    let Some((image, color, analysis)) = image else {
+        return format!(
+            "{ROLL_OFF} Each image's white is where its brightest 0.1% starts, up to \
+             {SDR_LOOK_PEAK_CAP_NITS:.0} nits. {ALSO}"
+        );
+    };
+    let sdr_base = image
+        .gain_map
+        .as_ref()
+        .is_some_and(|map| map.params.base_is_sdr());
+    if sdr_base && !viewing.full_gain_map {
+        return "Gain-map images show their own SDR image, as an SDR screen does. With Full \
+                gain map, their HDR picture is tone-mapped."
+            .to_owned();
+    }
+    if !color.transfer.is_hdr() && !sdr_base {
+        return "SDR images show as they are. HDR images roll off to white, as in Theia's \
+                SDR JPEGs."
+            .to_owned();
+    }
+    let Some(top) = sdr_look_top_nits(color, analysis, viewing) else {
+        return format!("{ROLL_OFF} Until the image is measured, they clip. {ALSO}");
+    };
+    let white = if sdr_look_peak(top, viewing.sdr_white_nits, viewing.exposure_stops) <= 1.0 {
+        "White is SDR white: this image's brightest 0.1% is no brighter at this exposure."
+            .to_owned()
+    } else if top > SDR_LOOK_PEAK_CAP_NITS {
+        format!(
+            "White is the {SDR_LOOK_PEAK_CAP_NITS:.0}-nit cap: this image's brightest 0.1% \
+             starts at {} nits.",
+            grouped(top)
+        )
+    } else {
+        format!(
+            "White is {} nits, where this image's brightest 0.1% starts.",
+            grouped(top)
+        )
+    };
+    format!("{ROLL_OFF} {white} {ALSO}")
+}
 
 /// The pixel table: one pixel's stored, linear and displayed values.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,13 +114,15 @@ pub struct PixelTable {
 impl PixelTable {
     /// One pixel of `image`. A gain-map image's linear values are its HDR
     /// rendition in full; on screen has as much of the map as the window
-    /// shows, on a display peaking at `peak_nits`.
+    /// shows, on a display peaking at `peak_nits`, and the image's SDR
+    /// look, from [`sdr_look`].
     pub fn read(
         image: &DecodedImage,
         color: &ColorDescription,
         viewing: &Viewing,
         output: Output,
         peak_nits: Option<f32>,
+        look: Option<&SdrLook>,
         position: [u32; 2],
     ) -> Option<Self> {
         let [x, y] = position;
@@ -42,7 +132,7 @@ impl PixelTable {
         let shown = image.gain_map.as_ref().and_then(|map| {
             image.pixel_gain(x, y, viewing.gain_map_weight(&map.params, peak_nits))
         });
-        let screen = color.on_screen_with_gain(stored, shown, viewing, output);
+        let screen = color.on_screen_with_gain(stored, shown, viewing, output, look);
         Some(Self {
             position,
             stored,
@@ -455,8 +545,8 @@ pub fn gain_map_rows(
     };
     let weight = viewing.gain_map_weight(params, peak_nits);
     let applied = match peak_nits {
-        _ if viewing.sdr_preview => "None: SDR preview shows the SDR image".to_owned(),
         _ if viewing.full_gain_map => "All of it: Full gain map is on".to_owned(),
+        _ if viewing.sdr_preview => "None: SDR preview shows the SDR image".to_owned(),
         _ if output == Output::Sdr => "None: the output is SDR".to_owned(),
         None => "All of it: the display's peak is unknown".to_owned(),
         Some(peak) => {
@@ -653,7 +743,7 @@ mod tests {
             ..Viewing::default()
         };
         let table =
-            PixelTable::read(&image, &color, &viewing, Output::ScRgb, None, [0, 0]).unwrap();
+            PixelTable::read(&image, &color, &viewing, Output::ScRgb, None, None, [0, 0]).unwrap();
         assert!(table.linear.iter().all(|v| (v - 12.5).abs() < 0.02));
         assert!((table.linear_nits - 1000.0).abs() < 1.0);
         assert!(table.screen.iter().all(|v| (v - 25.0).abs() < 0.04));
@@ -671,7 +761,9 @@ mod tests {
                 .iter()
                 .all(|nits| (nits - 1000.0).abs() < 2.0)
         );
-        assert!(PixelTable::read(&image, &color, &viewing, Output::ScRgb, None, [1, 0]).is_none());
+        assert!(
+            PixelTable::read(&image, &color, &viewing, Output::ScRgb, None, None, [1, 0]).is_none()
+        );
     }
 
     #[test]
@@ -752,7 +844,7 @@ mod tests {
         let color = image.color.clone();
         let viewing = Viewing::default();
         let read = |viewing: &Viewing, peak| {
-            PixelTable::read(&image, &color, viewing, Output::ScRgb, peak, [0, 0]).unwrap()
+            PixelTable::read(&image, &color, viewing, Output::ScRgb, peak, None, [0, 0]).unwrap()
         };
         let table = read(&viewing, Some(406.0));
         assert!(table.linear.iter().all(|v| (v - 4.0).abs() < 1.0e-4));
@@ -772,6 +864,144 @@ mod tests {
         assert!((table.screen_nits - 203.0).abs() < 0.5);
         assert_eq!(stored_label(&image), "Base");
         assert_eq!(stored_values(&image, table.stored), ["255", "255", "255"]);
+    }
+
+    /// The SDR look applies to HDR light in SDR, once the statistics are
+    /// in: not to SDR images, nor to a gain-map image's SDR base.
+    #[test]
+    fn the_sdr_look_follows_what_is_drawn() {
+        let pq = ColorDescription::new(Primaries::REC2020, Transfer::Pq, ColorOrigin::Embedded);
+        let hdr = image(Samples::U16(vec![65535; 4]), pq.clone());
+        let analysis = theia_codecs::analyze(&hdr, &pq);
+        let preview = Viewing {
+            sdr_preview: true,
+            ..Viewing::default()
+        };
+        let look = |image: &DecodedImage, viewing: &Viewing, analysis| {
+            sdr_look(
+                image,
+                &image.color,
+                analysis,
+                viewing,
+                Output::ScRgb,
+                Some(1000.0),
+            )
+        };
+        // 10,000 nits is capped at 800: white is 800 / 203 SDR whites.
+        let shown = look(&hdr, &preview, Some(&analysis)).expect("an HDR image in SDR preview");
+        assert!((shown.peak() - 800.0 / 203.0).abs() < 1.0e-5);
+        assert_eq!(look(&hdr, &preview, None), None, "statistics not in yet");
+        assert_eq!(
+            look(&hdr, &Viewing::default(), Some(&analysis)),
+            None,
+            "HDR output"
+        );
+
+        let srgb = ColorDescription::srgb(ColorOrigin::Embedded);
+        let sdr = image(Samples::U8(vec![255; 4]), srgb.clone());
+        let analysis = theia_codecs::analyze(&sdr, &srgb);
+        assert_eq!(look(&sdr, &preview, Some(&analysis)), None, "an SDR image");
+
+        // A gain-map image shows its SDR base in SDR preview, and its HDR
+        // picture, tone-mapped, with Full gain map on.
+        let map = gain_map_white();
+        let analysis = theia_codecs::analyze(&map, &map.color);
+        assert_eq!(look(&map, &preview, Some(&analysis)), None);
+        let full = Viewing {
+            full_gain_map: true,
+            ..preview
+        };
+        let shown = look(&map, &full, Some(&analysis)).expect("the HDR picture");
+        // Its HDR picture is 4 SDR whites, 812 nits, past the 800-nit cap.
+        assert!((shown.peak() - 800.0 / 203.0).abs() < 1.0e-3);
+    }
+
+    /// The note under Highlights in SDR says where white is for this
+    /// image, or why the look leaves it alone.
+    #[test]
+    fn the_sdr_look_note_says_where_white_is() {
+        let pq = ColorDescription::new(Primaries::REC2020, Transfer::Pq, ColorOrigin::Embedded);
+        let gray = |nits: f32| {
+            let code = (pq_code(nits) * 65535.0).round() as u16;
+            image(Samples::U16(vec![code, code, code, 65535]), pq.clone())
+        };
+        let note = |image: &DecodedImage, viewing: &Viewing, measured: bool| {
+            let analysis = theia_codecs::analyze(image, &image.color);
+            sdr_look_note(
+                Some((image, &image.color, measured.then_some(&analysis))),
+                viewing,
+            )
+        };
+        let viewing = Viewing::default();
+        let roll_off = "Highlights roll off to white, as in Theia's SDR JPEGs.";
+
+        // White follows the image up to the cap. The statistics read the
+        // top of a histogram bin, within half a percent.
+        let shown = note(&gray(500.0), &viewing, true);
+        let white: f32 = shown
+            .strip_prefix(&format!("{roll_off} White is "))
+            .and_then(|rest| rest.split(' ').next())
+            .and_then(|nits| nits.parse().ok())
+            .unwrap_or_else(|| panic!("{shown}"));
+        assert!((white - 500.0).abs() < 3.0, "{shown}");
+        assert!(
+            shown.ends_with("where this image's brightest 0.1% starts. Also on an SDR display.")
+        );
+        let capped = note(&gray(4000.0), &viewing, true);
+        assert!(
+            capped.starts_with(&format!(
+                "{roll_off} White is the 800-nit cap: this image's brightest 0.1% starts at 4,0"
+            )),
+            "{capped}"
+        );
+        let darker = Viewing {
+            exposure_stops: -3.0,
+            ..viewing
+        };
+        assert_eq!(
+            note(&gray(500.0), &darker, true),
+            format!(
+                "{roll_off} White is SDR white: this image's brightest 0.1% is no brighter at \
+                 this exposure. Also on an SDR display."
+            )
+        );
+        assert_eq!(
+            note(&gray(500.0), &viewing, false),
+            format!("{roll_off} Until the image is measured, they clip. Also on an SDR display.")
+        );
+
+        // SDR images, and gain-map images showing their SDR image, show as
+        // they are; Full gain map tone-maps the HDR picture.
+        let srgb = ColorDescription::srgb(ColorOrigin::Embedded);
+        let sdr = image(Samples::U8(vec![255; 4]), srgb);
+        assert!(note(&sdr, &viewing, true).starts_with("SDR images show as they are."));
+        let map = gain_map_white();
+        assert!(note(&map, &viewing, true).starts_with("Gain-map images show their own SDR image"));
+        let full = Viewing {
+            full_gain_map: true,
+            ..viewing
+        };
+        assert!(
+            note(&map, &full, true).contains("800-nit cap"),
+            "812 nits is past the cap"
+        );
+
+        // Clip says the same for every image, and so does compare.
+        let clip = Viewing {
+            sdr_highlights: SdrHighlights::Clip,
+            ..viewing
+        };
+        let clipped = "Everything above SDR white shows as white, so you see which highlights \
+                       SDR loses. Also on an SDR display.";
+        assert_eq!(note(&gray(500.0), &clip, true), clipped);
+        assert_eq!(sdr_look_note(None, &clip), clipped);
+        assert_eq!(
+            sdr_look_note(None, &viewing),
+            format!(
+                "{roll_off} Each image's white is where its brightest 0.1% starts, up to 800 \
+                 nits. Also on an SDR display."
+            )
+        );
     }
 
     #[test]
@@ -822,11 +1052,20 @@ mod tests {
         );
         let preview = Viewing {
             sdr_preview: true,
-            ..full
+            ..viewing
         };
         assert_eq!(
             applied(&preview, Output::ScRgb, Some(406.0)),
             "None: SDR preview shows the SDR image"
+        );
+        // Full gain map wins: SDR preview tone-maps the HDR picture.
+        let preview_full = Viewing {
+            sdr_preview: true,
+            ..full
+        };
+        assert_eq!(
+            applied(&preview_full, Output::ScRgb, Some(406.0)),
+            "All of it: Full gain map is on"
         );
         // A map that starts above SDR white names both ends.
         let mut late = gain_map_white();

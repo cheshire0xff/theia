@@ -113,6 +113,10 @@ fn keys(ctx: &Context, frame: &mut Frame<'_>, comparison: &mut Comparison) {
     if pressed(Key::I) {
         session.compare_details_open = !session.compare_details_open;
     }
+    // Shift+S first: plain S would match it too.
+    if ctx.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::S)) {
+        session.viewing.sdr_highlights = session.viewing.sdr_highlights.other();
+    }
     if pressed(Key::S) {
         session.viewing.sdr_preview = !session.viewing.sdr_preview;
     }
@@ -1431,7 +1435,7 @@ mod tests {
 
     use egui::RawInput;
     use theia_codecs::{DecodedImage, Samples, SourceFormat, SourceInfo};
-    use theia_core::color::{ColorDescription, ColorOrigin, Viewing};
+    use theia_core::color::{ColorDescription, ColorOrigin, SdrHighlights, Viewing};
 
     use super::*;
     use crate::library::Library;
@@ -1651,6 +1655,45 @@ mod tests {
         assert_eq!(harness.panes.len(), 2);
         harness.run(vec![key(Key::Escape, Modifiers::NONE)]);
         assert_eq!(harness.session.page, Page::Image);
+    }
+
+    /// S and Shift+S work as in the image view, and the Viewing tab's note
+    /// speaks of every image, as each has its own white.
+    #[test]
+    fn shift_s_switches_highlights_in_sdr() {
+        let mut harness = Harness::new(2);
+        harness.run(vec![key(Key::S, Modifiers::SHIFT)]);
+        assert_eq!(harness.session.viewing.sdr_highlights, SdrHighlights::Clip);
+        assert!(!harness.session.viewing.sdr_preview);
+        harness.run(vec![key(Key::S, Modifiers::NONE)]);
+        assert!(harness.session.viewing.sdr_preview);
+        harness.run(vec![key(Key::S, Modifiers::SHIFT)]);
+        assert_eq!(
+            harness.session.viewing.sdr_highlights,
+            SdrHighlights::ToneCurve
+        );
+
+        harness.session.compare_details_open = true;
+        harness.session.compare_tab = CompareTab::Viewing;
+        harness.run(Vec::new());
+        harness.click_text("Clip");
+        assert_eq!(harness.session.viewing.sdr_highlights, SdrHighlights::Clip);
+        harness.click_text("Tone curve");
+        let note = harness
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(shape)
+                    if shape.galley.text().starts_with("Highlights roll off") =>
+                {
+                    Some(shape.galley.text().to_owned())
+                }
+                _ => None,
+            });
+        assert!(
+            note.is_some_and(|note| note.contains("Each image's white")),
+            "compare's note"
+        );
     }
 
     #[test]

@@ -409,9 +409,9 @@ screen:
 
 An exposure offset of $s$ stops multiplies both by $2^s$, and the viewer shows
 when one is set. On an scRGB surface the output unit is 80 nits; on an SDR
-surface it is SDR white, so SDR white maps to the display's white and
-anything brighter clips. The pixel inspector reports source luminance without
-the exposure offset.
+surface it is SDR white, so SDR white maps to the display's white. Light
+above it gets the SDR look or clips, as below. The pixel inspector reports
+source luminance without the exposure offset.
 
 ## Gain maps
 
@@ -450,8 +450,9 @@ $$
 $w = 0$ gives back the base as stored. hdrshot sets $H_{alt}$ to the
 content's most gain, 5.6 stops on the test chart. A 1000-nit display at
 $W_{SDR} = 203$ has 2.3 stops, so $w = 0.41$, and the chart's 1000-nit word
-shows at about 391 nits. Viewing's Full gain map sets $w = 1$; SDR preview
-and an SDR output set $w = 0$, which shows the SDR image. The inspector,
+shows at about 391 nits. Viewing's Full gain map sets $w = 1$, also in SDR, where the
+HDR picture then gets the SDR look; otherwise SDR preview and an SDR
+output set $w = 0$, which shows the SDR image. The inspector,
 the statistics and the thumbnails always use the full HDR picture: $w = 1$
 over an SDR base, $w = 0$ over an HDR one.
 
@@ -459,3 +460,53 @@ A map is often smaller than the image. Both the CPU and the GPU read it
 between its pixels, at each image pixel's center, so they agree.
 `GainMapParams::apply` in `theia-core` is the reference; the shader's
 `apply_gain` mirrors it.
+
+## The SDR look
+
+In SDR preview and on an SDR display, HDR light above SDR white either
+clips or gets Theia's SDR look (FR-3.8), as Viewing's Highlights in SDR
+says. The look is the one chosen in
+[research/HDR_FINDINGS.md](research/HDR_FINDINGS.md) (The Chosen Look),
+and the SDR JPEG plugin writes the same. SDR images, and gain-map images
+showing their SDR base, clip; their light rarely passes SDR white.
+
+Light $x$ is in Rec. 2020 primaries with 1.0 at SDR white, after exposure,
+and below 0 counts as 0. With $h$ mpv's Hable curve,
+
+$$
+h(v) = \frac{v(0.15v + 0.05) + 0.004}{v(0.15v + 0.5) + 0.06} - \frac{0.02}{0.3}
+$$
+
+each pixel's mean $n = (R + G + B) / 3$ drives the curve, so every channel
+scales alike and hues hold:
+
+$$
+s = x \cdot \frac{h(n)}{h(P)\,n}
+$$
+
+Then bright colors fade toward the curve applied per channel, Zonerama's
+step, which turns a saturated highlight toward white:
+
+$$
+f = \mathrm{clamp}(0.285\,(\max(s) - 0.289),\ 0,\ 1)^{0.903}, \qquad
+out = \mathrm{clamp}\left((1 - f)\,s + f\,\frac{h(x)}{h(P)},\ 0,\ 1\right)
+$$
+
+$out$ goes back to sRGB primaries and is clipped to 0 to 1, then scaled to
+SDR white on the surface.
+
+$P$, the image's white, is where its brightest 0.1% starts: the 99.9th
+percentile of $n$ over the image, in nits, from the statistics. It is
+capped at 800 nits, so a few very bright lights don't darken everything,
+and it is never below SDR white. With exposure $e$ stops and SDR white
+$W$:
+
+$$
+P = \max\left(1,\ \min(top,\ 800) \cdot 2^{e} / W\right)
+$$
+
+The statistics take a moment after the image decodes; until then
+highlights clip. `SdrLook` in `theia-core` is the reference; the shader's
+`sdr_look` mirrors it, and a test checks the chart's PQ PNG against the
+plugin's JPEG of it, `test_assets/hdr-chart-pq-sdr-look.jpg`, within
+JPEG's error.

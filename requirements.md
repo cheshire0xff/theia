@@ -26,14 +26,17 @@ The viewer is a single application with three views:
 
 ### Conversion
 
-Theia does not convert images. hdrshot, an existing Apache-2.0 tool, converts
-JPEG XR captures to HDR AVIF for keeping and to Ultra HDR JPEG for sharing,
-with measured accuracy good enough for daily use. The measurements and recommended
-settings are in [docs/research/HDR_FINDINGS.md](docs/research/HDR_FINDINGS.md).
+hdrshot, an existing Apache-2.0 tool, converts JPEG XR captures to HDR AVIF
+for keeping, with measured accuracy good enough for daily use. The
+measurements and recommended settings are in
+[docs/research/HDR_FINDINGS.md](docs/research/HDR_FINDINGS.md). Theia writes
+the copies for sharing itself, an SDR JPEG and an Ultra HDR JPEG, with its own
+SDR look (FR-7.5).
 
-Theia's part is to view all three kinds of file, the JPEG XR original, the HDR
-AVIF and the Ultra HDR JPEG, to compare a conversion against its original, and
-to run hdrshot from the viewer as an external tool (section 7).
+Theia's part is to view every kind of file, the JPEG XR original, the HDR
+AVIF and the copies, to compare a conversion against its original, to run
+hdrshot from the viewer as an external tool, and to write the copies for
+sharing (section 7).
 
 ### Phases
 
@@ -44,8 +47,9 @@ to run hdrshot from the viewer as an external tool (section 7).
 
 ### Out of Scope for Now
 
-* **A built-in converter.** hdrshot covers conversion. Revisit only if it stops
-  meeting the need.
+* **A built-in AVIF encoder.** hdrshot covers AVIF, run as an external
+  tool. A built-in AVIF plugin was considered on 2026-12-12 and left out:
+  it would have nothing to ask for.
 * **An image editor** (curves, levels, color space changes, saving edits).
   Theia views and inspects; edits go through external tools (FR-7), and
   their results open in the compare view.
@@ -119,9 +123,14 @@ to run hdrshot from the viewer as an external tool (section 7).
   smooth zoom and pan.
 * **FR-3.7 (Display Peak):** Know the display's peak luminance: read it from
   the system where the system reports it, and let the user override it.
-* **FR-3.8 (Tone-Curve SDR Preview):** Let SDR preview roll highlights off
-  toward white with hdrshot's SDR tone curve, instead of clipping them, to
-  preview the SDR copies hdrshot makes of a capture.
+* **FR-3.8 (Tone-Curve SDR Preview):** Let SDR preview, and SDR displays,
+  roll highlights off toward white with Theia's SDR look, to preview an
+  SDR copy of a capture, or clip them, to see which highlights SDR loses.
+  The look is the one chosen in
+  [docs/research/HDR_FINDINGS.md](docs/research/HDR_FINDINGS.md), and the
+  SDR JPEG and Ultra HDR plugins (FR-7.5) write SDR copies with it, the
+  Ultra HDR one as its base image. hdrshot's SDR files use their own
+  curve, so they won't match the preview.
 
 ### 4. Library View (viewer)
 
@@ -179,16 +188,21 @@ to run hdrshot from the viewer as an external tool (section 7).
   path overwrite the source file.
 * **FR-7.3 (Result Comparison):** When a command produces an output image,
   optionally open it in the compare view against the source.
-* **FR-7.4 (Conversion Presets):** Include ready-made, editable hdrshot
-  commands that convert the current JPEG XR capture to HDR AVIF for keeping
-  and to Ultra HDR JPEG for sharing, with the recommended settings. Only the
-  path to hdrshot needs setting.
-* **FR-7.5 (Plugins):** Include scripts that come with the viewer and run
-  as tools, for conversions that ask for settings, such as hdrshot's SDR
-  white. They remember the last choices, ask for a missing program's path
-  once, and name their outputs after the settings, so results at
-  different settings can be compared. A tool can say which files it
-  wrote, in place of a fixed output path.
+* **FR-7.4 (Conversion Presets):** Include a ready-made, editable hdrshot
+  command that converts the current JPEG XR capture to HDR AVIF for
+  keeping, with the recommended settings. Only the path to hdrshot needs
+  setting. The copies for sharing are plugins (FR-7.5).
+* **FR-7.5 (Plugins):** Include conversions that come with the viewer and
+  ask for their settings in a dialog in Theia, such as SDR white. They
+  remember the last choices and name their outputs after the settings,
+  so results at different settings can be compared. One plugin writes an
+  SDR JPEG with Theia's SDR look (FR-3.8), and another an Ultra HDR JPEG
+  whose base is that JPEG and whose gain map brings back the HDR image. `theia-cli` runs the same conversions with
+  the settings as flags, over files and folders, so a script or an agent
+  can write a set of variants to compare, or convert a folder with the
+  settings chosen in Theia. A tool in the tools file can ask for settings
+  in the same dialog, and a tool can say which files it wrote, in place
+  of a fixed output path.
 
 ---
 
@@ -257,6 +271,23 @@ to run hdrshot from the viewer as an external tool (section 7).
 * **Saved comparisons:** Save a comparison as a JSON file of its images'
   paths, order, candidates, labels and alignment, and its layout, and open
   it again.
+* **Own encoders (maybe):** Encode Ultra HDR JPEG, HDR AVIF and SDR JPEG in
+  Theia, with `theia-cli` converting with the same code, so the viewer and
+  the library scripts make the same files. Worth it only if hdrshot stops
+  meeting the need. Done on 2026-12-12 for SDR JPEG and Ultra HDR, below. On 2026-12-10 a local build of hdrshot gained settings
+  for the base's quality and the gain map's quality and size, not yet in a
+  release, and with the Ultra HDR plugin they covered choosing settings.
+  No encoding preview: one conversion on its own says little, so settings
+  are chosen by writing several files and comparing them against the
+  original in the compare view, which a tool run already does (FR-7).
+  Since 2026-12-12 the SDR JPEG plugin (FR-3.8, FR-7.5) is part of Theia,
+  in Rust, and so is the Ultra HDR plugin, which writes its file itself,
+  with that JPEG as its base (steps 10b and 10c of the phase 1 plan).
+  HDR AVIF stays with hdrshot.
+* **Image export from `theia-cli`:** dropped on 2026-12-12. It was for
+  scripts and plugins to read JPEG XR through Theia's decoder rather than
+  hdrshot's. The built-in plugins are part of Theia now and decode with
+  its own decoders, in the viewer and in `theia-cli`.
 * **Android viewer.**
 
 ---

@@ -16,11 +16,17 @@
 //! `>>` writes it, is read too.
 //!
 //! Detached tools start and are left alone: no waiting, no output read.
+//!
+//! Theia's own plugins (step 10b) run the same way, as work on a thread of
+//! their own rather than a program: their stages show as the last line,
+//! Stop ends them at their next check, and they end Done once their file
+//! is written.
 
 use std::collections::VecDeque;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -60,7 +66,13 @@ pub enum End {
     Stopped,
     /// It didn't start: refused, or the program couldn't be run.
     NotStarted(String),
+    /// A built-in plugin failed, and why.
+    Error(String),
 }
+
+/// A built-in plugin's work on one image, run on a thread of its own.
+pub type Work =
+    Box<dyn FnOnce(&theia_plugins::Job) -> Result<(), theia_plugins::Error> + Send + 'static>;
 
 /// What the views show of a run.
 #[derive(Clone, Debug, PartialEq)]
@@ -79,6 +91,8 @@ pub struct RunView {
     pub errors: String,
     pub printed_any: bool,
     pub end: Option<End>,
+    /// Theia's own plugin, not a program.
+    pub built_in: bool,
 }
 
 #[derive(Default)]
@@ -122,6 +136,8 @@ struct Run {
     shared: Arc<Mutex<Shared>>,
     /// Whether [`Runs::take_written`] gave its output yet.
     told: bool,
+    /// A built-in plugin's stop: its work checks it as it goes.
+    stop: Option<Arc<AtomicBool>>,
 }
 
 impl Run {
@@ -181,6 +197,7 @@ impl Runs {
             started: Instant::now(),
             shared: Arc::clone(&shared),
             told: false,
+            stop: None,
         };
         if let Err(error) = start_run(&prepared, run.started, shared, Arc::clone(&self.wake)) {
             let mut state = lock(&run.shared);
@@ -208,13 +225,71 @@ impl Runs {
             started: Instant::now(),
             shared: Arc::new(Mutex::new(shared)),
             told: true,
+            stop: None,
         });
+    }
+
+    /// Run a built-in plugin's `work` on `input`, which writes `output`.
+    /// Its notice follows it as a tool's does.
+    pub fn start_built_in(&mut self, name: &str, input: &Path, output: PathBuf, work: Work) {
+        let id = self.next_id;
+        self.next_id += 1;
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let run = Run {
+            id,
+            name: name.to_owned(),
+            input: input.to_owned(),
+            output: Some(output),
+            started: Instant::now(),
+            shared: Arc::clone(&shared),
+            told: false,
+            stop: Some(Arc::clone(&stop)),
+        };
+        let started = run.started;
+        let wake = Arc::clone(&self.wake);
+        let plugin = name.to_owned();
+        let thread = std::thread::Builder::new()
+            .name("theia-plugin".to_owned())
+            .spawn(move || {
+                let progress = |line: &str| {
+                    let mut state = lock(&shared);
+                    append_printed(&mut state.printed, &format!("{line}\n"));
+                    line.clone_into(&mut state.last_line);
+                    drop(state);
+                    wake();
+                };
+                let job = theia_plugins::Job::new(&progress, &stop);
+                let end = match work(&job) {
+                    Ok(()) => End::Done,
+                    Err(theia_plugins::Error::Stopped) => End::Stopped,
+                    Err(theia_plugins::Error::NotHdr) => End::NotStarted(format!(
+                        "It's an SDR image already: {plugin} converts HDR images."
+                    )),
+                    Err(error) => End::Error(error.to_string()),
+                };
+                info!(plugin = %plugin, ?end, "ended");
+                let mut state = lock(&shared);
+                state.end = Some(end);
+                state.took = Some(started.elapsed());
+                drop(state);
+                wake();
+            });
+        if let Err(error) = thread {
+            let mut state = lock(&run.shared);
+            state.end = Some(End::NotStarted(format!("Couldn't start it: {error}")));
+            state.took = Some(Duration::ZERO);
+        }
+        self.runs.push(run);
     }
 
     /// Stop a run: its tool, and what the tool started, end.
     pub fn stop(&mut self, id: u64) {
         if let Some(run) = self.runs.iter().find(|run| run.id == id) {
             lock(&run.shared).stop = true;
+            if let Some(stop) = &run.stop {
+                stop.store(true, Ordering::Relaxed);
+            }
         }
     }
 
@@ -281,6 +356,7 @@ impl Runs {
                     errors: state.error_tail(),
                     printed_any: !state.printed.is_empty(),
                     end: state.end.clone(),
+                    built_in: run.stop.is_some(),
                 }
             })
             .collect()
@@ -1017,6 +1093,102 @@ mod tests {
 
     fn runs() -> Runs {
         Runs::new(Arc::new(|| {}))
+    }
+
+    /// The view of run `id` once it has ended.
+    fn end_of(runs: &Runs, id: u64) -> RunView {
+        let started = Instant::now();
+        loop {
+            let view = runs.views().into_iter().find(|view| view.id == id).unwrap();
+            if view.end.is_some() {
+                return view;
+            }
+            assert!(started.elapsed() < Duration::from_secs(20), "it ended");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Theia's own plugins run as tools do: their stages show as the last
+    /// line, Stop ends them, and they end Done, stopped or with their
+    /// error.
+    #[test]
+    fn a_built_in_plugin_runs_as_a_tool_does() {
+        let folder = std::env::temp_dir().join(format!("theia built-in {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let input = folder.join("a.jxr");
+        let output = folder.join("a white203.jpg");
+        let mut runs = runs();
+
+        let written = output.clone();
+        runs.start_built_in(
+            "SDR JPEG",
+            &input,
+            output.clone(),
+            Box::new(move |job| {
+                job.say("Tone mapping");
+                std::fs::write(&written, b"jpeg").unwrap();
+                Ok(())
+            }),
+        );
+        let id = runs.views().last().unwrap().id;
+        let view = end_of(&runs, id);
+        assert_eq!(view.end, Some(End::Done));
+        assert_eq!(view.last_line, "Tone mapping");
+        assert_eq!(view.output.as_deref(), Some(output.as_path()));
+        assert!(view.built_in);
+        assert_eq!(runs.take_written(), std::slice::from_ref(&output));
+        assert_eq!(runs.printed(id).unwrap(), "Tone mapping\n");
+
+        runs.start_built_in(
+            "SDR JPEG",
+            &input,
+            output.clone(),
+            Box::new(|job| {
+                loop {
+                    job.check()?;
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }),
+        );
+        let id = runs.views().last().unwrap().id;
+        assert!(runs.any_running());
+        runs.stop(id);
+        assert_eq!(end_of(&runs, id).end, Some(End::Stopped));
+
+        runs.start_built_in(
+            "Ultra HDR",
+            &input,
+            output.clone(),
+            Box::new(|_| {
+                Err(theia_plugins::Error::Write(
+                    "Couldn't write the file: no space left".to_owned(),
+                ))
+            }),
+        );
+        let id = runs.views().last().unwrap().id;
+        assert_eq!(
+            end_of(&runs, id).end,
+            Some(End::Error(
+                "Couldn't write the file: no space left".to_owned()
+            ))
+        );
+
+        runs.start_built_in(
+            "SDR JPEG",
+            &input,
+            output.clone(),
+            Box::new(|_| Err(theia_plugins::Error::NotHdr)),
+        );
+        let id = runs.views().last().unwrap().id;
+        assert_eq!(
+            end_of(&runs, id).end,
+            Some(End::NotStarted(
+                "It's an SDR image already: SDR JPEG converts HDR images.".to_owned()
+            ))
+        );
+        assert!(runs.take_written().is_empty());
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

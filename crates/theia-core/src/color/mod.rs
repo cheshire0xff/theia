@@ -6,6 +6,7 @@ mod description;
 mod gain_map;
 mod matrix;
 mod primaries;
+mod sdr_look;
 mod transfer;
 mod viewing;
 
@@ -13,8 +14,15 @@ pub use description::{ColorDescription, ColorOrigin, ProfilePreset};
 pub use gain_map::{GainMapParams, PixelGain};
 pub use matrix::Matrix3;
 pub use primaries::{Chromaticity, D50, D65, Primaries, WhitePoint, chromatic_adaptation};
+pub use sdr_look::{
+    SDR_LOOK_BLACK, SDR_LOOK_FADE_EXPONENT, SDR_LOOK_FADE_START, SDR_LOOK_FADE_STRENGTH,
+    SDR_LOOK_PEAK_CAP_NITS, SDR_LOOK_PEAK_QUANTILE, SdrLook, hable, sdr_look_peak,
+    sdr_look_peak_capped,
+};
 pub use transfer::{
     HLG_SYSTEM_GAMMA, ICC_TRANSFER_LUT_SIZE, IccTransferLut, Luminance, PQ_SCRGB_SCALE, Transfer,
     bt709_inverse_oetf, hlg_inverse_oetf, pq_eotf, pq_inverse_eotf, srgb_eotf,
 };
-pub use viewing::{DEFAULT_SDR_WHITE_NITS, Output, PixelReading, SCRGB_WHITE_NITS, Viewing};
+pub use viewing::{
+    DEFAULT_SDR_WHITE_NITS, Output, PixelReading, SCRGB_WHITE_NITS, SdrHighlights, Viewing,
+};

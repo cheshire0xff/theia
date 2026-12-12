@@ -3,6 +3,7 @@ use std::fmt::{Display, Formatter};
 use super::gain_map::PixelGain;
 use super::matrix::Matrix3;
 use super::primaries::Primaries;
+use super::sdr_look::SdrLook;
 use super::transfer::{Luminance, Transfer};
 use super::viewing::{Output, PixelReading, SCRGB_WHITE_NITS, Viewing};
 
@@ -123,21 +124,30 @@ impl ColorDescription {
     /// output surface for one encoded sample. The shader mirrors this, and a
     /// test checks that both agree.
     pub fn display(&self, encoded: [f32; 3], viewing: &Viewing, output: Output) -> [f32; 3] {
-        self.display_with_gain(encoded, None, viewing, output)
+        self.display_with_gain(encoded, None, viewing, output, None)
     }
 
-    /// [`Self::display`] for a pixel of a gain-map image.
+    /// [`Self::display`] for a pixel of a gain-map image, and with the
+    /// image's SDR look, as [`Viewing::sdr_look`] gives it: then light
+    /// above SDR white rolls off toward it instead of clipping.
     pub fn display_with_gain(
         &self,
         encoded: [f32; 3],
         gain: Option<PixelGain>,
         viewing: &Viewing,
         output: Output,
+        look: Option<&SdrLook>,
     ) -> [f32; 3] {
         let scale = viewing.display_scale(self.luminance(), output);
         let shown = self
             .to_linear_scrgb_primaries(encoded, gain)
             .map(|channel| channel * scale);
+        if let Some(look) = look {
+            let white = viewing.sdr_white_output(output);
+            return look
+                .apply(shown.map(|channel| channel / white))
+                .map(|channel| channel * white);
+        }
         match viewing.output_limit(output) {
             Some(limit) => shown.map(|channel| channel.clamp(0.0, limit)),
             None => shown,
@@ -149,19 +159,20 @@ impl ColorDescription {
     /// an SDR surface clips everything outside black to SDR white. A display
     /// may still clip HDR values above its own peak.
     pub fn on_screen(&self, encoded: [f32; 3], viewing: &Viewing, output: Output) -> [f32; 3] {
-        self.on_screen_with_gain(encoded, None, viewing, output)
+        self.on_screen_with_gain(encoded, None, viewing, output, None)
     }
 
     /// [`Self::on_screen`] for a pixel of a gain-map image, with as much of
-    /// the map as the window shows.
+    /// the map as the window shows, and with the image's SDR look.
     pub fn on_screen_with_gain(
         &self,
         encoded: [f32; 3],
         gain: Option<PixelGain>,
         viewing: &Viewing,
         output: Output,
+        look: Option<&SdrLook>,
     ) -> [f32; 3] {
-        let shown = self.display_with_gain(encoded, gain, viewing, Output::ScRgb);
+        let shown = self.display_with_gain(encoded, gain, viewing, Output::ScRgb, look);
         match output {
             Output::ScRgb => shown,
             Output::Sdr => {
@@ -274,6 +285,7 @@ impl ProfilePreset {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::color::SdrHighlights;
 
     fn pq_code(nits: f32) -> f32 {
         let y = (nits / 10_000.0).powf(2610.0 / 16384.0);
@@ -360,6 +372,66 @@ mod tests {
         // 400 nits on a surface whose 1.0 is 200 nits.
         let shown = scrgb.display([5.0; 3], &viewing, Output::Sdr);
         assert!(shown.iter().all(|value| (value - 2.0).abs() < 1.0e-6));
+    }
+
+    #[test]
+    fn the_sdr_look_rolls_highlights_off_in_either_output() {
+        let pq = ColorDescription::new(Primaries::REC2020, Transfer::Pq, ColorOrigin::Embedded);
+        let viewing = Viewing {
+            sdr_preview: true,
+            ..Viewing::default()
+        };
+        let look = viewing
+            .sdr_look(Output::ScRgb, true, Some(2000.0))
+            .expect("tone curve is the default");
+        // 400 nits is below the 800-nit white, so it stays below SDR white,
+        // where clipping would make it white.
+        let grey = [pq_code(400.0); 3];
+        let scrgb = pq.display_with_gain(grey, None, &viewing, Output::ScRgb, Some(&look));
+        let white = 203.0 / SCRGB_WHITE_NITS;
+        assert!(
+            scrgb
+                .iter()
+                .all(|channel| *channel > 0.5 * white && *channel < 0.9 * white)
+        );
+        // An SDR surface shows the same, in its own units.
+        let sdr = pq.display_with_gain(grey, None, &viewing, Output::Sdr, Some(&look));
+        for channel in 0..3 {
+            assert!((sdr[channel] * white - scrgb[channel]).abs() < 1.0e-5);
+        }
+        assert_eq!(
+            pq.on_screen_with_gain(grey, None, &viewing, Output::Sdr, Some(&look)),
+            scrgb
+        );
+        // 1000 nits is past the white.
+        let bright = pq.display_with_gain(
+            [pq_code(1000.0); 3],
+            None,
+            &viewing,
+            Output::Sdr,
+            Some(&look),
+        );
+        assert!(bright.iter().all(|channel| (channel - 1.0).abs() < 1.0e-5));
+    }
+
+    #[test]
+    fn the_sdr_look_applies_only_to_hdr_light_in_sdr() {
+        let viewing = Viewing::default();
+        // HDR output, no preview: nothing to tone-map.
+        assert_eq!(viewing.sdr_look(Output::ScRgb, true, Some(1000.0)), None);
+        // An SDR display tone-maps HDR images, but not SDR ones.
+        assert!(viewing.sdr_look(Output::Sdr, true, Some(1000.0)).is_some());
+        assert_eq!(viewing.sdr_look(Output::Sdr, false, Some(1000.0)), None);
+        // Until the statistics arrive, highlights clip.
+        assert_eq!(viewing.sdr_look(Output::Sdr, true, None), None);
+        let clip = Viewing {
+            sdr_highlights: SdrHighlights::Clip,
+            sdr_preview: true,
+            ..viewing
+        };
+        assert_eq!(clip.sdr_look(Output::ScRgb, true, Some(1000.0)), None);
+        assert!(Transfer::Pq.is_hdr() && Transfer::Hlg.is_hdr() && Transfer::LinearScrgb.is_hdr());
+        assert!(!Transfer::Srgb.is_hdr() && !Transfer::Bt709.is_hdr());
     }
 
     #[test]

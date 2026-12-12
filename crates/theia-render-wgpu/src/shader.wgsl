@@ -1,8 +1,9 @@
 // Draws one image into a rectangle of the target: decodes its samples to
 // linear light, applies its gain map if it has one, converts them to linear
-// scRGB with the gamut matrix, and scales them for the output surface. This mirrors
-// `ColorDescription::display` in theia-core, and a test checks that both
-// agree. Filtering happens after decoding, in linear light.
+// scRGB with the gamut matrix, and scales them for the output surface. In
+// SDR it then applies Theia's SDR look, or clips at SDR white. This mirrors
+// `ColorDescription::display_with_gain` in theia-core, and a test checks
+// that both agree. Filtering happens after decoding, in linear light.
 
 // Transfer selectors. The Rust side uses the same values (see pipeline.rs).
 const TRANSFER_SRGB: u32 = 0u;
@@ -17,6 +18,12 @@ const TRANSFER_ICC: u32 = 6u;
 const HLG_SYSTEM_GAMMA: f32 = 1.2;
 // PQ decodes to a fraction of 10,000 nits; scRGB's 1.0 is 80 nits.
 const PQ_SCRGB_SCALE: f32 = 125.0;
+// Theia's SDR look: Zonerama's fade toward white, and the mean below which
+// a pixel is black. These match theia-core's too.
+const SDR_LOOK_FADE_STRENGTH: f32 = 0.285;
+const SDR_LOOK_FADE_START: f32 = 0.289;
+const SDR_LOOK_FADE_EXPONENT: f32 = 0.903;
+const SDR_LOOK_BLACK: f32 = 1e-9;
 
 struct ImageUniform {
     // Source primaries to linear scRGB.
@@ -48,6 +55,13 @@ struct ImageUniform {
     gain_inverse_gamma: vec4<f32>,
     gain_offset_base: vec4<f32>,
     gain_offset_alternate: vec4<f32>,
+    // Theia's SDR look: the light that becomes white, in SDR white's units,
+    // or 0 for none; one over the curve there; and SDR white in output
+    // values. w unused.
+    sdr_look: vec4<f32>,
+    // Linear sRGB primaries to Rec. 2020 and back, for the look.
+    look_to_rec2020: mat3x3<f32>,
+    look_from_rec2020: mat3x3<f32>,
 };
 
 @group(0) @binding(0)
@@ -248,11 +262,44 @@ fn filtered(center: vec2<f32>) -> vec4<f32> {
     return texel(vec2<i32>(floor(center)));
 }
 
+// John Hable's filmic curve with his Uncharted 2 constants, as mpv writes
+// it: 0 at 0, rising ever slower.
+fn hable(x: vec3<f32>) -> vec3<f32> {
+    let top = x * (0.15 * x + 0.05) + 0.004;
+    let bottom = x * (0.15 * x + 0.5) + 0.06;
+    return top / bottom - 0.02 / 0.3;
+}
+
+// Theia's SDR look (FR-3.8): light in linear sRGB primaries, 1.0 = SDR
+// white, to SDR, 0 to 1. Hable's curve, driven by mean RGB in Rec. 2020,
+// brings the image's peak to white; bright colors then fade toward the curve
+// on each channel, as SDR captures do. This mirrors `SdrLook::apply`.
+fn sdr_look(light: vec3<f32>) -> vec3<f32> {
+    let x = max(image.look_to_rec2020 * light, vec3<f32>(0.0));
+    let mean = (x.r + x.g + x.b) / 3.0;
+    let curve_scale = image.sdr_look.y;
+    let ratio = hable(vec3<f32>(mean)).x * curve_scale / max(mean, SDR_LOOK_BLACK);
+    let scaled = x * ratio;
+    let brightest = max(max(scaled.r, scaled.g), scaled.b);
+    let reach = clamp(SDR_LOOK_FADE_STRENGTH * (brightest - SDR_LOOK_FADE_START), 0.0, 1.0);
+    // pow(0, y) is undefined in WGSL.
+    var fade = 0.0;
+    if reach > 0.0 {
+        fade = pow(reach, SDR_LOOK_FADE_EXPONENT);
+    }
+    let alone = hable(x) * curve_scale;
+    let mapped = clamp(scaled * (1.0 - fade) + alone * fade, vec3<f32>(0.0), vec3<f32>(1.0));
+    return clamp(image.look_from_rec2020 * mapped, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let light = filtered(input.uv * vec2<f32>(textureDimensions(image_texture)));
     var rgb = light.rgb * image.scale;
-    if image.output_limit > 0.0 {
+    if image.sdr_look.x > 0.0 {
+        let white = image.sdr_look.z;
+        rgb = sdr_look(rgb / white) * white;
+    } else if image.output_limit > 0.0 {
         rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(image.output_limit));
     }
     return vec4<f32>(rgb, light.a);

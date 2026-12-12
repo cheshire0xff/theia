@@ -1,5 +1,5 @@
 use theia_codecs::{DecodedImage, GainMap};
-use theia_core::color::{ColorDescription, Output, Transfer, Viewing};
+use theia_core::color::{ColorDescription, Output, SdrLook, Transfer, Viewing};
 
 use super::texture::GfxTexture;
 
@@ -46,6 +46,14 @@ pub struct ImageUniform {
     pub gain_inverse_gamma: [f32; 4],
     pub gain_offset_base: [f32; 4],
     pub gain_offset_alternate: [f32; 4],
+    /// Theia's SDR look (FR-3.8): the light that becomes white, in SDR
+    /// white's units, or 0 for none; one over the curve there; and SDR
+    /// white in output values. The fourth is unused.
+    pub sdr_look: [f32; 4],
+    /// Linear sRGB primaries to Rec. 2020 and back, for the look: WGSL
+    /// `mat3x3<f32>`s, like `to_scrgb`.
+    pub look_to_rec2020: [[f32; 4]; 3],
+    pub look_from_rec2020: [[f32; 4]; 3],
 }
 
 /// The whole target, with one texel per pixel.
@@ -82,6 +90,28 @@ impl ImageUniform {
             gain_inverse_gamma: [1.0; 4],
             gain_offset_base: [0.0; 4],
             gain_offset_alternate: [0.0; 4],
+            sdr_look: [0.0; 4],
+            look_to_rec2020: [[0.0; 4]; 3],
+            look_from_rec2020: [[0.0; 4]; 3],
+        }
+    }
+
+    /// Show the image with Theia's SDR look, as [`Viewing::sdr_look`] gives
+    /// it, in place of SDR preview's clipping. `None` changes nothing.
+    pub fn with_sdr_look(self, look: Option<&SdrLook>, viewing: &Viewing, output: Output) -> Self {
+        let Some(look) = look else {
+            return self;
+        };
+        Self {
+            sdr_look: [
+                look.peak(),
+                look.scale(),
+                viewing.sdr_white_output(output),
+                0.0,
+            ],
+            look_to_rec2020: wgsl_columns(look.to_rec2020()),
+            look_from_rec2020: wgsl_columns(look.from_rec2020()),
+            ..self
         }
     }
 
@@ -135,6 +165,12 @@ impl ImageUniform {
             ..self
         }
     }
+}
+
+/// Rows of a 3x3 matrix as a WGSL `mat3x3<f32>` in a uniform: columns,
+/// each padded to 16 bytes.
+fn wgsl_columns(rows: [[f32; 3]; 3]) -> [[f32; 4]; 3] {
+    std::array::from_fn(|column| [rows[0][column], rows[1][column], rows[2][column], 0.0])
 }
 
 /// One image's uniform on the GPU.
@@ -303,7 +339,10 @@ mod tests {
     use std::mem::{offset_of, size_of};
 
     use naga::{Expression, Literal, TypeInner};
-    use theia_core::color::{HLG_SYSTEM_GAMMA, PQ_SCRGB_SCALE};
+    use theia_core::color::{
+        HLG_SYSTEM_GAMMA, PQ_SCRGB_SCALE, SDR_LOOK_BLACK, SDR_LOOK_FADE_EXPONENT,
+        SDR_LOOK_FADE_START, SDR_LOOK_FADE_STRENGTH,
+    };
 
     use super::*;
 
@@ -379,6 +418,15 @@ mod tests {
                     "gain_offset_alternate".to_owned(),
                     offset_of!(ImageUniform, gain_offset_alternate)
                 ),
+                ("sdr_look".to_owned(), offset_of!(ImageUniform, sdr_look)),
+                (
+                    "look_to_rec2020".to_owned(),
+                    offset_of!(ImageUniform, look_to_rec2020)
+                ),
+                (
+                    "look_from_rec2020".to_owned(),
+                    offset_of!(ImageUniform, look_from_rec2020)
+                ),
             ]
         );
     }
@@ -423,5 +471,18 @@ mod tests {
         assert_eq!(constant("TRANSFER_ICC"), Literal::U32(transfer_id::ICC));
         assert_eq!(constant("HLG_SYSTEM_GAMMA"), Literal::F32(HLG_SYSTEM_GAMMA));
         assert_eq!(constant("PQ_SCRGB_SCALE"), Literal::F32(PQ_SCRGB_SCALE));
+        assert_eq!(
+            constant("SDR_LOOK_FADE_STRENGTH"),
+            Literal::F32(SDR_LOOK_FADE_STRENGTH)
+        );
+        assert_eq!(
+            constant("SDR_LOOK_FADE_START"),
+            Literal::F32(SDR_LOOK_FADE_START)
+        );
+        assert_eq!(
+            constant("SDR_LOOK_FADE_EXPONENT"),
+            Literal::F32(SDR_LOOK_FADE_EXPONENT)
+        );
+        assert_eq!(constant("SDR_LOOK_BLACK"), Literal::F32(SDR_LOOK_BLACK));
     }
 }

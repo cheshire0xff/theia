@@ -12,8 +12,8 @@ use theia_codecs::{
     DecodedImage, GainMap, GainMapMetadata, Samples, SourceFormat, SourceInfo, load_image_from_path,
 };
 use theia_core::color::{
-    ColorDescription, ColorOrigin, GainMapParams, Output, Primaries, SCRGB_WHITE_NITS, Transfer,
-    Viewing,
+    ColorDescription, ColorOrigin, GainMapParams, Output, Primaries, SCRGB_WHITE_NITS,
+    SdrHighlights, Transfer, Viewing,
 };
 use theia_render_wgpu::gfx::pipeline::{HdrPipeline, ImageUniform};
 use theia_render_wgpu::gfx::texture::{GfxTexture, PackedUploader, optional_features};
@@ -180,6 +180,62 @@ fn test_image(samples: Samples, color: ColorDescription) -> DecodedImage {
     }
 }
 
+/// FR-3.8: the shader's SDR look matches theia-core's, in SDR preview on
+/// an HDR surface and on an SDR surface. The PQ row runs from black to
+/// 10,000 nits, so it crosses the curve, the fade and the clipping.
+#[test]
+fn sdr_look_matches_cpu_reference() {
+    let Some(gpu) = gpu() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let color = ColorDescription::new(Primaries::REC2020, Transfer::Pq, ColorOrigin::Embedded);
+    let image = test_image(u16_samples(), color);
+    let preview = Viewing {
+        sdr_white_nits: 250.0,
+        exposure_stops: 0.5,
+        sdr_preview: true,
+        ..Viewing::default()
+    };
+    for (viewing, output, top_nits) in [
+        (preview, Output::ScRgb, 1500.0),
+        (Viewing::default(), Output::Sdr, 600.0),
+    ] {
+        let look = viewing
+            .sdr_look(output, true, Some(top_nits))
+            .expect("tone curve is the default");
+        let uniform = ImageUniform::new(&image.color, &viewing, output).with_sdr_look(
+            Some(&look),
+            &viewing,
+            output,
+        );
+        let rendered = render(&gpu, &image, &uniform, WIDTH);
+        let mut worst = 0.0f32;
+        for (pixel, gpu_value) in rendered.iter().enumerate() {
+            let input = gpu_input(&gpu, &image.samples, pixel);
+            let expected = image.color.display_with_gain(
+                [input[0], input[1], input[2]],
+                None,
+                &viewing,
+                output,
+                Some(&look),
+            );
+            for channel in 0..3 {
+                let error = (gpu_value[channel] - expected[channel]).abs()
+                    / expected[channel].abs().max(1.0e-2);
+                worst = worst.max(error);
+                assert!(
+                    error <= 2.0e-3 * gpu.slack,
+                    "{output:?}, pixel {pixel} channel {channel}: GPU {} vs CPU {}",
+                    gpu_value[channel],
+                    expected[channel]
+                );
+            }
+        }
+        println!("SDR look, {output:?}: worst relative error {worst:.2e}");
+    }
+}
+
 /// A row of distinct colors from black to white, with differing channels so
 /// the gamut matrix matters. Alpha falls from 1 to 0.
 fn ramp(index: u32) -> [f32; 4] {
@@ -259,6 +315,7 @@ fn shader_matches_cpu_reference() {
         sdr_white_nits: 250.0,
         exposure_stops: 0.5,
         sdr_preview: false,
+        sdr_highlights: SdrHighlights::Clip,
         full_gain_map: false,
     };
     let tagged =
@@ -444,6 +501,7 @@ fn packed_thumbnails_match_cpu_reference() {
             sdr_white_nits: 300.0,
             exposure_stops: (300.0f32 / 203.0).log2(),
             sdr_preview: false,
+            sdr_highlights: SdrHighlights::Clip,
             full_gain_map: false,
         },
     ] {
@@ -524,6 +582,7 @@ fn check_gain(
             image.pixel_gain(pixel as u32, 0, weight),
             &viewing,
             output,
+            None,
         );
         for channel in 0..3 {
             let error = (gpu_value[channel] - expected[channel]).abs()
