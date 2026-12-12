@@ -1,181 +1,192 @@
 # Plugins and Tool Results
 
-How to write a tool that asks for settings, and how any tool tells Theia
-which files it wrote. The tools file itself, with its placeholders, is
-described in [PHASE1_PLAN.md](PHASE1_PLAN.md), step 8, and in the
-comments of the `tools.toml` Theia writes.
+How Theia's own plugins work and how to add one, how a tool in the tools
+file asks for settings, and how any tool tells Theia which files it
+wrote. The tools file itself, with its placeholders, is described in
+[PHASE1_PLAN.md](PHASE1_PLAN.md), step 8, and in the comments of the
+`tools.toml` Theia writes.
 
-## What a Plugin Is
+## Theia's Plugins
 
-A plugin is a Python script that comes with Theia and runs as a tool. It
-can ask for settings in a terminal, remember them, and name its output
-after them, so runs at different settings sit side by side. The first
-one, `hdrshot_ultra_hdr.py`, asks for hdrshot's SDR white and writes
-`shot white250.jpg`.
+A plugin is a conversion built into Theia. It asks for its settings in a
+dialog, remembers them, and names its file after them, so files at
+different settings sit side by side for comparing. Theia has two:
 
-Plugins run with [uv](https://docs.astral.sh/uv/), as
-`uv run --script <plugin> ...`. uv reads the Python version and the
-packages each plugin needs from the comment at its top (PEP 723), and
-keeps a separate environment for each set of packages. Theia never sets
-up Python for them, so a later plugin that needs torch doesn't change
-the others.
+* **SDR JPEG** writes an sRGB JPEG with Theia's SDR look, the one SDR
+  preview shows (The Chosen Look in
+  [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md)). It asks for SDR
+  white, the peak cap and the JPEG quality, and writes
+  `conversions-sdr-jpeg/shot white203 peak800 q95.jpg` next to the image.
+  It decodes with Theia's own decoders, so it reads every format Theia
+  opens, and refuses SDR images, which have no highlights to roll off.
+* **Ultra HDR** writes a JPEG whose image, which every viewer shows, is
+  the SDR JPEG at the same settings, with a gain map that viewers with
+  HDR (Chrome, Edge, Android, Theia) brighten it by, back to the HDR
+  image. Windows Photos doesn't read the gain map and shows the SDR
+  image. It asks for SDR white, the peak cap, the base image's quality,
+  and the gain map's quality and scale, and writes
+  `conversions-ultra-hdr/shot white203 peak800 q95 gm90 s1.jpg`. The
+  gain map has a channel per color, as the SDR look's fade toward white
+  changes colors, and works in sRGB's colors, so colors outside sRGB
+  come back clipped to it.
 
-## Where Plugins Live
+They come first in the Tools menu (T) and the library's right-click menu.
+The dialog shows a slider and a typed value per setting, the file it
+will write, and Copy command, which copies the `theia-cli` line for the
+same settings. A run shows on a notice as a tool's does, and Compare
+opens its file beside the image.
 
-* **In the repository:** `crates/theia-gui/plugins`. Each plugin is a
-  script there, and `theia_plugin` beside them is the code they share.
-* **Built into Theia:** `plugins.rs` holds every file with `include_str!`
-  and lists it in `FILES`. A test fails when a `.py` file in the folder
-  is missing from that list.
-* **On the user's machine:** at start, Theia writes them to `plugins` in
-  its config folder (`%APPDATA%\Theia\plugins`, `~/.config/theia/plugins`).
-  A file that differs from Theia's own is written over, so the plugins
-  follow Theia's version. Files Theia doesn't know are left alone.
+Each plugin lives in the `theia-plugins` crate as two things: its
+settings page, as data (each setting's key, label, range, steps, unit
+and note), and a function that converts one image. The viewer draws the
+page as the dialog and runs the function on a worker thread; `theia-cli`
+takes each setting as a flag and runs the function over many images.
 
-So the user doesn't edit a plugin in place: Theia puts it back at the
-next start. To change one, copy it under another name in the same
-folder, where it still finds `theia_plugin`, and point a tool at the
-copy.
+## From the Command Line
 
-A tool runs a plugin through the `${plugins}` placeholder, the plugins
-folder:
+`theia-cli sdr-jpeg` and `theia-cli ultra-hdr` convert files, folders
+(their images, not their subfolders') and patterns such as `*.jxr`,
+which they expand themselves, as Windows shells don't:
+
+```sh
+theia-cli sdr-jpeg --sdr-white 250 --quality 90 D:/Captures/Cyberpunk
+theia-cli ultra-hdr --gain-map-scale 2 *.jxr
+```
+
+* **Settings** start from fixed defaults, never from those chosen in
+  Theia, so a command gives the same files every time. The flags are the
+  page's keys (`sdr_white` is `--sdr-white`), and a value out of range is
+  refused. The dialog's Copy command gives the line for its settings;
+  add a folder to it to convert the whole folder.
+* **Done already:** an image whose file is there is skipped, so running
+  it again on a growing captures folder converts only the new ones.
+  `--overwrite` converts them again.
+* **At once:** several images convert at a time (`--jobs`, by default
+  half the processor's threads, at most 4). A failed image doesn't stop
+  the others; a summary ends the run, and the exit code says whether any
+  failed.
+* **Where:** `--folder` puts the files elsewhere, and `--name` sets the
+  file name, such as `"01b {name} {settings}"`, so a script or an agent
+  can write a folder of variants to flip through.
+* **Other looks,** for comparing with Theia's: `sdr-jpeg` also takes
+  `--curve`, `--drive`, `--fade-strength`, `--fade-start` and
+  `--exposure`. Each is named in the file when it differs from Theia's
+  look, as `shot white203 peak800 q95 reinhard nofade.jpg`. They are on
+  the command line only, not in the dialog.
+
+`--help` on each lists the settings and their ranges.
+
+## plugins.toml
+
+The choices made in the dialog are kept in `plugins.toml` in Theia's
+config folder (`%APPDATA%\Theia`, `~/.config/theia`): one section per
+plugin, and one per tool that asks for settings:
+
+```toml
+[sdr-jpeg]
+sdr_white = 203
+peak_cap = 800
+quality = 95
+
+[ultra-hdr]
+sdr_white = 250
+peak_cap = 800
+quality = 95
+gain_map_quality = 90
+gain_map_scale = 1
+
+["tool Upscale"]
+scale = 2
+```
+
+Theia writes the whole file again each time the dialog runs a plugin or
+a tool, so comments added to it are lost. Deleting a section forgets
+those choices: the dialog starts at the defaults. `theia-cli` never
+reads this file. Before step 10c the Ultra HDR plugin ran hdrshot, and
+kept its choices under `[hdrshot-ultra-hdr]` and hdrshot's path under
+`[hdrshot]`; Theia leaves those sections alone, and they can be deleted.
+
+## Adding a Plugin
+
+1. In `crates/theia-plugins`, add a module with the plugin's `Page`, its
+   settings, its file name and a `convert` function that takes the input,
+   the output, the settings and a `Job`. The `Job` takes progress lines
+   and says when Stop was pressed; check it between stages and return
+   `Error::Stopped`.
+2. In `theia-gui`, add the plugin to `builtins::Plugin`: its name, its
+   section in `plugins.toml`, its `theia-cli` subcommand, its folder and
+   the work it does. The Tools menu, the dialog and the library's menu
+   follow `Plugin::ALL`.
+3. In `theia-cli`, add a subcommand whose flags are the page's keys. A
+   test fails when a key has no flag.
+4. Test the conversion in `theia-plugins`, the dialog headlessly as the
+   other views are, and the flags as `theia-cli`'s tests do.
+
+A plugin whose settings are whole numbers needs no mockup: the approved
+dialog draws its page. A program's path, with Browse…, was approved too,
+for hdrshot, though no plugin has one since step 10c. A new kind of
+control, such as a choice or text, is new UI, so it goes to the user as
+a mockup the first time.
+
+## A Tool That Asks for Settings
+
+A tool in `tools.toml` can ask for whole numbers before it runs, in the
+same dialog as Theia's plugins, with a `[[tool.setting]]` under it for
+each:
 
 ```toml
 [[tool]]
-name = "Ultra HDR, pick SDR white"
-command = "uv run --script ${plugins}/hdrshot_ultra_hdr.py ${input}"
+name = "Upscale"
+command = "python C:/Scripts/upscale.py ${input} ${output}"
+output = "${input.dir}/upscaled/${input.stem} x${scale}.png"
+
+[[tool.setting]]
+key = "scale"      # --scale, and ${scale}
+label = "Scale"    # its name in the dialog
+default = 2
+min = 1
+max = 4
+step = 1           # what the arrow keys add; 1 when left out
+unit = "×"         # left out for none
+note = "How many times wider and taller"   # a line under it, or none
 ```
 
-It has no `output`: the plugin names its files itself (see The Result
-File below).
+* **In the command:** each value goes to the end of the command as
+  `--key value`, unless the command puts `${key}` where it wants it.
+  The dialog shows the flags it adds.
+* **In the output:** `${key}` gives each value its own file, so runs at
+  different settings sit side by side.
+* **Keys** are lowercase letters, digits and `_`, starting with a
+  letter, and can't be `input`, `output` or `plugins`. `min` is below
+  `max`, the default between them, and the step from 1 to the range.
+  A setting that breaks a rule is the tool's problem, shown in Settings
+  and on its menu row, and the tool doesn't run.
+* **Remembered** in `plugins.toml`, under the section `tool <name>`.
 
-## Writing a Plugin
+The Tools menu adds "…" to such a tool's name, and Settings lists what
+it asks for. A tool that needs more than numbers, such as several steps
+or a choice of files, is a script that asks for itself, in a terminal or
+a window of its own.
 
-A plugin starts with its PEP 723 block, then reads its arguments, asks
-its questions through `terminal.ask`, does its work, and names what it
-wrote:
+## The Python Plugins
 
-```python
-# /// script
-# requires-python = ">=3.11"
-# dependencies = []
-# ///
-"""One line on what it does.
+Before step 10b the two plugins were Python scripts, run with uv, that
+asked for their settings in a terminal. Their SDR JPEGs matched the Rust
+plugin's by eye, so they were removed on 2026-12-12.
 
-Theia replaces this file when it starts. To change it, copy it under
-another name.
-"""
-
-import sys
-from pathlib import Path
-
-from theia_plugin import prompt, result, settings, terminal
-
-SECTION = "my-plugin"
-
-
-def questions() -> dict | None:
-    saved = settings.load(SECTION).get("strength", 50)
-    strength = prompt.ask_number("Strength", saved, minimum=0, maximum=100)
-    if strength is None:
-        return None
-    settings.save(SECTION, strength=strength)
-    return {"strength": strength}
-
-
-def main() -> int:
-    source = Path(sys.argv[1]).resolve()
-    answer = terminal.ask(questions, title=f"My plugin: {source.name}")
-    if answer is None:
-        print("Cancelled.")
-        return 2
-    output = source.parent / f"{source.stem} strength{answer['strength']}.png"
-    # ... write output ...
-    result.output(output)
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
-```
-
-* **The terminal.** Theia runs a tool without a terminal and reads what
-  it prints. `terminal.ask` starts the plugin again in a new terminal
-  window, runs `questions` there, and passes its answer back through a
-  file. The window closes, and the first process carries on, where Theia
-  sees its output and exit code. Run by hand in a terminal, the plugin
-  asks right there. Everything before `terminal.ask` runs in both
-  processes, so read arguments and settings there, and do the work after
-  it. The answer has to be plain JSON data.
-* **Which terminal.** On Windows, a new console window. On Linux,
-  `$THEIA_TERMINAL` or `$TERMINAL` if set (a terminal that runs the
-  command written after it, such as `foot`), then Konsole, GNOME Terminal,
-  kitty, Alacritty, foot, WezTerm, Xfce Terminal, `x-terminal-emulator`
-  and xterm.
-* **Exit codes.** 0 when done, 2 when cancelled, anything else when it
-  failed. Theia shows the code on the notice.
-* **Printing.** The last line printed shows on the running notice. Write
-  errors to stderr: the failed notice and the log keep its last lines.
-* **Packages.** List them in the `dependencies` of the PEP 723 block.
-  `theia_plugin` itself uses only the standard library, so it never adds
-  to them.
-
-### The Shared Code
-
-| Module | What it gives |
-|---|---|
-| `terminal` | `ask(questions, title=)`: the questions in a terminal, opened if needed; None when cancelled. `in_terminal()`. |
-| `prompt` | `ask_number` (arrow keys, Home and End, or typed digits; `keys=` for letters that end the question with a `Key`), `ask_text` (with a `check`), `hint` for a dimmed line of key help, `wait_for_key`, and `BOLD`, `DIM`, `RED`, `RESET`. |
-| `settings` | `load(section)` and `save(section, **values)` for `plugins.toml`. |
-| `programs` | `find(section, command)`: a program's saved path, or the command on PATH. `ask_path(section, command)`: asks once and saves it, accepting a pasted file or folder. |
-| `result` | `output(path)`: names a file the plugin wrote. |
-
-`prompt` reads one key at a time with `msvcrt` on Windows and `termios`
-on Linux. curses isn't used, because it isn't part of Python on
-Windows.
-
-### plugins.toml
-
-The choices plugins remember are kept in `plugins.toml` in Theia's
-config folder, one section per plugin, and one per program that several
-plugins run:
-
-```toml
-[hdrshot]
-path = 'C:\Portable\HDRShot\hdrshot-cli.exe'
-
-[hdrshot-ultra-hdr]
-sdr_white = 250
-```
-
-The plugins write the file again when a choice changes, so comments
-added to it are lost. Deleting a section forgets those choices: the
-plugin starts at its defaults, and looks for the program on PATH, or
-asks for it, again.
-
-### Trying a Plugin
-
-* Run it by hand in a terminal: `uv run --script <plugin> <image>`.
-  It asks right there, and `result.output` does nothing without
-  `THEIA_RESULT`.
-* `THEIA_CONFIG_DIR` gives the plugins another config folder, so a try
-  doesn't change the user's `plugins.toml`.
-* To try it without a window, replace `terminal.ask` with a function
-  that returns a fixed answer.
-
-### Adding a Plugin to Theia
-
-1. Put the script in `crates/theia-gui/plugins`.
-2. Add it to `FILES` in `plugins.rs`.
-3. If every user wants it, add a tool for it to `READY_MADE` in
-   `tools.rs`. Theia writes that file only when there is none, so users
-   with a tools file add the tool themselves.
+Theia wrote them to `plugins` in its config folder at start. It no
+longer does, and leaves the files that are there alone; the folder can
+be deleted. `${plugins}` still names it, so a tools file of that time
+keeps working. A tools file written before step 10b has lines that run
+`sdr_jpeg.py` or `hdrshot_ultra_hdr.py`: Theia leaves those out of the
+Tools menu, as it has them built in, and Settings says so beside them.
+They can be deleted.
 
 ## The Result File
 
-Any tool, not only a plugin, can tell Theia which files it wrote. This
-is for tools whose file names aren't known before they run, such as a
-name made from a setting the tool asks for.
+Any tool can tell Theia which files it wrote. This is for tools whose
+file names aren't known before they run, such as a name made from a
+setting the tool asks for.
 
 Each run gets an empty file, named in the `THEIA_RESULT` environment
 variable. The tool writes `key=value` lines to it, as GitHub Actions'
@@ -201,7 +212,6 @@ be a result.
 Writing a line from different languages:
 
 ```python
-# Python, or result.output(path) in a plugin
 with open(os.environ["THEIA_RESULT"], "a", encoding="utf-8") as file:
     file.write(f"output={path}\n")
 ```

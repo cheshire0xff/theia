@@ -115,8 +115,9 @@ SDR white):
   as good.
 * Fitted curve vs Zonerama after blur: median 1.0 code, mean 1.8.
   Best hdrshot setting (`--sdr-white 250`): median 3.3, mean 4.9.
-* Fitted on one image. Zonerama may adapt the curve to each image's peak;
-  check with a second image with a different peak before relying on it.
+* This was fitted on one image. A fit on 243 images later found one fixed
+  curve for all of them, not one adapted to each image's peak. See "SDR
+  Tone Mapping" below.
 
 ## Ultra HDR Behaviour
 
@@ -158,6 +159,154 @@ original:
 * The pairs are in `..\hdr-ultra-vs-avif-test`, one `a` (Ultra HDR) and `b`
   (AVIF) file per capture. Group 01 is Forza, the rest Last of Us; `02c` is
   Zonerama's Ultra HDR made from the `02b` AVIF.
+
+## SDR Tone Mapping
+
+Done on 2026-12-10 and 2026-12-11. hdrshot's SDR images, and the SDR base of
+its Ultra HDR files, often looked worse than Zonerama's or than a plain clip.
+This section explains why, recreates Zonerama's tone map, and records the
+look chosen for Theia.
+
+The scripts and fit data are outside the repo, in `..\tonemap-research`
+(its README.txt says what each script does). The comparison folders are
+`..\zonerama-tonemap-test`, `..\tonemap-looks-test` and
+`..\tonemap-curves-test`. Errors below are RMS in sRGB codes (0 to 255).
+"Smooth blocks" are 8x8 blocks with little detail, where JPEG noise is
+small.
+
+### hdrshot's SDR Curve
+
+* The curve (`ToneCurve` and `tone_map_sdr` in hdrshot-core's `color.rs`)
+  is the identity up to 75% of SDR white. Above that, an extended Reinhard
+  curve brings the peak to white. The peak is `--sdr-peak`, or by default
+  the image's 99.9th percentile, and never less than white.
+* It is driven by each pixel's brightest channel and scales all three
+  channels by the same factor, so hue and saturation are kept. Bright
+  saturated colors therefore stop getting brighter once their brightest
+  channel reaches white. In a Where Winds Meet sunset, the sky's brightest
+  channel was about 3 times its luminance, so the sky's luminance stopped
+  near 0.32 of white: a flat orange sky.
+* `--sdr-peak` equal to `--sdr-white` clips, but still keeps hue. It doesn't
+  give the look of a per-channel clip, where bright colors turn yellow,
+  then white, as in the game's own SDR.
+* The Ultra HDR base is 4:4:4, with a one-channel gain map.
+
+### Zonerama's SDR, Recreated
+
+Input: 300 Where Winds Meet captures downloaded from Zonerama, 243 of them
+matched to their JPEG XR originals. Like the Forza download above, these
+hold only the SDR base: their XMP announces a gain map that isn't there. A
+download from 2026-12-10 does have one: three channels, full size,
+Rec.2020.
+
+Zonerama's tone map, from linear Rec.2020 nits:
+
+1. `n = mean(R, G, B)`: the mean of the channels, not luminance.
+2. Scale all channels by `T(n) / n`. T is a Hable-family curve,
+   `hab(x) = (x(Ax + CB) + DE) / (x(Ax + B) + DF) - E/F` with x = nits /
+   scale, divided by `hab(white)`. The free fit gave A 5.90e-3, B 9.66e-2,
+   C 1.1452, D 0.411, E 2.31e-2, F 0.6109, scale 88.45, white 42.16. These
+   aren't unique. Hable's standard constants (Uncharted 2: 0.15, 0.50,
+   0.10, 0.20, 0.02, 0.30) with x = nits / 74 and white near 1,220 nits do
+   nearly as well.
+3. Fade to white: `top` = the largest channel after step 2,
+   `w = clip(0.285 * (top - 0.289), 0, 1) ^ 0.903`, and
+   `out = (1 - w) * scaled + w * T(each channel)`, clipped to 0 to 1.
+   Bright colors move toward the per-channel result, so they go yellow and
+   white instead of staying saturated.
+4. Encode with the BT.709 camera curve, tag the Rec.2020 ICC profile, and
+   save as JPEG 4:2:0 with Zonerama's own quantization tables.
+
+How close it is:
+
+* Smooth blocks over all 243 images: RMS 0.70 codes. Per image, the median
+  is 0.61, the worst is 1.73.
+* JPEGs made with the model and Zonerama's quantization tables differ from
+  Zonerama's by 1.10 to 2.82 RMS. JPEG noise alone accounts for 0.88 to
+  2.33, so the model is about 1.1 to 1.3 times the noise floor.
+* The curve is the same for every image. It doesn't adapt to the peak.
+
+What didn't fit, on smooth blocks:
+
+| Candidate | RMS |
+| --- | --- |
+| Driven by luminance instead of mean RGB | 3.19 |
+| Driven by the brightest channel | 9.3 |
+| Mean RGB, clipped, no fade | 1.95 |
+| Reinhard, extended Reinhard, BT.2390 | 4.0, 1.6, 2.6 on the median curve |
+| ACES (Narkowicz), BT.2446 method A | 16, 12 to 17 |
+| Working in Rec.709 instead of Rec.2020 | worse |
+
+The fewest settings that reproduce it (`knobs.py`):
+
+| Settings | RMS | Worst image |
+| --- | --- | --- |
+| Hable with standard constants: exposure 74 nits per unit, white 1,220 nits; fade strength 0.32, start 0.26 | 0.81 | 2.01 |
+| The same without the fade | 1.98 | 8.46 |
+| The same driven by luminance | 1.41 | 4.19 |
+| Reinhard (mid, white) instead of Hable, with the fade | 1.81 | 6.62 |
+
+So 4 numbers, the mean-RGB drive and a Rec.2020 working space describe
+Zonerama. The drive and the fade decide the look more than the curve
+family does. Hable is also one of the curves MPC-BE and mpv offer.
+
+### The Game's Own SDR
+
+Two Where Winds Meet captures of the same view, with the game's HDR on and
+off, compared on 16x16 blocks smooth in both:
+
+* The game's SDR is its own grade. Midtones are brighter (SDR white near
+  155 to 170 nits) and bright colors fade hard to white: saturation 0.49 in
+  HDR fell to 0.04 at 300 to 500 nits.
+* The best fit was Zonerama's model with 1.87 times the exposure, at 12
+  codes RMS. hdrshot with white 187 was 17.8, a clip at 205 nits 19.4.
+* Matching a game would take capture pairs for every game and still not be
+  exact, since the SDR image isn't made from the HDR one. Not pursued.
+
+### The Chosen Look
+
+Picked by flipping through rendered variants, not by tuning settings per
+image:
+
+1. `..\tonemap-looks-test`: 10 scenes from 9 games, each as hdrshot white
+   203, Zonerama, Zonerama 1.87 times brighter, Zonerama without the fade,
+   ACES and a clip at 203 nits. Zonerama won 4 of the 5 scenes judged, by a
+   wide margin on a sunset. hdrshot won only a dim overcast scene
+   (The Last of Us, almost nothing above 203 nits), narrowly.
+2. `..\tonemap-curves-test`: Reinhard, Mobius, BT.2390, Hable and ACES, with
+   mpv's formulas, each inside Zonerama's method (mean RGB and the fade),
+   each brought to the image's own peak. Hable won. Zonerama won only an
+   Uncharted sunset with a 1,422-nit peak, where the sun set the peak and
+   darkened the whole scene.
+3. Group 07 there: Hable with no cap, a cap of 1,000 nits and a cap of 800
+   nits. 800 won.
+
+Hable came out darker than Zonerama in most scenes (median luminance about
+half), and was still preferred: it keeps midtones near their real level
+and compresses only highlights, so it looks closer to the HDR original.
+Zonerama lifts midtones to make the image look bright in SDR.
+
+The look, from linear Rec.2020 nits:
+
+1. `x = nits / 203`, so 1 is SDR white.
+2. `n = mean(R, G, B)` per pixel. `peak` = the 99.9th percentile of n over
+   the image, kept between 1 and 800 / 203.
+3. `h(v) = (v(0.15v + 0.05) + 0.004) / (v(0.15v + 0.5) + 0.06) - 0.02 / 0.3`
+   and `T(v) = h(v) / h(peak)`: mpv's Hable.
+4. `scaled = x * T(n) / n`.
+5. Zonerama's fade: `w = clip(0.285 * (max(scaled) - 0.289), 0, 1) ^ 0.903`
+   and `out = (1 - w) * scaled + w * T(each channel of x)`, clipped to 0
+   to 1.
+6. Convert Rec.2020 to Rec.709, clip, and encode with the sRGB curve.
+
+In a dim scene, with its peak at 203 nits or below, the curve puts 203 nits
+at white and lifts the rest a little (18% grey comes out at 22%). In the
+dim overcast scene this came out slightly brighter than Zonerama. No
+highlight above 800 nits can set the peak.
+
+This look is meant for an SDR JPEG plugin (step 8d of the phase 1 plan)
+and Theia's SDR preview (step 10). HDR AVIF is unaffected, since nothing
+there is tone mapped.
 
 ## Visual Enhancer and DLSS 5
 

@@ -410,8 +410,7 @@ pub fn chip(ui: &mut Ui, accent: Accent, label: &str, closes: bool) -> Response 
     let galley =
         ui.painter()
             .layout_no_wrap(label.to_owned(), theme::strong(theme::BODY), accent.color);
-    let (padding_left, padding_right) = if closes { (12.0, 8.0) } else { (12.0, 12.0) };
-    let close_width = if closes { 20.0 } else { 0.0 };
+    let (padding_left, padding_right, close_width) = chip_padding(closes);
     let size = vec2(
         padding_left + galley.size().x + close_width + padding_right,
         28.0,
@@ -448,6 +447,30 @@ pub fn chip(ui: &mut Ui, accent: Accent, label: &str, closes: bool) -> Response 
     }
     focus_ring(ui, response.has_focus(), rect, 14, accent);
     response
+}
+
+/// The width [`chip`] takes for `label`.
+pub fn chip_width(ui: &Ui, label: &str, closes: bool) -> f32 {
+    let text = ui
+        .painter()
+        .layout_no_wrap(
+            label.to_owned(),
+            theme::strong(theme::BODY),
+            Color32::PLACEHOLDER,
+        )
+        .size()
+        .x;
+    let (padding_left, padding_right, close_width) = chip_padding(closes);
+    padding_left + text + close_width + padding_right
+}
+
+/// A chip's padding left and right of its text, and its ×'s width.
+fn chip_padding(closes: bool) -> (f32, f32, f32) {
+    if closes {
+        (12.0, 8.0, 20.0)
+    } else {
+        (12.0, 12.0, 0.0)
+    }
 }
 
 /// A small rounded label, such as Tagged or Assumed.

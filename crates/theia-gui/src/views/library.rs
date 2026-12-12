@@ -1177,8 +1177,8 @@ enum TileAction {
     Focus,
     ShowInExplorer,
     Forget,
-    /// Run a tool, by its place in the tools file.
-    RunTool(usize),
+    /// A row of the Tools menu: one of Theia's plugins, or a tool.
+    Pick(super::tools::Entry),
     MoveToBin,
 }
 
@@ -1279,10 +1279,7 @@ fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
                     .push(Action::ShowInExplorer(vec![tile.path().to_owned()]));
             }
             TileAction::Forget => frame.library.forget(tile.path()),
-            TileAction::RunTool(tool) => frame.actions.push(Action::RunTool {
-                tool,
-                input: tile.path().to_owned(),
-            }),
+            TileAction::Pick(entry) => super::tools::pick(frame, entry, tile.path().to_owned()),
             TileAction::MoveToBin => {
                 if let Some(at) = tiles.position(tile.path()) {
                     focus_past(frame.library, tiles, at);
@@ -1536,7 +1533,7 @@ fn image_tile(
     }
 
     let mut action = None;
-    let tools = &frame.tools.tools;
+    let file = frame.tools;
     response.context_menu(|ui| {
         ui.set_width(220.0);
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -1562,18 +1559,24 @@ fn image_tile(
             action = Some(TileAction::MoveToBin);
             ui.close();
         }
-        // The tools, as in the image view's Tools menu (since 2026-12-06).
-        if !tools.is_empty() {
-            menu_separator(ui);
-            for (index, tool) in tools.iter().enumerate() {
-                let item = menu_item(ui, accent, &tool.name, None, false);
-                // A tool with a problem doesn't run; its tooltip says why.
-                if let Some(problem) = &tool.problem {
-                    item.on_hover_text(format!("Can't run: {problem}"));
-                } else if item.clicked() {
-                    action = Some(TileAction::RunTool(index));
-                    ui.close();
-                }
+        // Theia's plugins and the tools, as in the image view's Tools menu
+        // (since 2026-12-06; the plugins since step 10b).
+        for (index, entry) in super::tools::entries(file).into_iter().enumerate() {
+            if index == 0 || index == crate::builtins::Plugin::ALL.len() {
+                menu_separator(ui);
+            }
+            let name = super::tools::entry_name(file, entry);
+            let item = menu_item(ui, accent, &name, None, false);
+            // A tool with a problem doesn't run; its tooltip says why.
+            let problem = match entry {
+                super::tools::Entry::Tool(tool) => file.tools[tool].problem.as_ref(),
+                super::tools::Entry::Plugin(_) => None,
+            };
+            if let Some(problem) = problem {
+                item.on_hover_text(format!("Can't run: {problem}"));
+            } else if item.clicked() {
+                action = Some(TileAction::Pick(entry));
+                ui.close();
             }
         }
     });

@@ -4,7 +4,9 @@ use theia_codecs::analysis::LUMINANCE;
 use theia_codecs::{
     CicpMetadata, DecodedImage, Samples, SourceFormat, analyze, load_image_from_path,
 };
-use theia_core::color::{ColorOrigin, Primaries, SCRGB_WHITE_NITS, Transfer};
+use theia_core::color::{
+    ColorOrigin, Primaries, SCRGB_WHITE_NITS, SdrLook, Transfer, sdr_look_peak,
+};
 
 fn test_asset(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -153,6 +155,55 @@ fn pq_png_chart_reads_its_nits() {
     assert!(matches!(image.samples, Samples::U16(_)));
     assert_eq!(image.source.color_evidence, "PNG CICP 9/16/0 full range");
     assert_chart_levels("hdr-chart-pq.png", 0.001);
+}
+
+/// Theia's SDR look (FR-3.8) on the PQ chart matches the SDR JPEG
+/// plugin's JPEG of it, at SDR white 203 and quality 100, 4:4:4. The plugin
+/// decodes with hdrshot and computes in numpy; here Theia decodes the chart
+/// itself, finds the peak in its statistics and applies theia-core's look.
+#[test]
+fn the_sdr_look_matches_the_plugins_jpeg() {
+    const WHITE: f32 = 203.0;
+    let chart = load("hdr-chart-pq.png");
+    let reference = load("hdr-chart-pq-sdr-look.jpg");
+    assert_eq!(
+        (reference.width, reference.height),
+        (chart.width, chart.height)
+    );
+    let top = analyze(&chart, &chart.color)
+        .sdr_look_top()
+        .expect("the chart has pixels");
+    let look = SdrLook::new(sdr_look_peak(top * SCRGB_WHITE_NITS, WHITE, 0.0));
+    let to_scrgb = chart.color.to_scrgb_matrix();
+    let srgb = |light: f32| {
+        if light <= 0.003_130_8 {
+            light * 12.92
+        } else {
+            1.055 * light.powf(1.0 / 2.4) - 0.055
+        }
+    };
+    let (mut squares, mut worst, mut samples) = (0.0f64, 0.0f32, 0usize);
+    for y in 0..chart.height {
+        for x in 0..chart.width {
+            let [r, g, b, _] = chart.pixel(x, y).expect("inside the chart");
+            let light = to_scrgb
+                .multiply_vector_f32(chart.color.linearize([r, g, b]))
+                .map(|channel| channel * SCRGB_WHITE_NITS / WHITE);
+            let ours = look.apply(light).map(|channel| srgb(channel) * 255.0);
+            let [r, g, b, _] = reference.pixel(x, y).expect("inside the JPEG");
+            for (ours, theirs) in ours.into_iter().zip([r, g, b]) {
+                let difference = ours - theirs * 255.0;
+                squares += f64::from(difference * difference);
+                worst = worst.max(difference.abs());
+                samples += 1;
+            }
+        }
+    }
+    let rms = (squares / samples as f64).sqrt();
+    // JPEG at quality 100 rounds and blurs a little at the text's edges:
+    // 0.38 codes RMS and at most 1.5 codes on 2026-12-11.
+    assert!(rms < 0.5, "RMS {rms:.3} codes");
+    assert!(worst <= 2.0, "a sample is {worst:.1} codes off");
 }
 
 fn pq_code(nits: f32) -> f32 {

@@ -15,10 +15,11 @@ Theia is two programs built on shared library crates:
 * **The viewer** (`theia-gui`) is one desktop app with a library view, an
   image view and a compare view. It runs on Windows and Linux.
 * **The inspector** (`theia-cli`) is a small command-line tool that prints a
-  file's metadata and color description without a GPU or display.
+  file's metadata and color description, and converts images as the
+  viewer's plugins do, without a GPU or display.
 
-Theia does not convert images. hdrshot does that, and the viewer can run it as
-an external tool (see Conversion below).
+Theia writes SDR JPEGs itself, with its SDR look. hdrshot writes AVIF and
+Ultra HDR, and the viewer runs it (see Conversion below).
 
 ```text
                  theia-core
@@ -26,13 +27,13 @@ an external tool (see Conversion below).
                      |
                 theia-codecs
                   decoding
-             /                  \
-   theia-render-wgpu          theia-cli
-   GPU resources,             inspector
-   surface selection
-             |
-         theia-gui
-          viewer
+             /               \
+   theia-render-wgpu      theia-plugins
+   GPU resources,          conversions
+   surface selection      /           \
+             \           /             \
+               theia-gui            theia-cli
+                 viewer        inspector, batches
 ```
 
 ### Dependency rules
@@ -41,11 +42,15 @@ an external tool (see Conversion below).
 * `theia-codecs` depends on `theia-core` and codec libraries only.
 * `theia-render-wgpu` adds `wgpu`, and on Linux `ash` (the Vulkan bindings
   wgpu itself uses) for HDR metadata. Never windowing or UI crates.
+* `theia-plugins` depends on `theia-core`, `theia-codecs`, a JPEG encoder
+  and `rayon`. Never GPU, windowing or UI crates.
 * `theia-gui` is the only crate that uses `winit` and `egui`.
 * `theia-cli` never depends on `theia-render-wgpu` or `theia-gui`, so the
-  inspector runs without a GPU or display.
+  inspector and its batches run without a GPU or display.
 * Every dependency must have a permissive license: MIT, Apache-2.0, BSD or
-  zlib. No GPL or AGPL.
+  zlib. No GPL or AGPL. The JPEG encoder's code from the Independent JPEG
+  Group is under the IJG license, which asks only for a note in the docs;
+  the README has it.
 
 ## Crates
 
@@ -54,8 +59,9 @@ an external tool (see Conversion below).
 | `theia-core` | Primaries, white points and gamut matrices. Transfer functions, including sRGB, Rec.2020, PQ and HLG. ICC tone curves. The CPU reference for all color math. |
 | `theia-codecs` | Decoding every supported format into the shared decoded-image model. Reading color metadata such as CICP and ICC. Statistics and histograms of a decoded image. Downscaling and thumbnail generation. No encoders. |
 | `theia-render-wgpu` | Surface selection, the HDR image pipeline and shader, and image textures. |
-| `theia-gui` | The window, event loop, views, worker threads, caches, external tools and UI. |
-| `theia-cli` | Printing a file's metadata and color description. |
+| `theia-plugins` | Theia's plugins: each a settings page, as data, and a function that converts one image: an SDR JPEG with the SDR look, and an Ultra HDR JPEG with it as the base. Batches of many images. No UI. |
+| `theia-gui` | The window, event loop, views, worker threads, caches, external tools, the plugins' dialog and UI. |
+| `theia-cli` | Printing a file's metadata and color description. Converting files, folders and patterns with the plugins, their settings given as flags. |
 
 ## Decoded Image Model
 
@@ -88,7 +94,7 @@ equals 80 nits and values above 1.0 are HDR headroom.
 
 ```text
 Display (GPU, every pixel):
-  native samples -> transfer decode -> gain map -> luminance scaling -> gamut matrix -> scRGB surface
+  native samples -> transfer decode -> gain map -> luminance scaling -> gamut matrix -> SDR look or clip -> scRGB surface
 
 Pixel inspector (CPU, one pixel):
   native sample -> transfer decode -> gain map -> gamut matrix -> linear value and nits
@@ -97,6 +103,14 @@ Pixel inspector (CPU, one pixel):
 The gain map step applies only to images that have one. The display weighs
 it by the display's headroom; the inspector, the statistics and the
 thumbnails apply all of it, so they read the full HDR picture.
+
+The last step applies only when the window shows SDR: in SDR preview or on
+an SDR display (FR-3.5, FR-3.8). With Highlights in SDR at Tone curve, HDR
+light gets Theia's SDR look, the one the SDR JPEG plugin writes; with Clip,
+or for SDR light, everything above SDR white clips. The look needs the
+image's white, the 99.9th percentile of its mean RGB in Rec. 2020, from
+the statistics, so highlights clip until they arrive. The pixel
+inspector's On screen row goes through the same step.
 
 Luminance scaling depends on the kind of content:
 
@@ -139,10 +153,12 @@ the pixels on screen cannot disagree about what an image means.
   such as a converted file against its original.
 * **Settings:** a view of its own behind the gear at the top bar's right
   end, under the same top bar. Its one section so far is the tools file.
+* **The plugin dialog:** a plugin's or a tool's settings, over any view,
+  with the window dimmed behind it. While it shows, keys go to it alone.
 
 ### Threading
 
-Built in steps 3, 7, 7b and 8.
+Built in steps 3, 7, 7b, 8 and 10b.
 
 * **UI thread.** It runs the event loop, egui and GPU submission, and it never
   decodes or reads files.
@@ -172,7 +188,9 @@ Built in steps 3, 7, 7b and 8.
   stream, reading its lines, and one that waits for the process, checking
   every 100 ms whether Stop was asked. Each new line wakes the UI thread.
   A detached tool gets one thread, which only waits for it to end, so it
-  doesn't linger as a zombie on Linux.
+  doesn't linger as a zombie on Linux. A plugin runs on one thread of its
+  own; it reports each stage as a line, checks Stop between stages, and
+  tone-maps on `rayon`'s threads.
 * **Recycle thread.** It moves images to the system's trash and puts
   them back, one job after another, and wakes the UI thread when each is
   done (FR-4.5). The shell can take a moment, so the window never waits
@@ -181,7 +199,8 @@ Built in steps 3, 7, 7b and 8.
   histograms and statistics in one parallel pass, so they never hold the
   image back; a 4K capture takes about 12 ms. Show as measures again in the
   chosen color. Values are kept in the transfer's units, so moving SDR white
-  needs no new pass.
+  needs no new pass. One histogram, of each pixel's mean RGB in Rec. 2020,
+  is there for the SDR look's white.
 * **Redraws** happen on input, when a decode, thumbnail or measurement
   completes, when the folder changes on disk, and during animations only.
   The viewer does not redraw every frame.
@@ -306,10 +325,11 @@ library tile. Anything more complex is a script the command runs.
 
 * `tools.rs` reads the file (with `toml_edit`, so a problem names its
   line), splits a command into words by its quotes, fills in `${input}`,
-  `${output}`, their parts and `${plugins}` inside each word, and checks
-  the output isn't the image. No shell runs a command, so a path with
-  spaces, `'` or `&` stays one argument. It has no UI, so tests cover it
-  all.
+  `${output}`, their parts, `${plugins}` and a setting's `${key}` inside
+  each word, adds the settings the command doesn't place as `--key value`
+  flags, and checks the output isn't the image. No shell runs a command,
+  so a path with spaces, `'` or `&` stays one argument. It has no UI, so
+  tests cover it all.
 * `runs.rs` starts a prepared tool in the image's folder and follows it on
   the tool threads above. Success is exit 0 with the output written: its
   size, modified time or change time differs from before the run. Stop
@@ -319,11 +339,8 @@ library tile. Anything more complex is a script the command runs.
   they print until they end. Each run gets an empty result file in the
   temporary folder, named in `THEIA_RESULT`, where the tool can write
   `output=<path>` lines; the files named take the place of its output.
-* `plugins.rs` (step 8c) holds Theia's Python plugins, built in, and
-  writes them to `plugins` in the config folder at start, each that
-  differs. They run with uv, keep their choices in `plugins.toml` next
-  to the tools file, and share `theia_plugin`, all in
-  `crates/theia-gui/plugins`. [PLUGINS.md](PLUGINS.md) describes them.
+  A plugin runs through the same runs, as a function on a thread rather
+  than a process, so its notice, Stop and Compare work as a tool's do.
 * `views/tools.rs` draws the Tools menu and the run notices, and
   `views/settings.rs` the Settings view. The app reads the file again
   when it changes on disk, looking at most once a second. When a run is
@@ -333,13 +350,32 @@ library tile. Anything more complex is a script the command runs.
   them. When one is a whole multiple of the other's size, such as an
   upscale, the smaller is scaled up to line them up once both are read.
 
-Started without a tools file, Theia writes one with two hdrshot
-commands, one for the AVIF to keep and one for the Ultra HDR JPEG to
-share, and a third that runs the plugin asking for the Ultra HDR's SDR
-white. Other tools, such as an AI enhancer, are added the same way.
+Started without a tools file, Theia writes one with an hdrshot command
+for the AVIF to keep. Other tools, such as an AI enhancer, are added the
+same way.
+
+### Plugins
+
+Built in steps 10b and 10c (FR-7.5). The plugins themselves are in
+`theia-plugins`: each is a settings page, as data, and a function that
+converts one image. [PLUGINS.md](PLUGINS.md) describes them.
+
+* `builtins.rs` lists the plugins in the Tools menu, gives each its page,
+  its output and the work to run, and writes Copy
+  command's `theia-cli` line, quoted for PowerShell on Windows and for
+  sh elsewhere.
+* `remembered.rs` reads and writes `plugins.toml`: the values last chosen
+  for each plugin and each tool that asks. It keeps sections it no
+  longer reads, such as hdrshot's path from before step 10c.
+* `views/dialog.rs` draws the dialog, for a plugin or for a tool that
+  asks for settings, and holds the page's keys back while it shows.
+* The Python plugins of steps 8c and 8d were removed on 2026-12-12. Tools
+  file lines that run them are left out of the Tools menu, and
+  `${plugins}` still names the folder they were written to.
 
 The config folder (`%APPDATA%\Theia`, `~/.config/theia`) holds
-`library.txt`, `tools.toml`, `plugins.toml` and `plugins`.
+`library.txt`, `tools.toml` and `plugins.toml`, and `plugins` when
+Theia wrote its Python plugins there before step 10b.
 
 ### Move to Recycle Bin
 
@@ -355,15 +391,24 @@ decodes and thumbnails, and the watcher reads the library's place again.
 
 ## Conversion
 
-Theia has no converter. hdrshot (Apache-2.0, Rust) converts JPEG XR captures
-to 10-bit PQ Rec.2020 AVIF for keeping and to Ultra HDR JPEG for sharing, in
-batches, on Windows and Linux. Its accuracy and recommended settings are
-recorded in [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md).
+Theia writes SDR JPEGs itself (`theia-plugins`, step 10b): it decodes with
+its own decoders, tone-maps with `theia-core`'s SDR look, the one SDR
+preview shows, and encodes with `jpeg-encoder`. The viewer and `theia-cli`
+run the same code, so a batch writes the files the dialog would.
 
-The viewer's part is to run hdrshot as an external tool and to check its
-output against the JPEG XR original in the compare view. If Theia ever needs
-its own converter, it would reuse the shared decoders and the CPU color
-reference.
+Theia writes Ultra HDR JPEGs itself too (step 10c). The base is the SDR
+JPEG, made in the same pass, and the gain map, a channel per color, is
+the ratio of the HDR light to the base's, in stops, per pixel or per
+block. `ultra_hdr/container.rs`, adapted from hdrshot's writer
+(Apache-2.0, its notice beside it), puts the two JPEGs in one file with
+MPF, `hdrgm` XMP and ISO 21496-1 metadata, which Theia's own reader
+reads back in the tests.
+
+hdrshot (Apache-2.0, Rust) converts JPEG XR captures to 10-bit PQ Rec.2020
+AVIF for keeping, on Windows and Linux. Its accuracy and recommended
+settings are recorded in [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md).
+The viewer runs it as an external tool, and checks its output against the
+original in the compare view.
 
 ## Format Support
 
@@ -378,9 +423,8 @@ reference.
 
 ## Current Code Versus Target
 
-| Area | Current code | Target | Requirement |
-| --- | --- | --- | --- |
-| SDR preview | Clips at SDR white | A choice of clipping or hdrshot's SDR tone curve | FR-3.8 |
+None since the Python plugins were removed on 2026-12-12. A row goes
+here when a feature is built short of its target.
 
 ## Related Documents
 
@@ -390,8 +434,8 @@ reference.
 * [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md) records conversion
   experiments and tool evaluations.
 * [GPU_MEMORY.md](GPU_MEMORY.md) explains uniform buffer layout rules.
-* [PLUGINS.md](PLUGINS.md) explains writing a plugin and the result file
-  a tool writes.
+* [PLUGINS.md](PLUGINS.md) explains Theia's plugins and adding one, tools
+  that ask for settings, and the result file a tool writes.
 
 COLOR_ENGINE.md and GPU_MEMORY.md predate this architecture. Where they name
 specific fields, file paths or numeric selectors, they may be out of date, and

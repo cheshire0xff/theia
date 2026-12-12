@@ -64,6 +64,16 @@ impl Transfer {
         }
     }
 
+    /// Whether the transfer holds light above SDR white: PQ, HLG and linear
+    /// floats. The SDR transfers end at SDR white, so an SDR display shows
+    /// their images as they are.
+    pub const fn is_hdr(&self) -> bool {
+        matches!(
+            self,
+            Self::Pq | Self::Hlg | Self::Linear | Self::LinearScrgb
+        )
+    }
+
     /// Decode encoded RGB to linear light in the source primaries. Absolute
     /// transfers return linear scRGB units (1.0 is 80 nits); relative ones
     /// return 1.0 for SDR white. `luminance_weights` are the source

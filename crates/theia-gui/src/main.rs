@@ -1,5 +1,6 @@
 mod app;
 mod app_icon;
+mod builtins;
 mod compare;
 mod dirs;
 mod display_info;
@@ -10,8 +11,8 @@ mod indexer;
 mod inspect;
 mod library;
 mod loader;
-mod plugins;
 mod recycle;
+mod remembered;
 mod repaint_loop;
 mod reveal;
 mod runs;

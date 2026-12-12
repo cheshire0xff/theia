@@ -1,8 +1,9 @@
 //! External tools on screen (docs/design/README.md, External Tools): the
 //! Tools menu in the image view's top bar, and the notice each run shows at
-//! the bottom right.
+//! the bottom right. Theia's own plugins come first in the menu (step
+//! 10b), and they and tools that declare settings open the plugin dialog.
 
-use std::path::Path;
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,11 +12,12 @@ use egui::{
     Rect, RectAlign, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
-use super::{Action, Frame};
+use super::{Action, Frame, dialog};
+use crate::builtins::Plugin;
 use crate::folder;
 use crate::icons::Icon;
 use crate::runs::{End, RunView};
-use crate::session::Page;
+use crate::session::{Page, Target};
 use crate::theme::{self, Accent, tone};
 use crate::tools::{self, Tool};
 use crate::widgets;
@@ -30,15 +32,73 @@ pub fn menu_id() -> Id {
     Id::new("tools menu")
 }
 
-/// Run the tool at `index` on the image view's image, as a click in the
-/// menu or its number key does. A tool with a problem doesn't run; its row
-/// says why.
+/// A row of the Tools menu and of the library's right-click menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Entry {
+    Plugin(Plugin),
+    /// A tool, by its place in the tools file.
+    Tool(usize),
+}
+
+/// The menus' rows in order: Theia's own plugins, then the tools, but for
+/// the lines of the Python plugins the built-in ones replace.
+pub fn entries(file: &tools::ToolsFile) -> Vec<Entry> {
+    Plugin::ALL
+        .into_iter()
+        .map(Entry::Plugin)
+        .chain(
+            file.tools
+                .iter()
+                .enumerate()
+                .filter(|(_, tool)| tool.is_listed())
+                .map(|(index, _)| Entry::Tool(index)),
+        )
+        .collect()
+}
+
+/// Do what a row does for `input`: a plugin, or a tool that asks for
+/// settings, opens the dialog; another tool runs. A tool with a problem
+/// does nothing; its row says why.
+pub fn pick(frame: &mut Frame<'_>, entry: Entry, input: PathBuf) {
+    match entry {
+        Entry::Plugin(plugin) => dialog::open(frame, Target::Plugin(plugin), input),
+        Entry::Tool(index) => match frame.tools.tools.get(index) {
+            Some(tool) if tool.can_run() && tool.asks() => {
+                dialog::open(frame, Target::Tool(index), input);
+            }
+            Some(tool) if tool.can_run() => frame.actions.push(Action::RunTool {
+                tool: index,
+                input,
+                values: Default::default(),
+            }),
+            _ => {}
+        },
+    }
+}
+
+/// The menu's row at `index` on the image view's image, as a click in the
+/// menu or its number key does.
 pub fn run(frame: &mut Frame<'_>, index: usize) {
-    if frame.tools.tools.get(index).is_some_and(Tool::can_run)
+    if let Some(entry) = entries(frame.tools).get(index).copied()
         && let Some(input) = frame.session.current()
     {
         let input = input.to_owned();
-        frame.actions.push(Action::RunTool { tool: index, input });
+        pick(frame, entry, input);
+    }
+}
+
+/// A row's name: "SDR JPEG…", or a tool's, with "…" when it asks first.
+pub fn entry_name(file: &tools::ToolsFile, entry: Entry) -> String {
+    match entry {
+        Entry::Plugin(plugin) => format!("{}…", plugin.name()),
+        Entry::Tool(index) => {
+            let tool = &file.tools[index];
+            if tool.asks() {
+                format!("{}…", tool.name)
+            } else {
+                tool.name.clone()
+            }
+        }
     }
 }
 
@@ -55,26 +115,54 @@ pub fn menu_button(ui: &mut Ui, frame: &mut Frame<'_>) {
         .show(|ui| menu(ui, frame));
 }
 
-/// A row per tool in the file's order, each saying where its output goes;
-/// then Edit tools…, which opens Settings.
+/// Theia's own plugins, then a row per tool in the file's order, each
+/// saying where its output goes; then Edit tools…, which opens Settings.
 fn menu(ui: &mut Ui, frame: &mut Frame<'_>) {
     ui.spacing_mut().item_spacing.y = 0.0;
     let accent = frame.accent;
     let file = frame.tools;
     let input = frame.session.current().map(Path::to_owned);
-    if let Some(problem) = &file.problem {
-        note(
-            ui,
-            &format!("The tools file has a problem. {problem}"),
-            tone::WARN,
-        );
-    } else if file.tools.is_empty() {
-        note(ui, "No tools yet: add them to the tools file.", tone::MUTED);
-    }
-    for (index, tool) in file.tools.iter().enumerate() {
-        if tool_row(ui, accent, tool, index, input.as_deref()).clicked() {
+    let entries = entries(file);
+    for (index, entry) in entries.iter().enumerate() {
+        if index == Plugin::ALL.len() {
+            separator(ui);
+            if let Some(problem) = &file.problem {
+                note(
+                    ui,
+                    &format!("The tools file has a problem. {problem}"),
+                    tone::WARN,
+                );
+            }
+        }
+        let clicked = match *entry {
+            Entry::Plugin(plugin) => plugin_row(ui, accent, plugin, index).clicked(),
+            Entry::Tool(tool) => {
+                let name = entry_name(file, *entry);
+                tool_row(
+                    ui,
+                    accent,
+                    &file.tools[tool],
+                    &name,
+                    index,
+                    input.as_deref(),
+                )
+                .clicked()
+            }
+        };
+        if clicked {
             run(frame, index);
             ui.close();
+        }
+    }
+    if entries.len() == Plugin::ALL.len() {
+        separator(ui);
+        match &file.problem {
+            Some(problem) => note(
+                ui,
+                &format!("The tools file has a problem. {problem}"),
+                tone::WARN,
+            ),
+            None => note(ui, "No tools yet: add them to the tools file.", tone::MUTED),
         }
     }
     separator(ui);
@@ -131,7 +219,7 @@ fn where_it_writes(tool: &Tool, input: Option<&Path>) -> String {
     let Some(template) = &tool.output else {
         return "Runs on the image".to_owned();
     };
-    let folder = match input.map(|input| tools::output_for(tool, input)) {
+    let folder = match input.map(|input| tools::output_for(tool, input, &tools::NO_VALUES)) {
         Some(Ok(Some(output))) => match (output.parent(), input.and_then(Path::parent)) {
             (Some(folder), Some(base)) => match folder.strip_prefix(base) {
                 Ok(inside) if inside.as_os_str().is_empty() => "the image's folder".to_owned(),
@@ -145,22 +233,90 @@ fn where_it_writes(tool: &Tool, input: Option<&Path>) -> String {
     format!("Writes to {folder}")
 }
 
-/// A 52 px row: the name, where it writes or its problem, an icon for a
-/// tool with its own window, and its number key.
+/// A built-in plugin's row: its name, where it writes, and its number key.
+fn plugin_row(ui: &mut Ui, accent: Accent, plugin: Plugin, index: usize) -> Response {
+    let key = index + 1;
+    menu_row(
+        ui,
+        accent,
+        MenuRow {
+            name: &format!("{}…", plugin.name()),
+            under: &format!("Writes to {}{MAIN_SEPARATOR}", plugin.folder()),
+            under_color: tone::MUTED,
+            key: Some(key),
+            detached: false,
+            hint: &format!("Choose its settings, then convert ({key})"),
+            can_run: true,
+        },
+    )
+}
+
+/// What a menu row shows.
+struct MenuRow<'a> {
+    name: &'a str,
+    under: &'a str,
+    under_color: Color32,
+    /// Its number key, 1 to 9.
+    key: Option<usize>,
+    detached: bool,
+    hint: &'a str,
+    can_run: bool,
+}
+
+/// A tool's row.
 fn tool_row(
     ui: &mut Ui,
     accent: Accent,
     tool: &Tool,
+    name: &str,
     index: usize,
     input: Option<&Path>,
 ) -> Response {
+    let key = (index < 9).then_some(index + 1);
+    let (under, under_color) = match &tool.problem {
+        Some(problem) => (format!("Can't run: {problem}"), tone::WARN),
+        None => (where_it_writes(tool, input), tone::MUTED),
+    };
+    let hint = match (&tool.problem, input) {
+        (Some(problem), _) => problem.clone(),
+        (None, _) if tool.asks() => "Choose its settings, then run it".to_owned(),
+        (None, Some(_)) if tool.detached => "Starts it and leaves it running".to_owned(),
+        (None, Some(input)) => match tools::output_for(tool, input, &tools::NO_VALUES) {
+            Ok(Some(output)) => output.display().to_string(),
+            Ok(None) => tool.command.clone(),
+            Err(problem) => problem,
+        },
+        (None, None) => tool.command.clone(),
+    };
+    let hint = match key {
+        Some(key) => format!("{hint} ({key})"),
+        None => hint,
+    };
+    menu_row(
+        ui,
+        accent,
+        MenuRow {
+            name,
+            under: &under,
+            under_color,
+            key,
+            detached: tool.detached,
+            hint: &hint,
+            can_run: tool.can_run(),
+        },
+    )
+}
+
+/// A 52 px row: the name, where it writes or its problem, an icon for a
+/// tool with its own window, and its number key.
+fn menu_row(ui: &mut Ui, accent: Accent, row: MenuRow<'_>) -> Response {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(vec2(width, 52.0), Sense::click());
     if response.hovered() {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(4), tone::HOVER);
     }
-    let key = (index < 9).then(|| (index + 1).to_string());
+    let key = row.key.filter(|key| *key <= 9).map(|key| key.to_string());
     let mut right = rect.right() - 10.0;
     if let Some(key) = &key {
         let cap = Rect::from_min_size(
@@ -182,7 +338,7 @@ fn tool_row(
         );
         right = cap.left() - 12.0;
     }
-    if tool.detached {
+    if row.detached {
         Icon::OwnWindow.paint(
             ui,
             Rect::from_center_size(pos2(right - 8.0, rect.center().y), Vec2::splat(16.0)),
@@ -193,7 +349,7 @@ fn tool_row(
     let text_width = right - rect.left() - 12.0;
     let name = truncated(
         ui,
-        &tool.name,
+        row.name,
         theme::text(theme::BODY),
         tone::TEXT,
         text_width,
@@ -203,11 +359,8 @@ fn tool_row(
         name,
         tone::TEXT,
     );
-    let (under, color) = match &tool.problem {
-        Some(problem) => (format!("Can't run: {problem}"), tone::WARN),
-        None => (where_it_writes(tool, input), tone::MUTED),
-    };
-    let under = truncated(ui, &under, theme::text(theme::SMALL), color, text_width);
+    let color = row.under_color;
+    let under = truncated(ui, row.under, theme::text(theme::SMALL), color, text_width);
     ui.painter().galley(
         pos2(rect.left() + 12.0, rect.center().y + 2.0),
         under,
@@ -221,22 +374,8 @@ fn tool_row(
             StrokeKind::Inside,
         );
     }
-    let hint = match (&tool.problem, input) {
-        (Some(problem), _) => problem.clone(),
-        (None, Some(_)) if tool.detached => "Starts it and leaves it running".to_owned(),
-        (None, Some(input)) => match tools::output_for(tool, input) {
-            Ok(Some(output)) => output.display().to_string(),
-            Ok(None) => tool.command.clone(),
-            Err(problem) => problem,
-        },
-        (None, None) => tool.command.clone(),
-    };
-    let hint = match key {
-        Some(key) => format!("{hint} ({key})"),
-        None => hint,
-    };
-    let response = response.on_hover_text(hint);
-    if tool.can_run() {
+    let response = response.on_hover_text(row.hint);
+    if row.can_run {
         response.on_hover_cursor(CursorIcon::PointingHand)
     } else {
         response
@@ -361,6 +500,11 @@ fn heading(run: &RunView) -> Heading {
             input,
             Some((Icon::Failed, tone::ERROR)),
             format!("{} didn't run", run.name),
+        ),
+        Some(End::Error(_)) => (
+            input,
+            Some((Icon::Failed, tone::ERROR)),
+            format!("{} failed", run.name),
         ),
     };
     Heading {
@@ -492,8 +636,13 @@ fn notice(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, width: f32) {
                     last_line(ui, &run.last_line, inner);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let hint = if run.built_in {
+                        "Stop converting"
+                    } else {
+                        "End the tool's process"
+                    };
                     if widgets::text_button(ui, accent, "Stop", None)
-                        .on_hover_text("End the tool's process")
+                        .on_hover_text(hint)
                         .clicked()
                     {
                         frame.actions.push(Action::StopRun(run.id));
@@ -541,7 +690,7 @@ fn notice(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, width: f32) {
                     copy_output(ui, frame, run);
                 }
             }
-            Some(End::NotStarted(why)) => error_box(ui, why, inner),
+            Some(End::NotStarted(why) | End::Error(why)) => error_box(ui, why, inner),
         }
     });
 }
@@ -696,6 +845,7 @@ mod tests {
             errors: String::new(),
             printed_any: false,
             end,
+            built_in: false,
         }
     }
 
@@ -736,6 +886,8 @@ mod tests {
             detached,
             line: None,
             problem: None,
+            settings: Vec::new(),
+            superseded: None,
         };
         let input = PathBuf::from("shots").join("a.jxr");
         let input = std::path::absolute(input).unwrap();
@@ -793,17 +945,17 @@ mod tests {
             tools: &crate::tools::ToolsFile,
             key: Option<egui::Key>,
         ) -> Vec<Action> {
+            let events = key.map(press).into_iter().collect();
+            self.events(session, tools, events)
+        }
+
+        fn events(
+            &mut self,
+            session: &mut crate::session::Session,
+            tools: &crate::tools::ToolsFile,
+            events: Vec<egui::Event>,
+        ) -> Vec<Action> {
             self.time += 0.1;
-            let events = key
-                .map(|key| egui::Event::Key {
-                    key,
-                    physical_key: None,
-                    pressed: true,
-                    repeat: false,
-                    modifiers: egui::Modifiers::NONE,
-                })
-                .into_iter()
-                .collect();
             let input = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1440.0, 900.0))),
                 time: Some(self.time),
@@ -832,6 +984,16 @@ mod tests {
         }
     }
 
+    fn press(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
     /// While a tool runs, only its notice's spinner asks for frames, so the
     /// repaint loop's watch takes them for waiting and doesn't warn.
     #[test]
@@ -853,21 +1015,29 @@ mod tests {
         );
     }
 
-    /// T opens the Tools menu and a number runs that tool on the image; a
-    /// tool with a problem doesn't run. Esc closes the menu, staying in the
-    /// image view.
+    /// T opens the Tools menu. 1 and 2 open the dialogs of Theia's own
+    /// plugins, and the tools follow from 3: a number runs that tool on the
+    /// image, or opens its dialog when it asks for settings. A tool with a
+    /// problem doesn't run. Esc closes the menu, staying in the image view.
     #[test]
     fn t_then_a_number_runs_a_tool() {
         use egui::Key;
 
+        use crate::builtins::Plugin;
+
         let exe = std::env::current_exe().unwrap();
         let tools = crate::tools::ToolsFile::parse(&format!(
             "[[tool]]\nname = \"Missing\"\ncommand = \"theia-no-such-program ${{input}}\"\n\n\
-             [[tool]]\nname = \"Here\"\ncommand = '\"{}\" ${{input}}'\n",
+             [[tool]]\nname = \"Old\"\ncommand = \"uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}\"\n\n\
+             [[tool]]\nname = \"Here\"\ncommand = '\"{0}\" ${{input}}'\n\n\
+             [[tool]]\nname = \"Asks\"\ncommand = '\"{0}\" ${{input}}'\n\
+             [[tool.setting]]\nkey = \"scale\"\ndefault = 2\nmin = 1\nmax = 4\n",
             exe.display()
         ));
         assert!(!tools.tools[0].can_run());
-        assert!(tools.tools[1].can_run(), "{:?}", tools.tools[1].problem);
+        assert!(!tools.tools[1].is_listed(), "the Python plugin's line");
+        assert!(tools.tools[2].can_run(), "{:?}", tools.tools[2].problem);
+        assert!(tools.tools[3].asks(), "{:?}", tools.tools[3].problem);
         let input = PathBuf::from("shots").join("a.jxr");
         let mut session = crate::session::Session::new(theia_core::color::Viewing::default());
         session.files = vec![input.clone()];
@@ -875,7 +1045,17 @@ mod tests {
         let mut views = Views::new();
         let ran = |actions: &[Action]| {
             actions.iter().find_map(|action| match action {
-                Action::RunTool { tool, input } => Some((*tool, input.clone())),
+                Action::RunTool {
+                    tool,
+                    input,
+                    values,
+                } => Some((*tool, input.clone(), values.clone())),
+                _ => None,
+            })
+        };
+        let plugin_ran = |actions: &[Action]| {
+            actions.iter().find_map(|action| match action {
+                Action::RunPlugin { plugin, values, .. } => Some((*plugin, values.clone())),
                 _ => None,
             })
         };
@@ -885,22 +1065,139 @@ mod tests {
 
         views.frame(&mut session, &tools, Some(Key::T));
         assert!(Popup::is_id_open(&views.ctx, menu_id()));
-        let actions = views.frame(&mut session, &tools, Some(Key::Num1));
+        let actions = views.frame(&mut session, &tools, Some(Key::Num3));
         assert_eq!(ran(&actions), None, "a tool with a problem doesn't run");
         assert!(!Popup::is_id_open(&views.ctx, menu_id()));
 
         views.frame(&mut session, &tools, Some(Key::T));
-        let actions = views.frame(&mut session, &tools, Some(Key::Num2));
-        assert_eq!(ran(&actions), Some((1, input)));
+        let actions = views.frame(&mut session, &tools, Some(Key::Num4));
+        assert_eq!(ran(&actions), Some((2, input.clone(), Default::default())));
         assert!(!Popup::is_id_open(&views.ctx, menu_id()));
+
+        // 1: SDR JPEG's dialog, at its defaults; Enter converts.
+        views.frame(&mut session, &tools, Some(Key::T));
+        views.frame(&mut session, &tools, Some(Key::Num1));
+        let dialog = session.dialog.as_ref().expect("the dialog");
+        assert_eq!(dialog.target, Target::Plugin(Plugin::SdrJpeg));
+        assert_eq!(dialog.input, input);
+        views.frame(&mut session, &tools, None);
+        let actions = views.frame(&mut session, &tools, Some(Key::Enter));
+        let (plugin, values) = plugin_ran(&actions).expect("it converts");
+        assert_eq!(plugin, Plugin::SdrJpeg);
+        assert_eq!(
+            values,
+            theia_plugins::sdr_jpeg::Settings::default().values()
+        );
+        assert!(session.dialog.is_none());
+
+        // 2: Ultra HDR's. Esc closes it and stays in the image view; Enter
+        // converts, at its defaults.
+        views.frame(&mut session, &tools, Some(Key::T));
+        views.frame(&mut session, &tools, Some(Key::Num2));
+        assert_eq!(
+            session.dialog.as_ref().map(|dialog| dialog.target),
+            Some(Target::Plugin(Plugin::UltraHdr))
+        );
+        views.frame(&mut session, &tools, Some(Key::Escape));
+        assert!(session.dialog.is_none());
+        assert_eq!(session.page, Page::Image);
+        views.frame(&mut session, &tools, Some(Key::T));
+        views.frame(&mut session, &tools, Some(Key::Num2));
+        views.frame(&mut session, &tools, None);
+        let actions = views.frame(&mut session, &tools, Some(Key::Enter));
+        assert_eq!(
+            plugin_ran(&actions),
+            Some((
+                Plugin::UltraHdr,
+                theia_plugins::ultra_hdr::Settings::default().values()
+            ))
+        );
+        assert!(session.dialog.is_none());
+
+        // 5: the tool that asks, at its default.
+        views.frame(&mut session, &tools, Some(Key::T));
+        views.frame(&mut session, &tools, Some(Key::Num5));
+        assert_eq!(
+            session.dialog.as_ref().map(|dialog| dialog.target),
+            Some(Target::Tool(3))
+        );
+        let actions = views.frame(&mut session, &tools, Some(Key::Enter));
+        assert_eq!(
+            ran(&actions),
+            Some((
+                3,
+                input.clone(),
+                theia_plugins::Values::from([("scale".to_owned(), 2)])
+            ))
+        );
 
         views.frame(&mut session, &tools, Some(Key::T));
         views.frame(&mut session, &tools, Some(Key::Escape));
         assert!(!Popup::is_id_open(&views.ctx, menu_id()));
         assert_eq!(session.page, Page::Image);
-        // Without the menu, 2 runs nothing.
-        let actions = views.frame(&mut session, &tools, Some(Key::Num2));
+        // Without the menu, 4 runs nothing.
+        let actions = views.frame(&mut session, &tools, Some(Key::Num4));
         assert_eq!(ran(&actions), None);
+    }
+
+    /// A value typed in the dialog counts once it is in range, and the keys
+    /// typed don't reach the page under it: S doesn't turn on SDR preview.
+    #[test]
+    fn the_dialog_takes_typed_values_and_keeps_keys_from_the_page() {
+        use egui::{Event, Key};
+
+        use crate::builtins::Plugin;
+
+        let tools = crate::tools::ToolsFile::default();
+        let input = PathBuf::from("shots").join("a.jxr");
+        let mut session = crate::session::Session::new(theia_core::color::Viewing::default());
+        session.files = vec![input.clone()];
+        session.page = Page::Image;
+        let mut views = Views::new();
+        views.frame(&mut session, &tools, None);
+        views.frame(&mut session, &tools, Some(Key::T));
+        views.frame(&mut session, &tools, Some(Key::Num1));
+        views.frame(&mut session, &tools, None);
+        let field = egui::Id::new(("plugin dialog value", "quality"));
+        views.ctx.memory_mut(|memory| memory.request_focus(field));
+        views.frame(&mut session, &tools, None);
+        views.events(
+            &mut session,
+            &tools,
+            vec![
+                press(Key::Backspace),
+                press(Key::Backspace),
+                Event::Text("8".to_owned()),
+            ],
+        );
+        // 8 is in range, so it counts already.
+        assert_eq!(session.dialog.as_ref().unwrap().values["quality"], 8);
+        views.events(
+            &mut session,
+            &tools,
+            vec![press(Key::S), Event::Text("0s".to_owned())],
+        );
+        assert!(!session.viewing.sdr_preview, "S went to the field");
+        let dialog = session.dialog.as_ref().unwrap();
+        assert_eq!(dialog.texts["quality"], "80s");
+        assert_eq!(dialog.values["quality"], 8, "80s is no value");
+        views.events(&mut session, &tools, vec![press(Key::Backspace)]);
+        let actions = views.frame(&mut session, &tools, Some(Key::Enter));
+        let values = actions
+            .iter()
+            .find_map(|action| match action {
+                Action::RunPlugin {
+                    plugin: Plugin::SdrJpeg,
+                    values,
+                    ..
+                } => Some(values.clone()),
+                _ => None,
+            })
+            .expect("Enter converts");
+        assert_eq!(values["quality"], 80);
+        // Out of the dialog, S is SDR preview again.
+        views.frame(&mut session, &tools, Some(Key::S));
+        assert!(session.viewing.sdr_preview);
     }
 
     /// Esc in Settings goes back to where it was opened from.

@@ -12,7 +12,7 @@
 body{margin:0}
 </style>
 </helmet>
-<div style="height: 100vh; display: flex; flex-direction: column; background: #0b0b0b; color: #ffffff; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px; overflow: hidden">
+<div style="position: relative; height: 100vh; display: flex; flex-direction: column; background: #0b0b0b; color: #ffffff; font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; font-size: 14px; overflow: hidden">
 
   <header style="min-height: 56px; flex-shrink: 0; box-sizing: border-box; padding: 0 12px 0 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
     <nav aria-label="Views" style="height: 56px; display: flex">
@@ -45,7 +45,7 @@ body{margin:0}
         </button>
       </sc-if>
       <sc-if value="{{sdrChip}}" hint-placeholder-val="{{false}}">
-        <span style="height: 28px; border-radius: 14px; padding: 0 12px; background: rgba(64, 172, 255, 0.14); color: #40acff; font-weight: 600; display: flex; align-items: center; white-space: nowrap">SDR preview</span>
+        <span style="height: 28px; border-radius: 14px; padding: 0 12px; background: rgba(64, 172, 255, 0.14); color: #40acff; font-weight: 600; display: flex; align-items: center; white-space: nowrap">{{sdrChipText}}</span>
       </sc-if>
       <sc-if value="{{barNow}}" hint-placeholder-val="{{true}}">
         <span style="width: 1px; height: 24px; background: #2b2b2b; margin: 0 4px"></span>
@@ -74,7 +74,7 @@ body{margin:0}
       </sc-if>
 
       <span style="width: 1px; height: 24px; background: #2b2b2b; margin: 0 4px"></span>
-      <button type="button" onClick="{{toggleSdr}}" aria-pressed="{{sdrPressed}}" aria-label="SDR preview (S)" title="SDR preview (S)" style="width: 40px; height: 40px; border: 0; border-radius: 4px; background: {{sdrBg}}; color: {{sdrColor}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
+      <button type="button" onClick="{{toggleSdr}}" aria-pressed="{{sdrPressed}}" aria-label="{{sdrHint}}" title="{{sdrHint}}" style="width: 40px; height: 40px; border: 0; border-radius: 4px; background: {{sdrBg}}; color: {{sdrColor}}; display: flex; align-items: center; justify-content: center; cursor: pointer">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 4h.01"></path><path d="M20 12h.01"></path><path d="M12 20h.01"></path><path d="M4 12h.01"></path><path d="M17.657 6.343h.01"></path><path d="M17.657 17.657h.01"></path><path d="M6.343 17.657h.01"></path><path d="M6.343 6.343h.01"></path></svg>
       </button>
       <button type="button" onClick="{{toggleMark}}" aria-pressed="{{markPressed}}" aria-label="{{markHint}}" title="{{markHint}}" style="width: 40px; height: 40px; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer">
@@ -91,6 +91,18 @@ body{margin:0}
         </button>
         <sc-if value="{{menuOpen}}" hint-placeholder-val="{{false}}">
           <div role="menu" aria-label="Tools" style="position: absolute; top: 48px; right: 0; z-index: 10; width: 400px; box-sizing: border-box; padding: 6px; border: 1px solid #2b2b2b; border-radius: 8px; background: #1c1c1c; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); display: flex; flex-direction: column">
+            <sc-if value="{{builtIns}}" hint-placeholder-val="{{false}}">
+              <sc-for list="{{builtInRows}}" as="t" hint-placeholder-count="2">
+                <button type="button" role="menuitem" onClick="{{t.run}}" title="{{t.hint}}" style="height: 52px; flex-shrink: 0; box-sizing: border-box; padding: 0 10px 0 12px; border: 0; border-radius: 4px; background: {{t.bg}}; color: #ffffff; font: inherit; text-align: left; display: flex; align-items: center; gap: 12px; cursor: pointer">
+                  <span style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                    <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{t.name}}</span>
+                    <span style="font-size: 13px; color: #c4c4c4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{t.where}}</span>
+                  </span>
+                  <span aria-hidden="true" style="min-width: 22px; height: 22px; flex-shrink: 0; box-sizing: border-box; padding: 0 6px; border: 1px solid #2b2b2b; border-radius: 4px; color: #c4c4c4; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 12px; display: flex; align-items: center; justify-content: center">{{t.key}}</span>
+                </button>
+              </sc-for>
+              <span style="height: 1px; margin: 6px 0; background: #2b2b2b"></span>
+            </sc-if>
             <sc-for list="{{toolRows}}" as="t" hint-placeholder-count="6">
               <button type="button" role="menuitem" onClick="{{t.run}}" title="{{t.hint}}" style="height: 52px; flex-shrink: 0; box-sizing: border-box; padding: 0 10px 0 12px; border: 0; border-radius: 4px; background: {{t.bg}}; color: #ffffff; font: inherit; text-align: left; display: flex; align-items: center; gap: 12px; cursor: pointer">
                 <span style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
@@ -556,6 +568,18 @@ body{margin:0}
                 </button>
               </div>
 
+              <div style="display: flex; flex-direction: column; gap: 6px">
+                <div style="display: flex; align-items: center; gap: 12px">
+                  <span id="sdr-look-label" style="flex-grow: 1">Highlights in SDR</span>
+                  <div role="group" aria-labelledby="sdr-look-label" style="display: flex; gap: 4px">
+                    <sc-for list="{{looks}}" as="lk" hint-placeholder-count="2">
+                      <button type="button" aria-pressed="{{lk.pressed}}" onClick="{{lk.pick}}" title="{{lk.hint}}" style="height: 26px; box-sizing: border-box; padding: 0 10px; border-radius: 4px; border: 1px solid {{lk.border}}; background: {{lk.bg}}; color: {{lk.color}}; font: inherit; font-size: 13px; font-weight: {{lk.weight}}; cursor: pointer">{{lk.label}}</button>
+                    </sc-for>
+                  </div>
+                </div>
+                <span style="font-size: 13px; color: #c4c4c4">{{lookNote}}</span>
+              </div>
+
               <div style="display: flex; align-items: center; gap: 16px">
                 <div style="flex-grow: 1; display: flex; flex-direction: column; gap: 2px">
                   <span id="full-gain-label">Full gain map</span>
@@ -587,9 +611,82 @@ body{margin:0}
       </aside>
     </sc-if>
   </div>
+
+  <sc-if value="{{dialogShown}}" hint-placeholder-val="{{false}}">
+    <div style="position: absolute; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center">
+      <section role="dialog" aria-modal="true" aria-labelledby="dialog-title" style="width: 480px; max-width: calc(100% - 32px); max-height: calc(100% - 32px); overflow-y: auto; box-sizing: border-box; padding: 20px 24px 20px; border: 1px solid #2b2b2b; border-radius: 8px; background: #0b0b0b; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.7); display: flex; flex-direction: column; gap: 20px">
+        <div style="display: flex; align-items: flex-start; gap: 12px">
+          <div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+            <h2 id="dialog-title" style="margin: 0; font-size: 20px; font-weight: 600">{{dialog.title}}</h2>
+            <span title="{{dialog.fromFull}}" style="font-size: 13px; color: #c4c4c4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{dialog.from}}</span>
+          </div>
+          <button type="button" onClick="{{closeDialog}}" aria-label="Cancel (Esc)" title="Cancel (Esc)" style="width: 28px; height: 28px; flex-shrink: 0; margin: -2px -8px 0 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+          </button>
+        </div>
+
+        <sc-if value="{{dialog.hasProgram}}" hint-placeholder-val="{{false}}">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <label for="program">hdrshot</label>
+            <div style="display: flex; align-items: center; gap: 8px">
+              <input id="program" value="{{dialog.programPath}}" placeholder="hdrshot-cli's full path" spellcheck="false" style="flex-grow: 1; min-width: 0; height: 34px; box-sizing: border-box; padding: 0 12px; border: {{dialog.programBorder}}; border-radius: 4px; background: #1c1c1c; color: #ffffff; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; outline: none">
+              <button type="button" onClick="{{browseProgram}}" title="Pick hdrshot-cli's file" style="height: 34px; flex-shrink: 0; padding: 0 8px; border: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Browse…</button>
+            </div>
+            <span style="font-size: 13px; color: {{dialog.programColor}}; line-height: 18px">{{dialog.programNote}}</span>
+          </div>
+        </sc-if>
+
+        <sc-for list="{{dialog.fields}}" as="f" hint-placeholder-count="3">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <div style="display: flex; align-items: center; gap: 12px">
+              <label for="{{f.id}}" style="flex-grow: 1">{{f.label}}</label>
+              <span style="display: flex; align-items: center; gap: 6px">
+                <input aria-label="{{f.label}}, typed" value="{{f.value}}" onChange="{{f.type}}" spellcheck="false" style="width: 64px; height: 28px; box-sizing: border-box; padding: 0 8px; border: 0; border-radius: 4px; background: #1c1c1c; color: #ffffff; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; text-align: right; outline: none">
+                <span style="min-width: 30px; color: #c4c4c4; font-size: 13px">{{f.unit}}</span>
+              </span>
+            </div>
+            <div style="position: relative; height: 20px">
+              <div style="position: absolute; left: 0; right: 0; top: 9px; height: 2px; border-radius: 1px; background: #3c3c3c"></div>
+              <div style="position: absolute; left: 0; width: {{f.percent}}%; top: 9px; height: 2px; border-radius: 1px; background: #40acff"></div>
+              <div style="position: absolute; left: calc({{f.percent}}% - 9px); top: 1px; width: 18px; height: 18px; border-radius: 9px; background: #40acff"></div>
+              <input id="{{f.id}}" type="range" min="0" max="1000" step="1" value="{{f.position}}" onChange="{{f.slide}}" title="{{f.hint}}" style="position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer">
+            </div>
+            <sc-if value="{{f.hasNote}}" hint-placeholder-val="{{true}}">
+              <span style="font-size: 13px; color: #c4c4c4; line-height: 18px">{{f.note}}</span>
+            </sc-if>
+          </div>
+        </sc-for>
+
+        <div style="padding: 10px 12px; border-radius: 4px; background: #151515; display: flex; flex-direction: column; gap: 4px">
+          <span style="font-size: 13px; color: #c4c4c4">{{dialog.writes}}</span>
+          <span title="{{dialog.outputFull}}" style="font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; line-height: 18px; overflow-wrap: anywhere">{{dialog.outputName}}</span>
+          <sc-if value="{{dialog.exists}}" hint-placeholder-val="{{false}}">
+            <span style="font-size: 13px; color: #c4c4c4">Already there, from an earlier run: {{dialog.action}} writes it again.</span>
+          </sc-if>
+          <sc-if value="{{dialog.isTool}}" hint-placeholder-val="{{false}}">
+            <span style="margin-top: 6px; font-size: 13px; color: #c4c4c4">Added to its command</span>
+            <span style="color: #40acff; font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; line-height: 18px; overflow-wrap: anywhere">{{dialog.adds}}</span>
+          </sc-if>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 8px">
+          <sc-if value="{{dialog.copies}}" hint-placeholder-val="{{true}}">
+            <button type="button" onClick="{{copyCommand}}" title="{{dialog.copyHint}}" style="height: 34px; padding: 0 8px; margin-left: -8px; border: 0; background: transparent; color: #40acff; font: inherit; display: flex; align-items: center; gap: 6px; cursor: pointer">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>
+              {{dialog.copyLabel}}
+            </button>
+          </sc-if>
+          <button type="button" onClick="{{resetDialog}}" title="{{dialog.resetHint}}" style="height: 34px; padding: 0 8px; border: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Reset</button>
+          <span style="flex-grow: 1"></span>
+          <button type="button" onClick="{{closeDialog}}" title="Close without running (Esc)" style="height: 34px; padding: 0 8px; border: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Cancel</button>
+          <button type="button" onClick="{{runDialog}}" aria-disabled="{{dialog.blocked}}" title="{{dialog.actionHint}}" style="height: 34px; box-sizing: border-box; padding: 0 20px; border: 0; border-radius: 4px; background: {{dialog.actionBg}}; color: {{dialog.actionColor}}; font: inherit; font-weight: 600; cursor: {{dialog.actionCursor}}">{{dialog.action}}</button>
+        </div>
+      </section>
+    </div>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"detailsOpen":{"editor":"boolean","default":false},"marked":{"editor":"int","default":0,"min":0,"max":8},"image":{"editor":"int","default":0,"min":0,"max":3},"tab":{"editor":"enum","options":["Inspect","Image","Viewing"],"default":"Inspect"},"tools":{"editor":"enum","options":["none","menu","running","done","failed"],"default":"none"},"sdrOn":{"editor":"boolean","default":false},"bar":{"editor":"enum","options":["now","calm"],"default":"now"},"trash":{"editor":"enum","options":["off","on","moved"],"default":"on"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"detailsOpen":{"editor":"boolean","default":false},"marked":{"editor":"int","default":0,"min":0,"max":8},"image":{"editor":"int","default":0,"min":0,"max":3},"tab":{"editor":"enum","options":["Inspect","Image","Viewing"],"default":"Inspect"},"tools":{"editor":"enum","options":["none","menu","running","done","failed","sdr-jpeg","ultra-hdr","no-hdrshot","upscale"],"default":"none"},"builtIns":{"editor":"boolean","default":false},"sdrOn":{"editor":"boolean","default":false},"sdrLook":{"editor":"enum","options":["Tone curve","Clip"],"default":"Tone curve"},"bar":{"editor":"enum","options":["now","calm"],"default":"now"},"trash":{"editor":"enum","options":["off","on","moved"],"default":"on"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const accent = '#40acff';
@@ -640,6 +737,8 @@ class Component extends DCLogic {
         gamut: 'Image, Rec. 2020', pixelXy: [0.468, 0.402],
         shape: hdrShape, shifts: [0.08, 0, -0.22], cap: Math.log10(1481),
         stats: { min: [0, 0, 0], avg: [0.7287, 0.6198, 0.5913], max: [18.512, 18.297, 17.904] },
+        // The 99.9th percentile of mean RGB in Rec. 2020, which sets the tone curve's white.
+        topNits: 1240,
         outside: '0.9%', float: false
       },
       {
@@ -652,6 +751,7 @@ class Component extends DCLogic {
         gamut: 'Image, sRGB primaries, values beyond', pixelXy: [0.468, 0.402],
         shape: hdrShape, shifts: [0.08, 0, -0.22], cap: Math.log10(1488),
         stats: { min: [-0.0213, -0.0041, -0.0087], avg: [0.8285, 0.5960, 0.5817], max: [18.877, 18.226, 17.889] },
+        topNits: 1252,
         outside: '1.1%', float: true
       },
       {
@@ -666,6 +766,7 @@ class Component extends DCLogic {
         gamut: 'Image, Display P3', pixelXy: [0.262, 0.318],
         shape: gainShape, shifts: [-0.25, 0.02, 0.08],
         stats: { min: [0, 0, 0], avg: [0.2410, 0.2991, 0.3655], max: [3.1250, 3.4102, 3.6875] },
+        topNits: 610,
         outside: '0.3%', float: false
       },
       {
@@ -687,6 +788,8 @@ class Component extends DCLogic {
     const open = this.state.open ?? (this.props.detailsOpen ?? false);
     const zoom = this.state.zoom ?? 'fit';
     const sdr = this.state.sdr ?? (this.props.sdrOn ?? false);
+    // Highlights in SDR, for SDR preview and SDR displays: Theia's SDR look (the default), or clipped at SDR white.
+    const look = this.state.look ?? (this.props.sdrLook ?? 'Tone curve');
     // A calmer top bar, parked on 2026-12-06 (the bar stays as it is for now): Previous and Next move onto the image's edges,
     // Fit and 1:1 become one zoom button, and the lit SDR toggle replaces the SDR preview chip.
     const calm = (this.props.bar ?? 'now') === 'calm';
@@ -717,7 +820,25 @@ class Component extends DCLogic {
     const weight = !raw.gainMap ? 1 : sdr ? 0 : fullGain ? 1 : Math.min(Math.max(headroomStops / raw.capacity, 0), 1);
     const shown = raw.gainMap ? code.map(srgbDecode).map((base, c) => base * Math.pow(raw.linear[c] / base, weight)) : raw.linear;
     let screen = raw.space.toScrgb.map((row) => dot(shown, row) * (unit / 80) * gain);
-    if (sdr) screen = screen.map((v) => Math.min(Math.max(v, 0), white / 80));
+    // Tone curve: mpv's Hable, driven by mean RGB in Rec. 2020, white at the image's brightest 0.1% (capped at 800 nits),
+    // then bright colors fade toward the curve per channel. SDR images, and gain-map images showing their SDR base, clip.
+    const toRec2020 = [[0.6274, 0.3293, 0.0433], [0.0691, 0.9195, 0.0114], [0.0164, 0.0880, 0.8956]];
+    const hable = (x) => (x * (0.15 * x + 0.05) + 0.004) / (x * (0.15 * x + 0.5) + 0.06) - 0.02 / 0.3;
+    const showsBase = raw.gainMap && !fullGain;
+    const hdrContent = raw.absolute || (raw.gainMap && fullGain);
+    const toneCurve = look === 'Tone curve' && hdrContent;
+    const lookWhiteNits = raw.topNits ? Math.min(Math.max(raw.topNits, white / gain), 800) : 800;
+    if (sdr && toneCurve) {
+      const x = toRec2020.map((row) => dot(screen.map((v) => v * 80 / white), row));
+      const peak = lookWhiteNits * gain / white;
+      const n = Math.max((x[0] + x[1] + x[2]) / 3, 1e-9);
+      const scaled = x.map((v) => v * (hable(n) / hable(peak)) / n);
+      const w = Math.pow(Math.min(Math.max(0.285 * (Math.max(...scaled) - 0.289), 0), 1), 0.903);
+      const mapped = scaled.map((v, c) => Math.min(Math.max(v * (1 - w) + (hable(x[c]) / hable(peak)) * w, 0), 1));
+      screen = REC2020.toScrgb.map((row) => Math.min(Math.max(dot(mapped, row), 0), 1) * white / 80);
+    } else if (sdr) {
+      screen = screen.map((v) => Math.min(Math.max(v, 0), white / 80));
+    }
     const px = {
       code: { r: codeText(code[0]), g: codeText(code[1]), b: codeText(code[2]) },
       linear: { r: num(raw.linear[0]), g: num(raw.linear[1]), b: num(raw.linear[2]), nits: nitsText(sourceNits) },
@@ -891,6 +1012,19 @@ class Component extends DCLogic {
     const zooms = [['fit', 'Fit', 'Fit to window (F)'], ['1:1', '1:1', 'Actual pixels (1)']].map(([key, label, hint]) => ({
       label, hint, ...segmented(key === zoom), pick: () => this.setState({ zoom: key })
     }));
+    const looks = [['Tone curve', 'Highlights roll off to white, as in Theia\'s SDR JPEGs (Shift+S)'], ['Clip', 'Nothing above SDR white: what an SDR screen loses (Shift+S)']].map(([label, hint]) => ({
+      label, hint, ...segmented(label === look), pick: () => this.setState({ look: label })
+    }));
+    const grouped = (v) => Math.round(v).toLocaleString('en-US');
+    const lookNote = look === 'Clip'
+      ? 'Everything above SDR white shows as white, so you see which highlights SDR loses. Also on an SDR display.'
+      : showsBase
+        ? 'Gain-map images show their own SDR image, as an SDR screen does. With Full gain map, their HDR picture is tone-mapped.'
+        : !hdrContent
+          ? 'SDR images show as they are. HDR images roll off to white, as in Theia\'s SDR JPEGs.'
+          : raw.topNits > 800
+            ? 'Highlights roll off to white, as in Theia\'s SDR JPEGs. White is the 800-nit cap: this image\'s brightest 0.1% starts at ' + grouped(raw.topNits) + ' nits. Also on an SDR display.'
+            : 'Highlights roll off to white, as in Theia\'s SDR JPEGs. White is ' + grouped(lookWhiteNits) + ' nits, where this image\'s brightest 0.1% starts. Also on an SDR display.';
     const scales = ['Linear', 'Log'].map((label) => ({
       label, ...segmented(label === scale), pick: () => this.setState({ scale: label })
     }));
@@ -912,11 +1046,13 @@ class Component extends DCLogic {
     // External tools (step 8): the lines of tools.toml, each run on the image shown.
     const folder = 'D:\\Pictures\\NVIDIA\\Cyberpunk 2077\\';
     const fileStem = raw.name.replace(/\.[^.]+$/, '');
+    const builtIns = this.props.builtIns ?? false;
     const tools = [
       { name: 'Ultra HDR to share', dir: 'conversions-ultra-hdr', ext: 'jpg' },
       { name: 'AVIF to keep', dir: 'conversions-avif', ext: 'avif' },
       { name: 'DLSS 5, keeping HDR', dir: 'dlss5', ext: 'avif' },
-      { name: 'Upscale 2×', dir: 'upscaled', ext: 'png' },
+      // With step 10b, this tool declares a setting in tools.toml, so it asks first; its output names the scale.
+      builtIns ? { name: 'Upscale…', dir: 'upscaled', ext: 'png', dialog: 'upscale' } : { name: 'Upscale 2×', dir: 'upscaled', ext: 'png' },
       { name: 'SDR to HDR', dir: 'sdr-to-hdr', ext: 'png' },
       { name: 'Open in Krita', detached: true }
     ];
@@ -925,25 +1061,167 @@ class Component extends DCLogic {
     // The upscaler prints its progress; it can't read JPEG XR, so on a capture it fails.
     const runIndex = this.state.runTool ?? (toolsState === 'done' ? 0 : 3);
     const runT = tools[runIndex];
+    // Plugins inside Theia (step 10b): Theia's own plugins come first, numbered 1 and 2, and ask for their
+    // settings in a dialog. The tools of tools.toml follow.
+    const firstKey = builtIns ? 3 : 1;
     const toolRows = tools.map((t, i) => ({
       name: t.name,
-      key: String(i + 1),
+      key: String(i + firstKey),
       detached: !!t.detached,
       where: t.detached ? 'Opens in its own window' : 'Writes to ' + t.dir + '\\',
-      hint: (t.detached ? 'Starts it and leaves it running' : outputOf(t)) + ' (' + (i + 1) + ')',
+      hint: (t.detached ? 'Starts it and leaves it running' : t.dialog ? 'Choose its settings, then run it' : outputOf(t)) + ' (' + (i + firstKey) + ')',
       // The pointer is on the first row.
-      bg: i === 0 ? accentFill : 'transparent',
-      run: () => this.setState({ tools: t.detached ? 'none' : 'running', runTool: i })
+      bg: i === 0 && !builtIns ? accentFill : 'transparent',
+      run: () => this.setState({ tools: t.dialog ?? (t.detached ? 'none' : 'running'), runTool: i, runPlugin: undefined })
     }));
+    const builtInRows = [
+      { name: 'SDR JPEG…', dialog: 'sdr-jpeg', dir: 'conversions-sdr-jpeg' },
+      { name: 'Ultra HDR…', dialog: 'ultra-hdr', dir: 'conversions-ultra-hdr' }
+    ].map((p, i) => ({
+      name: p.name,
+      key: String(i + 1),
+      where: 'Writes to ' + p.dir + '\\',
+      hint: 'Choose its settings, then convert (' + (i + 1) + ')',
+      bg: i === 0 ? accentFill : 'transparent',
+      run: () => this.setState({ tools: p.dialog })
+    }));
+
+    // The dialog: each setting as a slider with its value typed beside it, the file it writes, named after the
+    // settings, and Copy command, the theia-cli line that converts a folder the same way. Values start where
+    // they were left; Reset goes back to the defaults.
+    const whiteField = (note) => ({ key: 'sdr_white', flag: '--sdr-white', label: 'SDR white', unit: 'nits', min: 80, max: 1000, step: 1, start: 203, note });
+    const ultraWhite = whiteField('The brightness that becomes white in the SDR image, which viewers without gain maps show');
+    const plugins = {
+      'sdr-jpeg': {
+        title: 'SDR JPEG', action: 'Convert', dir: 'conversions-sdr-jpeg', ext: 'jpg', cli: 'sdr-jpeg', line: 'Tone mapping',
+        fields: [
+          whiteField('The brightness that becomes white in the JPEG, as SDR white does in SDR preview'),
+          { key: 'peak_cap', flag: '--peak-cap', label: 'Peak cap', unit: 'nits', min: 100, max: 10000, step: 10, log: true, start: 800,
+            note: "The image's brightest 0.1% becomes white, but never light above this" },
+          { key: 'quality', flag: '--quality', label: 'JPEG quality', unit: '', min: 1, max: 100, step: 1, start: 95 }
+        ],
+        label: (v) => 'white' + v.sdr_white + ' peak' + v.peak_cap + ' q' + v.quality,
+        // A JPEG at these settings was written before.
+        exists: (v) => v.sdr_white === 203 && v.peak_cap === 800 && v.quality === 95
+      },
+      'ultra-hdr': {
+        title: 'Ultra HDR', action: 'Convert', dir: 'conversions-ultra-hdr', ext: 'jpg', cli: 'ultra-hdr', program: 'found', line: 'Running hdrshot',
+        fields: [
+          ultraWhite,
+          { key: 'quality', flag: '--quality', label: 'Base image quality', unit: '', min: 1, max: 100, step: 1, start: 95 },
+          { key: 'gain_map_quality', flag: '--gain-map-quality', label: 'Gain map quality', unit: '', min: 1, max: 100, step: 1, start: 90 },
+          { key: 'gain_map_scale', flag: '--gain-map-scale', label: 'Gain map scale', unit: '', min: 1, max: 8, step: 1, start: 1, note: '1 is full size, 4 a quarter of the width' }
+        ],
+        label: (v) => 'white' + v.sdr_white + ' q' + v.quality + ' gm' + v.gain_map_quality + ' s' + v.gain_map_scale
+      },
+      // Until hdrshot is found, Theia can't ask it which settings it has.
+      'no-hdrshot': {
+        title: 'Ultra HDR', action: 'Convert', dir: 'conversions-ultra-hdr', ext: 'jpg', cli: 'ultra-hdr', program: 'missing',
+        fields: [ultraWhite],
+        label: (v) => 'white' + v.sdr_white
+      },
+      // A tools.toml tool with settings: they go to its command as flags, and its output can name them.
+      upscale: {
+        title: 'Upscale', action: 'Run', dir: 'upscaled', ext: 'png', tool: true, line: 'tile 14 of 40',
+        fields: [
+          { key: 'scale', flag: '--scale', label: 'Scale', unit: '×', min: 1, max: 4, step: 1, start: 2 },
+          { key: 'denoise', flag: '--denoise', label: 'Denoise', unit: '%', min: 0, max: 100, step: 5, start: 50, note: 'How much noise the model takes out; 0 keeps it all' }
+        ],
+        label: (v) => 'x' + v.scale
+      }
+    };
+    const dialogKind = plugins[toolsState] ? toolsState : null;
+    const def = dialogKind ? plugins[dialogKind] : null;
+    const allValues = this.state.dv ?? {};
+    const valuesOf = (kind) => {
+      const p = plugins[kind];
+      const saved = allValues[kind] ?? {};
+      return Object.fromEntries(p.fields.map((f) => [f.key, saved[f.key] ?? f.start]));
+    };
+    const values = def ? valuesOf(dialogKind) : {};
+    const texts = this.state.texts ?? {};
+    const setValue = (key, v, text) => this.setState({
+      dv: { ...allValues, [dialogKind]: { ...values, ...(v === null ? {} : { [key]: v }) } },
+      texts: { ...texts, [key]: text }
+    });
+    // Peak cap's slider is logarithmic, so 800 sits near the middle of 100 to 10,000.
+    const toPosition = (f, v) => (f.log ? Math.log(v / f.min) / Math.log(f.max / f.min) : (v - f.min) / (f.max - f.min)) * 1000;
+    const fromPosition = (f, p) => {
+      const value = f.log ? f.min * Math.pow(f.max / f.min, p / 1000) : f.min + (p / 1000) * (f.max - f.min);
+      return Math.min(f.max, Math.max(f.min, Math.round(value / f.step) * f.step));
+    };
+    const withUnit = (f, v) => v + (f.unit === '×' || f.unit === '%' ? f.unit : f.unit ? ' ' + f.unit : '');
+    const fieldRows = def ? def.fields.map((f) => {
+      const v = values[f.key];
+      const position = toPosition(f, v);
+      return {
+        id: 'field-' + f.key,
+        label: f.label,
+        unit: f.unit,
+        value: texts[f.key] ?? String(v),
+        percent: (position / 10).toFixed(2),
+        position: Math.round(position),
+        hasNote: !!f.note,
+        note: f.note ?? '',
+        hint: f.label + ', ' + withUnit(f, f.min) + ' to ' + withUnit(f, f.max) + ': ← and → step by ' + f.step + (f.log ? ', with Shift by 100' : ''),
+        slide: (event) => setValue(f.key, fromPosition(f, Number(event.target.value)), undefined),
+        type: (event) => {
+          const text = event.target.value;
+          const n = Number(text);
+          const ok = text.trim() !== '' && Number.isInteger(n) && n >= f.min && n <= f.max;
+          setValue(f.key, ok ? n : null, text);
+        }
+      };
+    }) : [];
+    const outName = def ? fileStem + ' ' + def.label(values) + '.' + def.ext : '';
+    const missing = def?.program === 'missing';
+    const copyCommand = def?.cli
+      ? ['theia-cli', def.cli, ...def.fields.map((f) => f.flag + ' ' + values[f.key]), '"' + folder + raw.name + '"'].join(' ')
+      : '';
+    const dialog = def ? {
+      title: def.title,
+      from: 'From ' + raw.name,
+      fromFull: folder + raw.name,
+      hasProgram: !!def.program,
+      programPath: missing ? '' : 'C:\\Tools\\hdrshot-cli.exe',
+      programBorder: missing ? '1px solid #ffb86b' : '0',
+      programColor: missing ? '#ffb86b' : '#c4c4c4',
+      programNote: missing
+        ? "hdrshot-cli isn't on PATH. Give its full path, or put it on PATH; Theia keeps it for every plugin that runs hdrshot."
+        : 'Found on PATH. This hdrshot has gain map settings, so they are below.',
+      fields: fieldRows,
+      writes: 'Writes to ' + def.dir + '\\',
+      outputName: outName,
+      outputFull: folder + def.dir + '\\' + outName,
+      exists: !!def.exists && def.exists(values),
+      isTool: !!def.tool,
+      adds: def.fields.map((f) => f.flag + ' ' + values[f.key]).join(' '),
+      copies: !!def.cli,
+      copyLabel: this.state.copied ? 'Copied' : 'Copy command',
+      copyHint: 'Copy the theia-cli line for these settings; give it a folder to convert all of it: ' + copyCommand,
+      resetHint: 'Back to ' + def.fields.map((f) => withUnit(f, f.start)).join(', '),
+      action: def.action,
+      blocked: missing ? 'true' : 'false',
+      actionBg: missing ? '#2b2b2b' : accent,
+      actionColor: missing ? '#6a6a6a' : '#0b0b0b',
+      actionCursor: missing ? 'default' : 'pointer',
+      actionHint: missing ? "Give hdrshot's path first" : def.action + ' (Enter)'
+    } : {};
+
+    const runPlugin = this.state.runPlugin ? plugins[this.state.runPlugin] : null;
+    const runName = runPlugin ? runPlugin.title : runT.name;
+    const runOut = runPlugin
+      ? runPlugin.dir + '\\' + fileStem + ' ' + runPlugin.label(valuesOf(this.state.runPlugin)) + '.' + runPlugin.ext
+      : runT.dir + '\\' + fileStem + '.' + runT.ext;
     const pythonPath = (folder + raw.name).replace(/\\/g, '\\\\');
     const run = {
-      title: toolsState === 'done' ? runT.name + ': done in 2.4 s'
-        : toolsState === 'failed' ? runT.name + ' failed with exit code 1'
-        : runT.name,
-      detail: toolsState === 'done' ? runT.dir + '\\' + fileStem + '.' + runT.ext : raw.name,
-      full: toolsState === 'done' ? outputOf(runT) : folder + raw.name,
+      title: toolsState === 'done' ? runName + ': done in 2.4 s'
+        : toolsState === 'failed' ? runName + ' failed with exit code 1'
+        : runName,
+      detail: toolsState === 'done' ? runOut : raw.name,
+      full: toolsState === 'done' ? folder + runOut : folder + raw.name,
       time: '0:12',
-      line: 'tile 14 of 40',
+      line: runPlugin ? runPlugin.line : 'tile 14 of 40',
       errors: 'Traceback (most recent call last):\n  File "C:\\Scripts\\upscale.py", line 18, in <module>\n    image = Image.open(sys.argv[1])\n'
         + "PIL.UnidentifiedImageError: cannot identify image file '" + pythonPath + "'"
     };
@@ -989,6 +1267,10 @@ class Component extends DCLogic {
       sdrBg: sdr ? accentFill : 'transparent',
       sdrColor: sdr ? accent : '#ffffff',
       toggleSdr: () => this.setState({ sdr: !sdr }),
+      sdrHint: 'SDR preview (S), ' + (look === 'Clip' ? 'clipped' : 'tone curve') + '. Shift+S switches',
+      sdrChipText: look === 'Clip' ? 'SDR preview, clipped' : 'SDR preview',
+      looks,
+      lookNote,
       switchTrack: sdr ? 'rgba(64, 172, 255, 0.45)' : '#373737',
       switchKnob: sdr ? accent : '#c4c4c4',
       switchKnobLeft: sdr ? 20 : 0,
@@ -1053,6 +1335,22 @@ class Component extends DCLogic {
       compareHref: marks.length > 0 ? 'Compare.dc.html' : 'CompareSplit.dc.html',
       compareHint: marks.length > 0 ? 'Compare the marked images (C)' : 'Compare with the next image or its other format (C)',
       toolRows,
+      builtIns,
+      builtInRows,
+      dialogShown: !!def,
+      dialog,
+      closeDialog: () => this.setState({ tools: 'none', copied: false, texts: {} }),
+      resetDialog: () => this.setState({ dv: { ...allValues, [dialogKind]: {} }, texts: {}, copied: false }),
+      // The file picker, as if hdrshot-cli was picked: its settings are asked for, and the dialog grows.
+      browseProgram: () => { if (missing) this.setState({ tools: 'ultra-hdr' }); },
+      copyCommand: () => {
+        navigator.clipboard?.writeText(copyCommand).catch(() => {});
+        this.setState({ copied: true });
+      },
+      runDialog: () => {
+        if (missing) return;
+        this.setState({ tools: 'running', runPlugin: dialogKind === 'no-hdrshot' ? 'ultra-hdr' : dialogKind, copied: false, texts: {} });
+      },
       menuOpen,
       toggleTools: () => this.setState({ tools: menuOpen ? 'none' : 'menu' }),
       toolsPressed: menuOpen ? 'true' : 'false',

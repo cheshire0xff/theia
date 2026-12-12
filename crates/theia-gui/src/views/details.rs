@@ -4,7 +4,9 @@ use egui::{
     Align2, Color32, CornerRadius, Margin, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
 use theia_codecs::{Analysis, Samples};
-use theia_core::color::{ColorDescription, DEFAULT_SDR_WHITE_NITS, Output, ProfilePreset};
+use theia_core::color::{
+    ColorDescription, DEFAULT_SDR_WHITE_NITS, Output, ProfilePreset, SdrHighlights,
+};
 
 use super::histogram::{self, Marks};
 use super::{Current, Frame, Stats};
@@ -79,6 +81,14 @@ fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
         return;
     };
     let color = frame.active_color(loaded);
+    let look = inspect::sdr_look(
+        &loaded.image,
+        &color,
+        frame.stats.ready(),
+        &frame.session.viewing,
+        frame.output,
+        frame.peak_nits,
+    );
     // The pixel under the cursor, for its table and the histogram.
     let table = frame.session.inspect_at.and_then(|position| {
         PixelTable::read(
@@ -87,6 +97,7 @@ fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
             &frame.session.viewing,
             frame.output,
             frame.peak_nits,
+            look.as_ref(),
             position,
         )
     });
@@ -339,6 +350,14 @@ fn pins_section(
                 });
             }
         });
+        let look = inspect::sdr_look(
+            &loaded.image,
+            color,
+            frame.stats.ready(),
+            &frame.session.viewing,
+            frame.output,
+            frame.peak_nits,
+        );
         let rows: Vec<(Pin, PixelTable)> = pins
             .iter()
             .filter_map(|pin| {
@@ -348,6 +367,7 @@ fn pins_section(
                     &frame.session.viewing,
                     frame.output,
                     frame.peak_nits,
+                    look.as_ref(),
                     pin.at,
                 )
                 .map(|table| (*pin, table))
@@ -727,6 +747,13 @@ pub(super) fn viewing_tab(ui: &mut Ui, frame: &mut Frame<'_>, with_show_as: bool
     let system_white = frame.system_sdr_white;
     let system_peak = frame.system_peak_nits;
     let output = frame.output;
+    // The image the note under Highlights in SDR speaks of. Compare's
+    // note speaks of every image, as each has its own white.
+    let shown = match frame.current {
+        Current::Ready(loaded) if with_show_as => Some((loaded, frame.active_color(loaded))),
+        _ => None,
+    };
+    let analysis = frame.stats.ready();
     let peak_override = &mut frame.session.peak_override;
     let viewing = &mut frame.session.viewing;
     section(ui, true, |ui| {
@@ -845,6 +872,51 @@ pub(super) fn viewing_tab(ui: &mut Ui, frame: &mut Frame<'_>, with_show_as: bool
                 widgets::switch(ui, accent, &mut viewing.sdr_preview);
             });
         });
+        ui.add_space(10.0);
+
+        // Highlights in SDR (FR-3.8): how SDR preview and SDR displays show
+        // light above SDR white.
+        ui.horizontal(|ui| {
+            widgets::label(
+                ui,
+                "Highlights in SDR",
+                theme::text(theme::BODY),
+                tone::TEXT,
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // Right to left: Clip is added first so Tone curve shows first.
+                let chosen = match viewing.sdr_highlights {
+                    SdrHighlights::Clip => 0,
+                    SdrHighlights::ToneCurve => 1,
+                };
+                if let Some(clicked) = widgets::segmented(
+                    ui,
+                    accent,
+                    &[
+                        (
+                            "Clip",
+                            "Nothing above SDR white: what an SDR screen loses (Shift+S)",
+                        ),
+                        (
+                            "Tone curve",
+                            "Highlights roll off to white, as in Theia's SDR JPEGs (Shift+S)",
+                        ),
+                    ],
+                    Some(chosen),
+                    26.0,
+                ) {
+                    viewing.sdr_highlights = if clicked == 0 {
+                        SdrHighlights::Clip
+                    } else {
+                        SdrHighlights::ToneCurve
+                    };
+                }
+            });
+        });
+        let image = shown
+            .as_ref()
+            .map(|(loaded, color)| (&*loaded.image, color, analysis));
+        muted_note(ui, inspect::sdr_look_note(image, viewing));
         ui.add_space(10.0);
 
         // Full gain map (FR-1.7). Next to SDR preview: both choose how much
@@ -1057,5 +1129,112 @@ mod tests {
         }
         assert!(session.viewing.full_gain_map);
         assert!(!session.viewing.sdr_preview);
+    }
+
+    /// Highlights in SDR chooses Tone curve or Clip, and its note follows.
+    /// Its label and choice share a line in the narrowest sidebar.
+    #[test]
+    fn highlights_in_sdr_chooses_the_look() {
+        let color = ColorDescription::new(Primaries::REC2020, Transfer::Pq, ColorOrigin::Embedded);
+        let image = DecodedImage {
+            path: PathBuf::from("capture.avif"),
+            width: 1,
+            height: 1,
+            samples: Samples::U16(vec![40_000, 40_000, 40_000, 65_535]),
+            color: color.clone(),
+            gain_map: None,
+            source: SourceInfo::new(SourceFormat::Avif, 10),
+        };
+        let analysis = analyze(&image, &color);
+        let loaded = LoadedImage {
+            image: Arc::new(image),
+            file_bytes: 1,
+            decode_time: Duration::ZERO,
+        };
+        let ctx = egui::Context::default();
+        theme::install(&ctx, Accent::from_rgb([0x00, 0x78, 0xd4]));
+        let mut session = Session::new(Viewing::default());
+        session.tab = DetailsTab::Viewing;
+        let mut library = Library::default();
+        let thumbs = HashMap::new();
+        // The sidebar's content is 272 points wide at its narrowest.
+        let mut run = |session: &mut Session, events: Vec<Event>| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(320.0, 2000.0))),
+                events,
+                ..RawInput::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let mut frame = Frame {
+                    current: Current::Ready(&loaded),
+                    stats: Stats::Ready(&analysis),
+                    ..Frame::test(session, &mut library, &thumbs)
+                };
+                show(ui, &mut frame);
+            });
+            output.textures_delta.clear();
+            output.shapes
+        };
+        let texts = |shapes: &[egui::epaint::ClippedShape]| -> Vec<(String, Rect)> {
+            shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(shape) => Some((
+                        shape.galley.text().to_owned(),
+                        Rect::from_min_size(shape.pos, shape.galley.size()),
+                    )),
+                    _ => None,
+                })
+                .collect()
+        };
+        let find = |texts: &[(String, Rect)], wanted: &str| {
+            texts
+                .iter()
+                .find(|(text, _)| text == wanted)
+                .map(|(_, rect)| *rect)
+                .unwrap_or_else(|| panic!("“{wanted}” is on screen"))
+        };
+        let shown = texts(&run(&mut session, Vec::new()));
+        let label = find(&shown, "Highlights in SDR");
+        let tone_curve = find(&shown, "Tone curve");
+        let clip = find(&shown, "Clip");
+        // Each segment has 12 points of padding.
+        assert!(
+            label.right() + 12.0 <= tone_curve.left(),
+            "{label:?} {tone_curve:?}"
+        );
+        assert!(clip.right() + 12.0 <= 320.0 - 24.0, "{clip:?}");
+        assert!((label.center().y - clip.center().y).abs() < 2.0);
+        assert!(
+            shown
+                .iter()
+                .any(|(text, _)| text.starts_with("Highlights roll off to white")),
+            "Tone curve's note"
+        );
+
+        run(&mut session, vec![Event::PointerMoved(clip.center())]);
+        for pressed in [true, false] {
+            run(
+                &mut session,
+                vec![Event::PointerButton {
+                    pos: clip.center(),
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }],
+            );
+        }
+        assert_eq!(session.viewing.sdr_highlights, SdrHighlights::Clip);
+        assert!(
+            !session.viewing.sdr_preview,
+            "the choice leaves SDR preview alone"
+        );
+        let shown = texts(&run(&mut session, Vec::new()));
+        assert!(
+            shown
+                .iter()
+                .any(|(text, _)| text.starts_with("Everything above SDR white shows as white")),
+            "Clip's note"
+        );
     }
 }

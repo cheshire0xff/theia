@@ -1,0 +1,14 @@
+[package]
+name = "theia-plugins"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# Writes the SDR JPEG and Ultra HDR's two JPEGs in 4:4:4, which image's
+# encoder can't, with libjpeg's quantization tables. Its DCT comes from
+# the Independent JPEG Group's code.
+jpeg-encoder = "0.7"
+rayon = "1.12"
+theia-codecs = { path = "../theia-codecs" }
+theia-core = { path = "../theia-core" }

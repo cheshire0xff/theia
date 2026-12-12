@@ -218,12 +218,18 @@ pub(crate) mod tests {
             ..viewing
         };
         assert_eq!(full.gain_map_weight(&params, Some(1000.0)), 1.0);
-        // SDR preview wins over Full gain map.
+        // SDR preview shows the SDR image, unless Full gain map is on: then
+        // the HDR picture, tone-mapped or clipped.
         let preview = Viewing {
+            sdr_preview: true,
+            ..viewing
+        };
+        assert_eq!(preview.gain_map_weight(&params, Some(1000.0)), 0.0);
+        let preview_full = Viewing {
             sdr_preview: true,
             ..full
         };
-        assert_eq!(preview.gain_map_weight(&params, Some(1000.0)), 0.0);
+        assert_eq!(preview_full.gain_map_weight(&params, Some(1000.0)), 1.0);
     }
 
     #[test]

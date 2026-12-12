@@ -27,6 +27,7 @@ use winit::monitor::MonitorHandle;
 use winit::window::{Fullscreen, WindowAttributes, WindowId};
 
 use crate::app_icon;
+use crate::builtins::Plugin;
 use crate::compare::{self, Alignment};
 use crate::display_info::{DisplayInfo, DisplayReader};
 use crate::gpu::{self, FrameDraw, Gpu, ImageDraw};
@@ -34,6 +35,7 @@ use crate::indexer::Indexer;
 use crate::library::{Library, Place};
 use crate::loader::{Analyzer, LoadedImage, Loader, Measured, ThumbJob, Thumbed};
 use crate::recycle::{Done, Recycle};
+use crate::remembered::{self, Remembered};
 use crate::repaint_loop::{self, RepaintLoop};
 use crate::runs::Runs;
 use crate::session::{Page, Session};
@@ -45,7 +47,7 @@ use crate::tools::{self, ToolsFile};
 use crate::viewport::Area;
 use crate::views::{self, Action, Compared, Current, PaneDraw, Stats, Thumb, ThumbDraw};
 use crate::watcher::Watcher;
-use crate::{dirs, folder, plugins, reveal};
+use crate::{dirs, folder, reveal};
 
 const INITIAL_SIZE: PhysicalSize<u32> = PhysicalSize::new(1440, 900);
 /// The thumbnails kept on the GPU, in bytes, beyond those on screen: about
@@ -214,6 +216,10 @@ struct Running {
     runs: Runs,
     /// Moves to the Recycle Bin, and the last one's notice (FR-4.5).
     recycle: Recycle,
+    /// What the plugins' dialogs remember, read again when it changes.
+    remembered: Remembered,
+    /// How Copy command starts its line.
+    cli: String,
 }
 
 impl ApplicationHandler<AppEvent> for App {
@@ -292,11 +298,6 @@ impl ApplicationHandler<AppEvent> for App {
         let library_saved = library.to_text();
         // Go to folder's index is read at start, so it is ready when asked.
         indexer.read(&library.opened);
-        // Theia's plugins follow its version: written before the tools
-        // file is read, so a tool never runs an older one.
-        if let Some(folder) = plugins::folder() {
-            plugins::install(&folder);
-        }
         let tools = dirs::config_dir()
             .map(|dir| {
                 let path = dir.join(tools::FILE_NAME);
@@ -310,6 +311,9 @@ impl ApplicationHandler<AppEvent> for App {
                 proxy.send_event(AppEvent::Ran).ok();
             }
         }));
+        let remembered = dirs::config_dir()
+            .map(|dir| Remembered::load(dir.join(remembered::FILE_NAME)))
+            .unwrap_or_default();
         let proxy = Mutex::new(self.proxy.clone());
         let recycle = Recycle::new(Arc::new(move || {
             if let Ok(proxy) = proxy.lock() {
@@ -360,6 +364,8 @@ impl ApplicationHandler<AppEvent> for App {
             tools_checked: Instant::now(),
             runs,
             recycle,
+            remembered,
+            cli: crate::builtins::cli_program(),
         };
         if let Some(path) = self.options.open_at_start.take() {
             running.open(&path);
@@ -1071,6 +1077,8 @@ impl Running {
             tools: &self.tools,
             runs: &runs,
             recycled: recycled.as_ref(),
+            remembered: &self.remembered,
+            cli: &self.cli,
             actions: Vec::new(),
             image_area: None,
             compared,
@@ -1294,14 +1302,28 @@ impl Running {
                     .set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
             }
             Action::ShowInExplorer(paths) => reveal::show_in_file_manager(paths),
-            Action::RunTool { tool, input } => {
+            Action::RunTool {
+                tool,
+                input,
+                values,
+            } => {
                 if let Some(tool) = self.tools.tools.get(tool) {
-                    match tools::prepare(tool, &input) {
+                    if tool.asks() {
+                        let values = tools::values_for(tool, &values);
+                        self.remembered
+                            .save_numbers(&remembered::tool_section(&tool.name), &values);
+                    }
+                    match tools::prepare(tool, &input, &values) {
                         Ok(prepared) => self.runs.start(prepared),
                         Err(why) => self.runs.not_started(&tool.name, &input, why),
                     }
                 }
             }
+            Action::RunPlugin {
+                plugin,
+                input,
+                values,
+            } => self.run_plugin(plugin, &input, &values),
             Action::StopRun(id) => self.runs.stop(id),
             Action::DismissRun(id) => self.runs.dismiss(id),
             Action::CompareRun(id) => {
@@ -1332,14 +1354,40 @@ impl Running {
         self.redraw("action");
     }
 
+    /// Run one of Theia's own plugins on `input` (step 10b), remembering
+    /// the values for the next time.
+    fn run_plugin(&mut self, plugin: Plugin, input: &Path, values: &theia_plugins::Values) {
+        if !values.is_empty() {
+            self.remembered.save_numbers(plugin.section(), values);
+        }
+        let output = plugin.output(input, values);
+        if tools::same_file(&output, input) {
+            self.runs.not_started(
+                plugin.name(),
+                input,
+                "Its file would be the image itself.".to_owned(),
+            );
+            return;
+        }
+        info!(plugin = plugin.name(), input = %input.display(), output = %output.display(), ?values, "converting");
+        let work = plugin.work(input, &output, values);
+        self.runs.start_built_in(plugin.name(), input, output, work);
+    }
+
     /// Read the tools file again when it changed on disk, looking at most
     /// once a second. Settings asks for a frame each second, so its list
-    /// follows edits while it shows.
+    /// follows edits while it shows. plugins.toml too.
     fn check_tools(&mut self) {
         if self.tools_checked.elapsed() < Duration::from_secs(1) {
             return;
         }
         self.tools_checked = Instant::now();
+        if self.remembered.changed()
+            && let Some(path) = self.remembered.path().map(Path::to_owned)
+        {
+            info!(path = %path.display(), "plugins.toml changed");
+            self.remembered = Remembered::load(path);
+        }
         if self.tools.changed()
             && let Some(path) = self.tools.path.clone()
         {
@@ -1583,8 +1631,17 @@ fn image_draw<'a>(
         .viewport
         .placement(area, [image.width, image.height]);
     let color = active_color(session, &shown.loaded);
+    let look = crate::inspect::sdr_look(
+        image,
+        &color,
+        shown.stats_for(&color).ready(),
+        &session.viewing,
+        output,
+        peak_nits,
+    );
     let uniform = ImageUniform::new(&color, &session.viewing, output)
         .with_gain_map_of(image, &session.viewing, peak_nits)
+        .with_sdr_look(look.as_ref(), &session.viewing, output)
         .placed(placement.rectangle(), target, placement.scale);
     Some(ImageDraw {
         texture: &shown.texture,
@@ -1606,8 +1663,17 @@ fn pane_draw<'a>(
         return None;
     };
     let image = &shown.loaded.image;
+    let look = crate::inspect::sdr_look(
+        image,
+        &image.color,
+        shown.stats_for(&image.color).ready(),
+        &session.viewing,
+        output,
+        peak_nits,
+    );
     let uniform = ImageUniform::new(&image.color, &session.viewing, output)
         .with_gain_map_of(image, &session.viewing, peak_nits)
+        .with_sdr_look(look.as_ref(), &session.viewing, output)
         .placed(pane.placement.rectangle(), target, pane.placement.scale);
     Some(ImageDraw {
         texture: &shown.texture,

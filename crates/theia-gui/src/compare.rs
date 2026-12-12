@@ -312,7 +312,7 @@ impl Comparison {
     pub fn name(&self, index: usize) -> String {
         let entry = &self.images[index];
         if entry.label.is_empty() {
-            folder::file_name(&entry.path)
+            self.file_name(index)
         } else {
             entry.label.clone()
         }
@@ -326,10 +326,36 @@ impl Comparison {
             return entry.label.clone();
         }
         let name = folder::file_name(&entry.path);
-        match name.rfind(" - ") {
+        let end = match name.rfind(" - ") {
             Some(at) if at + 3 < name.len() => format!("…{}", &name[at + 3..]),
             _ => name,
+        };
+        self.with_folder(index, end)
+    }
+
+    /// The file name, and when another image in the comparison has the
+    /// same name, the nearest folder where their paths differ, as Go to
+    /// folder tells folders apart: "shot.png (Run 2)".
+    pub fn file_name(&self, index: usize) -> String {
+        self.with_folder(index, folder::file_name(&self.images[index].path))
+    }
+
+    /// Whether the name ends with a folder: the image has no label, and
+    /// another image has the same file name.
+    pub fn shows_folder(&self, index: usize) -> bool {
+        self.images[index].label.is_empty() && self.folder(index).is_some()
+    }
+
+    fn with_folder(&self, index: usize, name: String) -> String {
+        match self.folder(index) {
+            Some(part) => format!("{name} ({part})"),
+            None => name,
         }
+    }
+
+    fn folder(&self, index: usize) -> Option<String> {
+        let paths: Vec<PathBuf> = self.images.iter().map(|entry| entry.path.clone()).collect();
+        folder::told_apart(&paths, &self.images[index].path)
     }
 
     /// Whether the eye can change: the last candidate stays, and no more
@@ -768,6 +794,26 @@ mod tests {
         comparison.images[1].label = "AVIF q90".to_owned();
         assert_eq!(comparison.name(1), "AVIF q90");
         assert_eq!(comparison.short_name(1), "AVIF q90");
+    }
+
+    #[test]
+    fn images_with_the_same_name_show_their_folder() {
+        let shot = "Cyberpunk 2077 Screenshot 2026.11.29 - 12.18.20.56.jxr";
+        let mut comparison = Comparison::new([
+            Path::new("Shots").join("Run 2").join(shot),
+            Path::new("Shots").join("Run 3").join(shot),
+            Path::new("Shots").join("Run 3").join("other.png"),
+        ])
+        .unwrap();
+        assert_eq!(comparison.name(0), format!("{shot} (Run 2)"));
+        assert_eq!(comparison.name(1), format!("{shot} (Run 3)"));
+        assert_eq!(comparison.short_name(0), "…12.18.20.56.jxr (Run 2)");
+        assert_eq!(comparison.name(2), "other.png");
+        // A label replaces the name; the file name under it keeps the folder.
+        comparison.images[0].label = "Ultra".to_owned();
+        assert_eq!(comparison.name(0), "Ultra");
+        assert_eq!(comparison.file_name(0), format!("{shot} (Run 2)"));
+        assert_eq!(comparison.name(1), format!("{shot} (Run 3)"));
     }
 
     const AREA: Area = Area {

@@ -3,6 +3,7 @@
 mod compare;
 mod compare_details;
 mod details;
+pub mod dialog;
 mod go_to;
 mod histogram;
 mod image;
@@ -43,6 +44,16 @@ pub enum Stats<'a> {
     Measuring,
     Ready(&'a Analysis),
     Failed(&'a str),
+}
+
+impl<'a> Stats<'a> {
+    /// The statistics, once they have arrived.
+    pub fn ready(&self) -> Option<&'a Analysis> {
+        match self {
+            Self::Ready(analysis) => Some(analysis),
+            _ => None,
+        }
+    }
 }
 
 /// An image of a comparison, as far as it has arrived, with its
@@ -135,6 +146,10 @@ pub struct Frame<'a> {
     pub runs: &'a [RunView],
     /// The last move to the Recycle Bin, until its notice is closed.
     pub recycled: Option<&'a crate::recycle::Notice>,
+    /// What the plugins' dialogs remember, from plugins.toml (step 10b).
+    pub remembered: &'a crate::remembered::Remembered,
+    /// How Copy command starts its line: `theia-cli`, or its full path.
+    pub cli: &'a str,
 }
 
 /// Things a view asks the app to do after the frame.
@@ -147,10 +162,19 @@ pub enum Action {
     SetFullscreen(bool),
     /// Show files or folders in the file manager, selected.
     ShowInExplorer(Vec<PathBuf>),
-    /// Run a tool, by its place in the tools file, on an image.
+    /// Run a tool, by its place in the tools file, on an image, at the
+    /// values of its settings (none for a tool that asks for none).
     RunTool {
         tool: usize,
         input: PathBuf,
+        values: theia_plugins::Values,
+    },
+    /// Run one of Theia's own plugins on an image, at these values (step
+    /// 10b).
+    RunPlugin {
+        plugin: crate::builtins::Plugin,
+        input: PathBuf,
+        values: theia_plugins::Values,
     },
     /// End a run's tool.
     StopRun(u64),
@@ -210,6 +234,8 @@ impl<'a> Frame<'a> {
             tools: Box::leak(Box::default()),
             runs: &[],
             recycled: None,
+            remembered: Box::leak(Box::default()),
+            cli: "theia-cli",
         }
     }
 }
@@ -225,6 +251,12 @@ impl Frame<'_> {
 }
 
 pub fn show(ui: &mut egui::Ui, frame: &mut Frame<'_>) {
+    // While the plugin dialog shows, the page under it gets no keys.
+    let held = if frame.session.dialog.is_some() {
+        dialog::hold_keys(ui.ctx())
+    } else {
+        Vec::new()
+    };
     shortcuts(ui.ctx(), frame);
     go_to::keys(ui.ctx(), frame);
     match frame.session.page {
@@ -235,6 +267,7 @@ pub fn show(ui: &mut egui::Ui, frame: &mut Frame<'_>) {
     }
     tools::notices(ui, frame);
     go_to::panel(ui, frame);
+    dialog::show(ui, frame, held);
 }
 
 /// Keys that work on every page.

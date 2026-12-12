@@ -33,7 +33,7 @@
       "expand": "fill",
       "h": 900,
       "is_interactive": true,
-      "title": "Compare, an image's options (the gear): its label, and scale and position to line it up",
+      "title": "Compare, an image's options (the gear): its full path with Copy path and Show in Explorer (added on 2026-12-11), its label, and scale and position to line it up",
       "w": 1440,
       "x": 6080,
       "y": 2040
@@ -298,6 +298,96 @@
       "w": 1440,
       "x": 1520,
       "y": 11700
+    },
+    "ImageSdrTone.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "SDR preview, Tone curve (the default): highlights roll off to white, as in Theia's SDR JPEGs; the note gives white",
+      "w": 1440,
+      "x": 0,
+      "y": 13200
+    },
+    "ImageSdrClip.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "SDR preview, Clip: nothing above SDR white, as today; the chip says clipped. Shift+S switches between the two",
+      "w": 1440,
+      "x": 1520,
+      "y": 13200
+    },
+    "ImageSdrInspect.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Inspect with Tone curve: On screen is the tone-mapped pixel; 510 nits at +0.5 EV shows at 145 nits and keeps its color",
+      "w": 1440,
+      "x": 3040,
+      "y": 13200
+    },
+    "ImageSdrGainMap.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "An Ultra HDR image still shows its own SDR image in SDR preview; with Full gain map on, its HDR picture is tone-mapped",
+      "w": 1440,
+      "x": 4560,
+      "y": 13200
+    },
+    "ImageToolsBuiltIn.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Tools (T): Theia's own SDR JPEG… and Ultra HDR… come first and ask for their settings; tools.toml's tools follow",
+      "w": 1440,
+      "x": 0,
+      "y": 14700
+    },
+    "ImageSdrJpeg.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "SDR JPEG…: values start where they were left; the file is named after them; Copy command gives the theia-cli line",
+      "w": 1440,
+      "x": 1520,
+      "y": 14700
+    },
+    "ImageUltraHdr.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Ultra HDR…: hdrshot's path, found on PATH or picked, then its settings; the gain map ones when this hdrshot has them",
+      "w": 1440,
+      "x": 3040,
+      "y": 14700
+    },
+    "ImageNoHdrshot.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Ultra HDR… without hdrshot: its path is asked for, and Convert waits for it",
+      "w": 1440,
+      "x": 4560,
+      "y": 14700
+    },
+    "ImageToolSettings.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "A tools.toml tool that declares settings gets the same dialog; they go to its command as flags",
+      "w": 1440,
+      "x": 6080,
+      "y": 14700
+    },
+    "SettingsToolSettings.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Settings: a tool's settings and their flags; the old Python SDR JPEG line is left out, as Theia has its own",
+      "w": 1440,
+      "x": 7600,
+      "y": 14700
     }
   },
   "createdOnFiles": {
@@ -358,6 +448,20 @@
       "text": "Move to Recycle Bin, approved on 2026-12-06",
       "x": 0,
       "y": 11400
+    },
+    "sdrlook": {
+      "x": 0,
+      "y": 12900,
+      "text": "SDR preview with a tone curve, step 10, approved on 2026-12-11",
+      "kind": "title1",
+      "maxW": 6000
+    },
+    "plugins": {
+      "x": 0,
+      "y": 14400,
+      "text": "Plugins inside Theia, step 10b, approved on 2026-12-12",
+      "kind": "title1",
+      "maxW": 9040
     }
   },
   "order": [
@@ -393,7 +497,17 @@
     "ImageBarNow.dc.html",
     "ImageBarCalm.dc.html",
     "ImageTrashed.dc.html",
-    "LibraryTrash.dc.html"
+    "LibraryTrash.dc.html",
+    "ImageSdrTone.dc.html",
+    "ImageSdrClip.dc.html",
+    "ImageSdrInspect.dc.html",
+    "ImageSdrGainMap.dc.html",
+    "ImageToolsBuiltIn.dc.html",
+    "ImageSdrJpeg.dc.html",
+    "ImageUltraHdr.dc.html",
+    "ImageNoHdrshot.dc.html",
+    "ImageToolSettings.dc.html",
+    "SettingsToolSettings.dc.html"
   ],
   "pages": [],
   "title": "Theia UI mockups"

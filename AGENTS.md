@@ -31,11 +31,12 @@ Code and tests win when a doc disagrees with them; fix the doc.
 - `crates/theia-codecs`: decoding every format into one image model.
 - `crates/theia-render-wgpu`: the surface and the HDR image pipeline. No
   windowing or UI crates.
+- `crates/theia-plugins`: Theia's plugins, such as the SDR JPEG: each a
+  settings page and a conversion. No GPU, windowing or UI crates; see
+  docs/PLUGINS.md.
 - `crates/theia-gui`: the viewer, the only crate that uses winit and egui.
-- `crates/theia-gui/plugins`: the Python plugins Theia comes with, run
-  with uv. They are built into the viewer; see docs/PLUGINS.md.
-- `crates/theia-cli`: the inspector. It never depends on the GPU or GUI
-  crates, so it runs without a display.
+- `crates/theia-cli`: the inspector, and batches with the plugins. It
+  never depends on the GPU or GUI crates, so it runs without a display.
 - `test_assets/`: the images the tests read.
 - `scripts/`: helper scripts.
 - `docs/design/mockups/`: the sources of the "Theia UI mockups" design

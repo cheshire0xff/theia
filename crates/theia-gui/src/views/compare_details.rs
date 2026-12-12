@@ -122,12 +122,21 @@ fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) 
         .find(|row| row.index == picked)
         .and_then(|row| row.at)
         .and_then(|at| {
+            let look = inspect::sdr_look(
+                &loaded.image,
+                &loaded.image.color,
+                stats.ready(),
+                &frame.session.viewing,
+                frame.output,
+                frame.peak_nits,
+            );
             PixelTable::read(
                 &loaded.image,
                 &loaded.image.color,
                 &frame.session.viewing,
                 frame.output,
                 frame.peak_nits,
+                look.as_ref(),
                 at,
             )
         });
@@ -531,7 +540,7 @@ fn image_facts(
         });
     };
     if !entry.label.is_empty() {
-        fact(ui, folder::file_name(&entry.path));
+        fact(ui, comparison.file_name(index));
     }
     match image_of(frame, comparison, index).0 {
         Current::Ready(loaded) => {

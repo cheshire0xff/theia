@@ -91,6 +91,14 @@ right on typical screens. 80 nits (Windows' scRGB 1.0) is too low for game
 captures and washes out highlights. Larger values make darker files that
 assume a brighter screen.
 
+**In Theia.** SDR preview, and an SDR display, show an HDR image as this
+conversion would, with the viewer's SDR white as W. Viewing's Highlights
+in SDR chooses step 2: Tone curve, the default, rolls the top off with
+Theia's own curve, the one its SDR JPEG plugin writes, so the preview is
+the plugin's file; Clip leaves step 2 out, so everything above W shows as
+white and you see which highlights SDR loses. The curve and its white
+are in [COLOR_ENGINE.md](COLOR_ENGINE.md) (The SDR look).
+
 ## 5. Showing SDR at a Chosen Brightness
 
 Displaying an SDR file on an HDR surface is the reverse:
@@ -177,7 +185,11 @@ different places at the same time:
   keep blacks near zero while small areas get very bright.
 * Many HDR monitors, especially OLEDs, dim when a large part of the screen is
   bright. A highlight covering 8% of the screen may never reach the monitor's
-  peak rating.
+  peak rating. It works the other way too: when bright highlights go, the
+  monitor brightens everything else. In compare, full screen, turning on SDR
+  preview made the SDR image beside an HDR one look different, though Theia
+  sent it the same values. In a smaller window it didn't change (seen
+  2026-12-12). Judge side-by-side tones in a window, or one image at a time.
 * Picture modes trade peak for overall brightness. Some "bright" HDR modes
   lift mid-tones and large areas but lower the peak. If the peak ends up near
   the SDR slider's white (about 480 nits at maximum), HDR has no room left

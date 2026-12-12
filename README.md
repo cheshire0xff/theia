@@ -17,14 +17,22 @@ its progress.
 * **Library:** a thumbnail grid of folders, filtered by name or by HDR and
   SDR, with each HDR image's peak brightness.
 * **Image view:** zoom and pan, pixel values in nits, a histogram on a nits
-  scale, statistics and pinned pixels.
+  scale, statistics and pinned pixels. SDR preview (S) shows an HDR image
+  as an SDR copy of it would look, or with everything above SDR white
+  clipped, to see what SDR loses.
 * **Compare view:** up to 8 images, up to 4 at once in a split, side by side
   or a grid, or flipped between in place.
+* **Conversions:** SDR JPEG and Ultra HDR, from the Tools menu (T). A
+  dialog asks for their settings, such as SDR white, and each file is
+  named after them, so files at different settings can be compared. The
+  SDR JPEG has Theia's own SDR look, the one SDR preview shows. An Ultra
+  HDR file shows that SDR JPEG in any viewer, and its gain map brings
+  back the HDR image where the screen has HDR. `theia-cli` converts whole
+  folders with the same settings.
 * **External tools:** command lines in a file, run on an image from the
-  Tools menu (T), such as hdrshot converting a capture to AVIF or Ultra HDR.
-  A finished tool's output opens in the compare view beside the image.
-  Python plugins that come with Theia ask for settings in a terminal, such
-  as the Ultra HDR's SDR white, and run with uv.
+  Tools menu, such as hdrshot converting a capture to AVIF. A tool can ask
+  for numbers in the same dialog. A finished conversion's or tool's file
+  opens in the compare view beside the image.
 * **Move to Recycle Bin (Del):** images that didn't work out go to the
   Recycle Bin, or the Trash on Linux, with Undo. Theia never deletes a
   file for good.
@@ -42,6 +50,13 @@ cargo run --release -p theia-gui -- [path]
 
 # The inspector: a file's metadata and color description.
 cargo run --release -p theia-cli -- inspect <file>
+
+# SDR JPEGs of a folder of captures, with Theia's SDR look. Run it again
+# later and only new captures convert. --help lists the settings.
+cargo run --release -p theia-cli -- sdr-jpeg <folder>
+
+# Ultra HDR JPEGs of a folder: that SDR JPEG, with a gain map back to HDR.
+cargo run --release -p theia-cli -- ultra-hdr <folder>
 ```
 
 ## Development
@@ -75,7 +90,8 @@ python scripts/readme_screenshots.py
 It downloads the samples into `target/readme-samples` (about 110 MB, once)
 and writes `docs/screenshots`. The HDR photos are cut from Poly Haven's HDRIs
 and saved as BT.2020 PQ PNGs. The screenshots themselves are SDR, so HDR
-shows in them as HDR badges, peaks and histograms rather than as brightness.
+shows in them as HDR badges, peaks and histograms rather than as brightness,
+and the HDR photos have Theia's SDR look, as on an SDR display.
 
 The samples are all CC0:
 
@@ -95,6 +111,11 @@ The samples are all CC0:
   [Shanghai Bund](https://polyhaven.com/a/shanghai_bund),
   [Spruit Sunrise](https://polyhaven.com/a/spruit_sunrise) and
   [Cobblestone Street Night](https://polyhaven.com/a/cobblestone_street_night).
+
+## Acknowledgements
+
+This software is based in part on the work of the Independent JPEG Group:
+the `jpeg-encoder` crate, which writes Theia's JPEGs, uses its DCT.
 
 ## Known limitation: mixed-DPI window dragging on Windows
 
