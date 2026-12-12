@@ -548,8 +548,8 @@ comparison is a few chosen shots, not a folder.
 ### External Tools (step 8)
 
 Approved on 2026-12-06. A tool is a command line in `tools.toml`, and
-anything more complex is a script the command runs; the plan's step 8 says
-how they run. Tools work on the image view's image, or a library tile; the
+anything more complex is a script the command runs; [phase 1](../PHASE1.md)'s step 8
+says how they run. Tools work on the image view's image, or a library tile; the
 compare view has none.
 
 - **Tools menu:** Tools (T) in the image view's top bar opens it under the
@@ -640,7 +640,7 @@ On Linux it says Trash, as Dolphin does.
 
 Approved on 2026-12-12. Theia's own conversions, SDR JPEG and Ultra HDR,
 ask for their settings in a dialog in Theia, and so can a tool of the
-tools file. The plan's step 10b says how they run. Step 10c, the same
+tools file. Phase 1's step 10b says how they run. Step 10c, the same
 day, made Ultra HDR Theia's own: its dialog lost the hdrshot field and
 asks for what SDR JPEG does, then the gain map's quality and scale.
 

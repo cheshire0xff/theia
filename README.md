@@ -5,8 +5,8 @@
 Theia is an HDR image viewer for browsing, comparing and inspecting HDR
 screenshots from PC games, built with Rust, wgpu and egui. It shows HDR
 images in HDR on an HDR display, and maps them to SDR elsewhere. It is a
-prototype in its first phase; [PHASE1_PLAN.md](docs/PHASE1_PLAN.md) tracks
-its progress.
+prototype; its first phase was done on 2026-12-12, and
+[PHASE1.md](docs/PHASE1.md) records how it was built.
 
 ![The library: a folder of SDR and HDR photos, each HDR one with its peak brightness](docs/screenshots/library.png)
 

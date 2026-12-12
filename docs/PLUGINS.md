@@ -3,7 +3,7 @@
 How Theia's own plugins work and how to add one, how a tool in the tools
 file asks for settings, and how any tool tells Theia which files it
 wrote. The tools file itself, with its placeholders, is described in
-[PHASE1_PLAN.md](PHASE1_PLAN.md), step 8, and in the comments of the
+[PHASE1.md](PHASE1.md), step 8, and in the comments of the
 `tools.toml` Theia writes.
 
 ## Theia's Plugins
