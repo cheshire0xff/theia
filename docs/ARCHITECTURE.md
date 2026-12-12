@@ -1,8 +1,8 @@
 # Theia Architecture
 
-This document describes the target architecture for phase 1 in
-[requirements.md](../requirements.md). Sections marked **Planned** do not exist
-in the code yet. The last section maps the current code to the target.
+This document describes Theia's architecture, as built in phase 1 of
+[requirements.md](../requirements.md). Current Code Versus Target, near the
+end, lists anything built short of its target.
 
 Code and tests are authoritative. This document describes structure and
 responsibilities, and deliberately avoids naming individual fields, enum values

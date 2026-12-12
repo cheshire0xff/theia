@@ -304,7 +304,7 @@ at white and lifts the rest a little (18% grey comes out at 22%). In the
 dim overcast scene this came out slightly brighter than Zonerama. No
 highlight above 800 nits can set the peak.
 
-This look is meant for an SDR JPEG plugin (step 8d of the phase 1 plan)
+This look is meant for an SDR JPEG plugin (step 8d of [phase 1](../PHASE1.md))
 and Theia's SDR preview (step 10). HDR AVIF is unaffected, since nothing
 there is tone mapped.
 

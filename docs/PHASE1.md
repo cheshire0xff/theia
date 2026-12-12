@@ -1,9 +1,12 @@
-# Phase 1 Implementation Plan
+# Phase 1
 
-The order of work for phase 1 of [requirements.md](../requirements.md). Each
-step ends with something usable and with tests. The "Current Code Versus
-Target" table in [ARCHITECTURE.md](ARCHITECTURE.md) shrinks as steps land.
-Delete this file when phase 1 is done.
+Phase 1 of [requirements.md](../requirements.md) was done on 2026-12-12,
+with every step built and tried on Windows and on KDE Plasma on Linux.
+This file was its plan and is now its record: what each step built, and
+the choices made along the way. Code comments and other docs cite its
+steps by number, such as "step 8". It is no longer updated. What phase 1
+left for later is in requirements.md, under Known Gaps in the Current
+Code.
 
 ## Progress
 
@@ -51,12 +54,12 @@ Delete this file when phase 1 is done.
   review on 2026-12-10 found five problems worth fixing, all fixed: a
   held Del, Undo where a file of the same name came back, Undo leaving
   All folders, thumbnails made again after a decoder crash, and a notice
-  naming two images in different folders as one. A try on KDE is still
-  to come.
+  naming two images in different folders as one. It was tried on KDE
+  on 2026-12-12 and works there (see Linux below).
 * Plugins (step 8c) were built on 2026-12-10, because comparing hdrshot
   at several SDR whites meant editing the tools file each time, and each
   run overwrote the last. The plugin was tried on Windows the same day.
-  A try on KDE, where it opens its own terminal, is still to come.
+  Its try on KDE was dropped: the Python plugins went in step 10b.
 * On 2026-12-11 an SDR look was chosen for Theia, after recreating
   Zonerama's SDR and comparing curves on captures from several games (the
   SDR Tone Mapping section of
@@ -65,7 +68,8 @@ Delete this file when phase 1 is done.
   plugin that writes SDR JPEGs with it, comes first.
 * Step 8d, the SDR JPEG plugin, was built on 2026-12-11, with the
   shared settings form and CI for the plugins (ruff, mypy and pytest on
-  Windows and Linux). A try from Theia's Tools menu is still to come.
+  Windows and Linux). Its try from Theia's Tools menu was dropped: step
+  10b replaced it with a Rust one.
 * On 2026-12-11 the built-in plugins were planned to move inside Theia,
   in Rust, after step 10 (step 10b): the look then exists once, in
   `theia-core`, and settings are asked in a dialog in Theia rather than
@@ -73,13 +77,14 @@ Delete this file when phase 1 is done.
 * Step 10 was designed and its mockup approved on 2026-12-11, and built
   the same day: SDR preview, and SDR displays, roll HDR highlights off
   with Theia's SDR look by default, and Viewing's Highlights in SDR
-  switches to clipping. A try in a real window is still to come.
+  switches to clipping. It was tried in a real window on KDE on
+  2026-12-12 and works.
 * Step 10b was designed and its mockup approved on 2026-12-12, and built
   the same day: SDR JPEG and Ultra HDR are part of Theia, in Rust, with a
   settings dialog, and `theia-cli` converts folders with them. The same
   day the user tried the dialogs on Windows and found the Rust and Python
-  SDR JPEGs alike by eye, and the Python plugins were removed. A try on
-  KDE is still to come.
+  SDR JPEGs alike by eye, and the Python plugins were removed. The same
+  day it was tried on KDE, with step 10c's Ultra HDR, and works.
 * Step 10c, approved on 2026-12-12 as the step after 10b, was built the
   same day: Theia writes Ultra HDR files itself, with the SDR JPEG as
   the base and a gain map with a channel per color, and no longer runs
@@ -522,7 +527,7 @@ runs. Theia then needs no parameter forms, pipelines or template logic.
 FR-4.5, NFR-2.2
 
 Designed and approved on 2026-12-06 (the design README has it), built
-and tried on Windows the same day; a try on KDE is still to come. Tool
+and tried on Windows the same day, and on KDE on 2026-12-12. Tool
 experiments leave images that didn't work out, so they can go from Theia,
 but only to the system's trash, never for good.
 
@@ -914,6 +919,11 @@ FR-3.8
     overfull without any chips. At 720 points Previous and Next sit over
     the Compare tab and Go to folder's icon, and the cut-off file name
     under Fit. What a narrow bar leaves out needs a mockup.
+    Measured again on 2026-12-12: the bar overlaps below 820 points, fits
+    from 820 to 910, overlaps again from 920 to about 950, where the tabs
+    get their words back, and fits from 960, with the file name cut to
+    "C…" at 1000. A larger minimum window alone doesn't fix it, so it
+    goes to phase 2 with the mockup.
   * The README's screenshots were made again: the HDR sunset now has the
     SDR look, and the bar its newer buttons.
 
@@ -1114,7 +1124,8 @@ mockup first.
   longer writes them to the config folder, and leaves the copies there
   alone. `${plugins}` still names that folder, so a tools file of that
   time keeps working; it can go later.
-* **Still to come:** a try on KDE.
+* **Tried on KDE** on 2026-12-12: the dialogs, SDR JPEG and Ultra HDR
+  work as on Windows.
 
 ### 10c. Theia's Own Ultra HDR Writer (Done)
 
@@ -1262,6 +1273,41 @@ RTX 5090 with NVIDIA's 620 driver, a 4K HDR display and two SDR ones.
   a mastering range beyond the surface's own, and the window stopped
   showing right between 3990 and 4000 (2026-12-05). Theia now sends no
   more than 10,000.
-* Still to check: other compositors' handling of the PQ reference white
+* Left for phase 2: other compositors' handling of the PQ reference white
   (the protocol says to anchor it, but only KWin was tried), and Mesa's
-  drivers. The Ultra HDR chart waits for gain maps (step 9), as on Windows.
+  drivers. The Ultra HDR chart shows right on KDE since step 9 (tried on
+  2026-12-12).
+
+Tried again on 2026-12-12, on the same machine, for the steps built since,
+which closed phase 1:
+
+* **Works as on Windows:** Move to Trash with Undo and Also move (step 8b),
+  the tone-curve SDR preview (step 10), the plugins' dialogs with SDR JPEG
+  and Ultra HDR (steps 10b and 10c), and the library's folder watch.
+* **External tools (step 8)** were tried with test tools: a script in
+  `konsole --separate -e python3 …`, a captured script whose child
+  ignores SIGTERM, a tool naming two files in the result file, a detached
+  Konsole, and Edit tools file. All work. Stop ends the child too, so the
+  SIGKILL after 2 s reaches it; a tool still running when the window
+  closes finishes its output; a detached tool outlives the terminal
+  Theia was started from; `xdg-open` opens the tools file in an editor.
+  * Konsole, like `cmd /c start "" /wait`, doesn't pass on the script's
+    exit code: a script that exited with 3 without writing read as
+    "Finished without writing". That is why the output decides success.
+  * A tool that names two files opens only the first in Compare, as
+    [PLUGINS.md](PLUGINS.md) says. Left as it is for now.
+* **Drag and drop does nothing on Wayland.** winit 0.30 has no file drop
+  on Wayland, only on X11, Windows and macOS. XWayland would bring it
+  back but lose the color management HDR needs, so on Wayland images
+  open from the file dialog, Go to folder or the command line.
+* **The window has no icon on Wayland.** winit 0.30 ignores the window
+  icon there. wallpaper_py's Qt window has one because Qt sends it
+  through the `xdg-toplevel-icon-v1` protocol, which KWin supports.
+  Theia can't send it itself: the request needs the window's
+  `xdg_toplevel`, which winit keeps private. winit added the protocol in
+  PR 4288 (issue 3859), merged on 2025-06-22, and it is in the 0.31
+  betas only. egui-winit is on winit 0.30, even on egui's main branch on
+  2026-12-12, so the icon waits for egui to move to winit 0.31. Until
+  then the other way is an app id (`with_name`) and a desktop file with
+  the icon installed, which would also list Theia in the launcher and in
+  Dolphin's Open with. Not done for now.

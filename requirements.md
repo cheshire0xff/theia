@@ -42,7 +42,8 @@ sharing (section 7).
 
 1. **Viewer.** Browses, compares and inspects a local folder. It starts with
    HDR AVIF and SDR images, the files used daily, then adds JPEG XR originals
-   for conversion checks, then Ultra HDR in HDR. No network access.
+   for conversion checks, then Ultra HDR in HDR. No network access. Done on
+   2026-12-12; [docs/PHASE1.md](docs/PHASE1.md) records how it was built.
 2. **Later.** Remote distribution, DLSS pairing and other items in "Deferred".
 
 ### Out of Scope for Now
@@ -282,7 +283,7 @@ sharing (section 7).
   original in the compare view, which a tool run already does (FR-7).
   Since 2026-12-12 the SDR JPEG plugin (FR-3.8, FR-7.5) is part of Theia,
   in Rust, and so is the Ultra HDR plugin, which writes its file itself,
-  with that JPEG as its base (steps 10b and 10c of the phase 1 plan).
+  with that JPEG as its base (steps 10b and 10c of [phase 1](docs/PHASE1.md)).
   HDR AVIF stays with hdrshot.
 * **Image export from `theia-cli`:** dropped on 2026-12-12. It was for
   scripts and plugins to read JPEG XR through Theia's decoder rather than
@@ -294,5 +295,17 @@ sharing (section 7).
 
 ## Known Gaps in the Current Code
 
-None that block phase 1. What is left is in
-[docs/PHASE1_PLAN.md](docs/PHASE1_PLAN.md).
+Left from phase 1 (2026-12-12). None blocked it.
+
+* **Drag and drop on Wayland (FR-4.4).** winit 0.30 has no file drop on
+  Wayland. Images open from the file dialog, Go to folder or the command
+  line. Waits for egui to move to winit 0.31.
+* **The window icon on Wayland.** winit 0.30 ignores it there. winit 0.31
+  sends it through `xdg-toplevel-icon-v1` (winit PR 4288), so this also
+  waits for egui to move to winit 0.31.
+* **The image view's top bar in narrow windows.** It overlaps below 820
+  points and again from 920 to about 950, where the tabs get their words
+  back. What a narrow bar leaves out needs a mockup.
+* **HDR on other Linux setups.** Only KWin with NVIDIA's driver was
+  tried. Other compositors' handling of the PQ reference white, and
+  Mesa's drivers, are untried.

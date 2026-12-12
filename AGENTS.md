@@ -1,16 +1,18 @@
 # Notes for Agents
 
 Theia is an HDR image viewer for PC game screenshots, written in Rust with
-wgpu and egui, for Windows and Linux. It is a prototype in its first phase.
+wgpu and egui, for Windows and Linux. It is a prototype. Its first phase
+was done on 2026-12-12, and the next has no plan yet.
 The README says what it does; this file says how to work on it.
 
 ## Start Here
 
-- [docs/PHASE1_PLAN.md](docs/PHASE1_PLAN.md): its Progress section says
-  what is done and what comes next. Each step says what to build, and once
-  built, the choices made along the way.
 - [requirements.md](requirements.md): the FR- and NFR- numbers that code
-  comments, docs and commits cite.
+  comments, docs and commits cite. Its Known Gaps section lists what
+  phase 1 left for later.
+- [docs/PHASE1.md](docs/PHASE1.md): the record of phase 1. Each step says
+  what was built and the choices made along the way; code comments cite
+  its steps by number. It is no longer updated.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the crates, what each may
   depend on, the threads and the caches.
 - [docs/design/README.md](docs/design/README.md): how the UI looks and
@@ -110,9 +112,9 @@ cargo test --workspace
 
 - Docs, comments, UI text and commit messages are in plain English: short
   sentences and everyday words. Say what something does and why.
-- When a step lands, update the plan's Progress and the step itself (its
-  result and the choices made while building it). Update ARCHITECTURE.md
-  and the design README where they change. Write dates as YYYY-MM-DD.
+- When work lands, update ARCHITECTURE.md and the design README where
+  they change, and requirements.md's Known Gaps when one closes or opens.
+  Write dates as YYYY-MM-DD.
 - Helper scripts are in Python, using the standard library where
   possible, so they run on Windows and Linux. The exception is
   `docs/research/scripts/jxr_dump_wic.ps1`, which drives Windows' own WIC

@@ -1,4 +1,4 @@
-//! External tools (FR-7.1 to FR-7.4; docs/PHASE1_PLAN.md, step 8). A tool
+//! External tools (FR-7.1 to FR-7.4; docs/PHASE1.md, step 8). A tool
 //! is one command line in `tools.toml`, with `${input}`, `${output}` and
 //! their parts filled in. A tool can also ask for whole numbers first
 //! (step 10b), in the dialog of Theia's own plugins: each
