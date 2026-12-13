@@ -116,6 +116,48 @@ fn keeps_the_images_modified_time() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A copy of `asset` in `folder`, modified at a known time, and that time
+/// as EXIF writes it: the local time and its offset.
+fn dated_copy(asset: &str, folder: &Path) -> (PathBuf, String, String) {
+    let input = folder.join(asset);
+    std::fs::copy(test_asset(asset), &input).unwrap();
+    // 2025-08-31 17:49:52 UTC.
+    let taken = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_756_662_592);
+    let file = std::fs::File::options().write(true).open(&input).unwrap();
+    file.set_modified(taken).unwrap();
+    let (stamp, offset) = theia_plugins::exif::local_time(taken).unwrap();
+    (input, stamp, offset)
+}
+
+/// Where `needle` first is in `bytes`.
+fn find(bytes: &[u8], needle: &[u8]) -> Option<usize> {
+    bytes
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+/// The JPEG carries the capture date, the image's modified time, in EXIF,
+/// right after its JFIF segment, so photo services date it.
+#[test]
+fn carries_the_capture_date_in_exif() {
+    let folder = scratch("exif");
+    let (input, stamp, offset) = dated_copy("hdr-chart-q98.avif", &folder);
+    let (written, _) = convert(&input, &folder, &Settings::default());
+    let bytes = std::fs::read(written.expect("the AVIF chart converts")).unwrap();
+    let jfif_end = 4 + usize::from(u16::from_be_bytes([bytes[4], bytes[5]]));
+    assert_eq!(&bytes[jfif_end..jfif_end + 2], &[0xFF, 0xE1]);
+    assert_eq!(find(&bytes, b"Exif\0\0"), Some(jfif_end + 4));
+    let text = String::from_utf8_lossy(&bytes[..2000]);
+    assert_eq!(
+        text.matches(&stamp).count(),
+        3,
+        "DateTime, Original, Digitized"
+    );
+    assert_eq!(text.matches(&offset).count(), 3);
+
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// An Ultra HDR file converts from its HDR picture, the gain map applied
 /// in full. Its own SDR image is the base, which an SDR JPEG would only
 /// copy.

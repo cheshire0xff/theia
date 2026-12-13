@@ -12,6 +12,8 @@
 //! and both kinds of metadata say so; the images are encoded elsewhere;
 //! the names are Theia's.
 
+use crate::sdr_jpeg::{insert_at, insert_segments as splice};
+
 /// Added to the SDR and the HDR light before their ratio is taken, so
 /// black needs no endless gain: 1/64, as libultrahdr and hdrshot use.
 pub const OFFSET: f32 = 1.0 / 64.0;
@@ -28,7 +30,8 @@ pub struct Gains {
 }
 
 /// The file: `base` with its XMP, ISO 21496-1 version and MPF index
-/// added, then `map` with its numbers added.
+/// added, after its EXIF where it has some, then `map` with its numbers
+/// added.
 pub fn assemble(base: &[u8], map: &[u8], gains: &Gains) -> Vec<u8> {
     let mut map_segments = xmp_segment(&gain_map_xmp(gains));
     map_segments.extend(iso_segment(&iso_metadata(gains)));
@@ -57,25 +60,6 @@ fn segment(marker: u8, payload: &[u8]) -> Vec<u8> {
     segment.extend_from_slice(&length.to_be_bytes());
     segment.extend_from_slice(payload);
     segment
-}
-
-/// Where new segments go in an encoded JPEG: after its start, and after
-/// the JFIF APP0 segment when there is one.
-fn insert_at(jpeg: &[u8]) -> usize {
-    if jpeg.get(2..4) == Some(&[0xFF, 0xE0]) {
-        4 + usize::from(u16::from_be_bytes([jpeg[4], jpeg[5]]))
-    } else {
-        2
-    }
-}
-
-fn splice(jpeg: &[u8], segments: &[u8]) -> Vec<u8> {
-    let at = insert_at(jpeg);
-    let mut out = Vec::with_capacity(jpeg.len() + segments.len());
-    out.extend_from_slice(&jpeg[..at]);
-    out.extend_from_slice(segments);
-    out.extend_from_slice(&jpeg[at..]);
-    out
 }
 
 const XMP_NAMESPACE: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";

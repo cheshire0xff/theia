@@ -8,12 +8,15 @@
 //!   shows, from `theia-core`.
 //! - [`ultra_hdr`]: an Ultra HDR JPEG, whose base is the SDR JPEG and
 //!   whose gain map brings back the HDR image.
+//!
+//! Both carry the image's capture date in EXIF ([`exif`]).
 
 use std::fmt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub mod batch;
+pub mod exif;
 pub mod looks;
 pub mod page;
 pub mod programs;

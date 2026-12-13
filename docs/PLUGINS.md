@@ -30,6 +30,12 @@ different settings sit side by side for comparing. Theia has two:
   changes colors, and works in sRGB's colors, so colors outside sRGB
   come back clipped to it.
 
+Both files keep the image's modified time, and carry it in EXIF as the
+capture date (DateTimeOriginal, with its offset from UTC), so photo
+services such as Google Photos date an uploaded copy by when the picture
+was taken. hdrshot and the NVIDIA app keep a capture's modified time at
+the capture time.
+
 They come first in the Tools menu (T) and the library's right-click menu.
 The dialog shows a slider and a typed value per setting, the file it
 will write, and Copy command, which copies the `theia-cli` line for the
