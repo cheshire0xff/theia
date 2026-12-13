@@ -9,6 +9,10 @@ publish = false
 # encoder can't, with libjpeg's quantization tables. Its DCT comes from
 # the Independent JPEG Group's code.
 jpeg-encoder = "0.7"
+# The local time and its offset from UTC, for the capture date in EXIF.
+# Already built for theia-gui, through trash. Its default features bundle
+# the IANA time zone database on Windows, which has none of its own.
+jiff = "1.1"
 rayon = "1.12"
 theia-codecs = { path = "../theia-codecs" }
 theia-core = { path = "../theia-core" }

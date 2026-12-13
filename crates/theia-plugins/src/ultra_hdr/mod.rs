@@ -14,7 +14,8 @@
 //! The file is named after the image and the settings, as
 //! "shot white203 peak800 q95 gm90 s1.jpg", goes into
 //! `conversions-ultra-hdr` next to the image, and keeps the image's
-//! modified time.
+//! modified time. The base carries it in EXIF as the capture date: put in
+//! by the encoder, before the MPF index, whose offsets count it.
 
 mod container;
 
@@ -196,7 +197,7 @@ pub fn convert(input: &Path, output: &Path, settings: &Settings, job: &Job) -> R
     job.say("Reading");
     let image = load_image_from_path(input).map_err(|error| Error::Read(error.to_string()))?;
     job.check()?;
-    let file = encode(&image, settings, job)?;
+    let file = encode(&image, settings, &sdr_jpeg::dates(input), job)?;
     job.say("Writing");
     sdr_jpeg::write_file(output, &file)?;
     sdr_jpeg::keep_times(input, output);
@@ -210,8 +211,14 @@ fn block_light(light: f32, most: f32) -> f32 {
     light.max(0.0).min(most)
 }
 
-/// The Ultra HDR JPEG of `image`.
-pub fn encode(image: &DecodedImage, settings: &Settings, job: &Job) -> Result<Vec<u8>, Error> {
+/// The Ultra HDR JPEG of `image`, its base carrying the `exif` segment
+/// (none when empty).
+pub fn encode(
+    image: &DecodedImage,
+    settings: &Settings,
+    exif: &[u8],
+    job: &Job,
+) -> Result<Vec<u8>, Error> {
     let toning = Toning::new(image, &settings.base(), job)?;
     job.say("Tone mapping");
     let (width, height) = (image.width as usize, image.height as usize);
@@ -267,6 +274,7 @@ pub fn encode(image: &DecodedImage, settings: &Settings, job: &Job) -> Result<Ve
     job.check()?;
     job.say("Encoding");
     let base = sdr_jpeg::encode_jpeg(&base, image.width, image.height, settings.quality)?;
+    let base = sdr_jpeg::insert_segments(&base, exif);
     let map = sdr_jpeg::encode_jpeg(
         &map,
         map_width as u32,

@@ -404,6 +404,18 @@ block. `ultra_hdr/container.rs`, adapted from hdrshot's writer
 MPF, `hdrgm` XMP and ISO 21496-1 metadata, which Theia's own reader
 reads back in the tests.
 
+Both plugins' JPEGs carry the image's modified time as the capture date
+in EXIF (`exif.rs`, added on 2026-12-13): DateTime, DateTimeOriginal and
+DateTimeDigitized in the local time then, and EXIF 2.32's OffsetTime
+tags. Without it Google Photos dates an upload by the upload day. The
+date is the modified time rather than one read from the image's own
+metadata, which would need a reader per container, and NVIDIA's JPEG XR
+captures carry no date. The segment goes right after JFIF, before XMP,
+ISO 21496-1 and MPF, as libultrahdr orders them, and the encoder adds it
+before MPF's offsets are worked out, so they count it; EXIF added to a
+finished file would break them. `jiff`, which theia-gui already built
+through `trash`, gives the local time and its offset.
+
 hdrshot (Apache-2.0, Rust) converts JPEG XR captures to 10-bit PQ Rec.2020
 AVIF for keeping, on Windows and Linux. Its accuracy and recommended
 settings are recorded in [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md).

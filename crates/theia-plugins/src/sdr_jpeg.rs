@@ -6,8 +6,8 @@
 //! The file is named after the image and the settings, as
 //! "shot white203 peak800 q95.jpg", so files at different settings can be
 //! compared. It goes into `conversions-sdr-jpeg` next to the image, keeps
-//! the image's modified time, and is 4:4:4, as the Python plugin of step
-//! 8d wrote it.
+//! the image's modified time, carries it in EXIF as the capture date, and
+//! is 4:4:4, as the Python plugin of step 8d wrote it.
 
 use std::fs::{File, FileTimes};
 use std::io::Write;
@@ -19,6 +19,7 @@ use rayon::prelude::*;
 use theia_codecs::{DecodedImage, analyze, load_image_from_path};
 use theia_core::color::{Matrix3, SDR_LOOK_PEAK_QUANTILE, SdrLook, sdr_look_peak_capped};
 
+use crate::exif;
 use crate::looks::{self, Look};
 use crate::{Error, Job, Page, Setting, Values, file_name, is_same_file};
 
@@ -156,7 +157,8 @@ pub fn convert(input: &Path, output: &Path, settings: &Settings, job: &Job) -> R
     job.check()?;
     let pixels = tone_map(&image, settings, job)?;
     job.say("Writing");
-    write_jpeg(output, &pixels, image.width, image.height, settings.quality)?;
+    let jpeg = encode_jpeg(&pixels, image.width, image.height, settings.quality)?;
+    write_file(output, &insert_segments(&jpeg, &dates(input)))?;
     keep_times(input, output);
     Ok(())
 }
@@ -329,7 +331,50 @@ fn srgb_encode(light: f32) -> f32 {
     }
 }
 
+/// The EXIF segment with `input`'s capture date, its modified time; empty
+/// when it has none.
+pub(crate) fn dates(input: &Path) -> Vec<u8> {
+    exif::taken(input).map_or_else(Vec::new, |(stamp, offset)| {
+        exif::date_segment(&stamp, &offset)
+    })
+}
+
+/// Where new segments go in an encoded JPEG: after its start, then after
+/// the JFIF APP0 segment and an EXIF APP1 segment, where they are. EXIF
+/// comes first after JFIF, as JPEG writers such as libultrahdr put it.
+pub(crate) fn insert_at(jpeg: &[u8]) -> usize {
+    // Where a segment with `marker` at `at` ends; None when there is none,
+    // or the buffer stops before its length.
+    let segment_end = |at: usize, marker: u8| match jpeg.get(at..at + 4) {
+        Some(&[0xFF, found, high, low]) if found == marker => {
+            Some(at + 2 + usize::from(u16::from_be_bytes([high, low])))
+        }
+        _ => None,
+    };
+    let mut at = 2;
+    if let Some(end) = segment_end(at, 0xE0) {
+        at = end;
+    }
+    if jpeg.get(at + 4..at + 10) == Some(b"Exif\0\0")
+        && let Some(end) = segment_end(at, 0xE1)
+    {
+        at = end;
+    }
+    at.min(jpeg.len())
+}
+
+/// `jpeg` with `segments` put in at [`insert_at`].
+pub(crate) fn insert_segments(jpeg: &[u8], segments: &[u8]) -> Vec<u8> {
+    let at = insert_at(jpeg);
+    let mut out = Vec::with_capacity(jpeg.len() + segments.len());
+    out.extend_from_slice(&jpeg[..at]);
+    out.extend_from_slice(segments);
+    out.extend_from_slice(&jpeg[at..]);
+    out
+}
+
 /// Encode the JPEG and put it at `output`.
+#[cfg(test)]
 fn write_jpeg(
     output: &Path,
     pixels: &[u8],
@@ -415,6 +460,21 @@ pub(crate) fn keep_times(input: &Path, output: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn segments_go_after_jfif_and_exif() {
+        let jfif = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0xAA, 0xBB];
+        assert_eq!(insert_at(&jfif), 8);
+        let exif = [&jfif[..], &[0xFF, 0xE1, 0x00, 0x08], b"Exif\0\0"].concat();
+        assert_eq!(insert_at(&exif), 18);
+        // Another APP1, such as XMP, stays after the new segments.
+        let xmp = [&jfif[..], &[0xFF, 0xE1, 0x00, 0x08], b"http:/"].concat();
+        assert_eq!(insert_at(&xmp), 8);
+        // A cut-off buffer gives a place inside it, not a panic.
+        assert_eq!(insert_at(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00]), 2);
+        assert_eq!(insert_at(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x40]), 6);
+        assert_eq!(insert_at(&[0xFF, 0xD8]), 2);
+    }
 
     #[test]
     fn the_name_says_the_settings() {

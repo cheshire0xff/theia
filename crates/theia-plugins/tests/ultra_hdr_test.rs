@@ -79,6 +79,48 @@ fn hdr_error(written: &DecodedImage, original: &DecodedImage, white: f32) -> (f3
     (mean, errors[errors.len() * 99 / 100])
 }
 
+/// A copy of `asset` in `folder`, modified at a known time, and that time
+/// as EXIF writes it: the local time and its offset.
+fn dated_copy(asset: &str, folder: &Path) -> (PathBuf, String, String) {
+    let input = folder.join(asset);
+    std::fs::copy(test_asset(asset), &input).unwrap();
+    // 2025-08-31 17:49:52 UTC.
+    let taken = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_756_662_592);
+    let file = std::fs::File::options().write(true).open(&input).unwrap();
+    file.set_modified(taken).unwrap();
+    let (stamp, offset) = theia_plugins::exif::local_time(taken).unwrap();
+    (input, stamp, offset)
+}
+
+/// Where `needle` first is in `bytes`.
+fn find(bytes: &[u8], needle: &[u8]) -> Option<usize> {
+    bytes
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+/// The base carries the capture date in EXIF, before the XMP and the MPF
+/// index, and the gain map is still found: MPF's offsets count the EXIF.
+#[test]
+fn the_base_carries_the_capture_date_in_exif() {
+    let folder = scratch("exif");
+    let (input, stamp, offset) = dated_copy("hdr-chart-pq.png", &folder);
+    let (written, _) = convert(&input, &folder, &Settings::default());
+    let written = written.expect("the chart converts");
+    let bytes = std::fs::read(&written).unwrap();
+    let exif = find(&bytes, b"Exif\0\0").expect("EXIF");
+    let xmp = find(&bytes, b"http://ns.adobe.com/xap/1.0/").expect("XMP");
+    let mpf = find(&bytes, b"MPF\0").expect("MPF");
+    assert!(exif < xmp && xmp < mpf, "EXIF {exif}, XMP {xmp}, MPF {mpf}");
+    let head = String::from_utf8_lossy(&bytes[..exif + 1000]);
+    assert_eq!(head.matches(&stamp).count(), 3);
+    assert_eq!(head.matches(&offset).count(), 3);
+    let ultra = load(&written);
+    let map = ultra.gain_map.as_ref().expect("a gain map");
+    assert_eq!((map.width, map.height), (1920, 1080));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// The chart, read back: the base is the SDR JPEG's at the same settings,
 /// pixel for pixel, and the gain map, three channels of it, brings the
 /// HDR picture back within the error of an 8-bit map in a JPEG.
