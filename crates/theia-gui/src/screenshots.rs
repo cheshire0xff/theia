@@ -1077,8 +1077,8 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         vec![key(Key::T), hover(1000.0, 140.0)],
     );
 
-    // The plugin dialogs (steps 10b and 10c): SDR JPEG, Ultra HDR, and a
-    // tool that asks.
+    // The plugin dialogs (steps 10b and 10c): SDR JPEG, Ultra HDR, SDR to
+    // HDR, and a tool that asks.
     let input = shooter.images[0].image.path.clone();
     let upscale = shooter
         .tools
@@ -1105,6 +1105,8 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
     shooter.shoot("plugin-sdr-jpeg", &mut session, size, 1.0, Vec::new());
     session.dialog = Some(dialog(Target::Plugin(Plugin::UltraHdr)));
     shooter.shoot("plugin-ultra-hdr", &mut session, size, 1.0, Vec::new());
+    session.dialog = Some(dialog(Target::Plugin(Plugin::SdrToHdr)));
+    shooter.shoot("plugin-sdr-to-hdr", &mut session, size, 1.0, Vec::new());
     session.dialog = Some(dialog(Target::Tool(upscale)));
     shooter.shoot("plugin-tool", &mut session, size, 1.0, Vec::new());
     shooter.shoot(

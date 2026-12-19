@@ -643,12 +643,16 @@ ask for their settings in a dialog in Theia, and so can a tool of the
 tools file. Phase 1's step 10b says how they run. Step 10c, the same
 day, made Ultra HDR Theia's own: its dialog lost the hdrshot field and
 asks for what SDR JPEG does, then the gain map's quality and scale.
+SDR to HDR joined them on 2026-12-19, third in the menus. Its settings
+are whole numbers, the base image's quality and the gain map's quality
+and scale, so its dialog is the approved one and had no mockup.
 
-- **In the menus:** the Tools menu lists "SDR JPEG…" and "Ultra HDR…"
-  first, keys 1 and 2, each with "Writes to conversions-sdr-jpeg\" under
-  it; then a line, then the tools file's tools from key 3. A tool that
-  asks for settings has "…" after its name. The library's right-click
-  menu lists them the same way, after Move to Recycle Bin.
+- **In the menus:** the Tools menu lists "SDR JPEG…", "Ultra HDR…" and
+  "SDR to HDR…" first, keys 1 to 3, each with "Writes to
+  conversions-sdr-jpeg\" under it; then a line, then the tools file's
+  tools from key 4. A tool that asks for settings has "…" after its
+  name. The library's right-click menu lists them the same way, after
+  Move to Recycle Bin.
 - **The dialog** opens in the middle of the window, which dims behind it
   (black at 55%), over any view. It is 480 points wide, on the page tone
   with the outline tone's border, 8 px corners and a deep shadow:
@@ -683,7 +687,8 @@ asks for what SDR JPEG does, then the gain map's quality and scale.
 - **A short window:** the settings scroll, and the buttons stay.
 - **Runs** show on the run notice as a tool's do, with Stop. An SDR image
   given to SDR JPEG says "It's an SDR image already: SDR JPEG converts HDR
-  images." and writes nothing.
+  images." and writes nothing, and an HDR image given to SDR to HDR says
+  "It's an HDR image already: SDR to HDR converts SDR images."
 - **New plugins:** the dialog is drawn from the plugin's page of
   settings, so a new plugin whose settings are kinds the dialog already
   has (whole numbers, and a program's path) uses it as it is, with a row
@@ -717,7 +722,7 @@ asks for what SDR JPEG does, then the gain map's quality and scale.
 | S | SDR preview | SDR preview | |
 | Shift+S | Highlights in SDR: Tone curve or Clip | same | |
 | T | the Tools menu | | |
-| 1 to 9 | with the Tools menu open: 1 and 2 Theia's plugins, 3 on the tools | | |
+| 1 to 9 | with the Tools menu open: 1 to 3 Theia's plugins, 4 on the tools | | |
 | Enter, Esc | in a plugin's dialog: convert, cancel | same | same |
 | Del | move the image to the Recycle Bin | | same, for the image in the focus ring |
 | E | exposure back to 0 | same | |

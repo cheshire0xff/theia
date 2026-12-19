@@ -8,8 +8,10 @@
 //!   shows, from `theia-core`.
 //! - [`ultra_hdr`]: an Ultra HDR JPEG, whose base is the SDR JPEG and
 //!   whose gain map brings back the HDR image.
+//! - [`sdr_to_hdr`]: an Ultra HDR JPEG of an SDR image, whose base is the
+//!   image and whose gain map GMNet, a neural network, predicts.
 //!
-//! Both carry the image's capture date in EXIF ([`exif`]).
+//! All three carry the image's capture date in EXIF ([`exif`]).
 
 use std::fmt;
 use std::path::Path;
@@ -21,6 +23,7 @@ pub mod looks;
 pub mod page;
 pub mod programs;
 pub mod sdr_jpeg;
+pub mod sdr_to_hdr;
 pub mod ultra_hdr;
 
 pub use page::{Page, Setting, Values};
@@ -65,6 +68,8 @@ pub enum Error {
     Read(String),
     /// The image is SDR already, so it has no highlights to roll off.
     NotHdr,
+    /// The image is HDR already, so it has its highlights.
+    NotSdr,
     /// The file would be the image itself.
     SameAsInput,
     /// The file couldn't be made or written.
@@ -78,6 +83,7 @@ impl fmt::Display for Error {
         match self {
             Self::Read(message) => write!(f, "Couldn't read the image: {message}"),
             Self::NotHdr => f.write_str("It's an SDR image already"),
+            Self::NotSdr => f.write_str("It's an HDR image already"),
             Self::SameAsInput => f.write_str("The output would be the image itself"),
             Self::Write(message) => f.write_str(message),
             Self::Stopped => f.write_str("Stopped"),

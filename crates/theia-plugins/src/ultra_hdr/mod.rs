@@ -163,6 +163,15 @@ impl Settings {
         )
     }
 
+    /// How the two JPEGs are written.
+    pub(crate) fn jpegs(&self) -> Jpegs {
+        Jpegs {
+            quality: self.quality,
+            map_quality: self.map_quality,
+            map_scale: self.map_scale,
+        }
+    }
+
     /// The SDR JPEG settings that make the base.
     pub fn base(&self) -> sdr_jpeg::Settings {
         sdr_jpeg::Settings {
@@ -222,7 +231,8 @@ pub fn encode(
     let toning = Toning::new(image, &settings.base(), job)?;
     job.say("Tone mapping");
     let (width, height) = (image.width as usize, image.height as usize);
-    let scale = usize::from(settings.map_scale.max(1));
+    let jpegs = settings.jpegs();
+    let scale = jpegs.scale();
     let (map_width, map_height) = (width.div_ceil(scale), height.div_ceil(scale));
     let most = MOST_NITS / f32::from(settings.sdr_white_nits);
     let mut base = vec![0u8; width * height * 3];
@@ -260,7 +270,69 @@ pub fn encode(
             }
             Ok(())
         })?;
-    let gains = range(&stops);
+    let pictures = Pictures {
+        base,
+        width: image.width,
+        height: image.height,
+        stops,
+        offset: OFFSET,
+    };
+    encode_pictures(pictures, jpegs, exif, job)
+}
+
+/// How an Ultra HDR file's two JPEGs are written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Jpegs {
+    /// The base's JPEG quality.
+    pub quality: u8,
+    /// The gain map's JPEG quality.
+    pub map_quality: u8,
+    /// 1 for a gain map the image's size, 4 for a quarter of its width.
+    pub map_scale: u8,
+}
+
+impl Jpegs {
+    /// The pixels a gain map value stands for, across and down.
+    pub fn scale(&self) -> usize {
+        usize::from(self.map_scale.max(1))
+    }
+}
+
+/// An Ultra HDR file's two pictures before they are encoded.
+pub(crate) struct Pictures {
+    /// The base: 8-bit sRGB, three bytes a pixel, row by row.
+    pub base: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    /// The gain map: for each block of [`Jpegs::scale`] pixels across and
+    /// down, row by row, how many stops brighter each channel of it is in
+    /// the HDR picture.
+    pub stops: Vec<[f32; 3]>,
+    /// Added to the base's light before the gain, and taken away after:
+    /// [`OFFSET`] for a gain map that changes colors, 0 for one that only
+    /// brightens them.
+    pub offset: f32,
+}
+
+/// The Ultra HDR JPEG of `pictures`, its base carrying the `exif` segment
+/// (none when empty).
+pub(crate) fn encode_pictures(
+    pictures: Pictures,
+    jpegs: Jpegs,
+    exif: &[u8],
+    job: &Job,
+) -> Result<Vec<u8>, Error> {
+    let Pictures {
+        base,
+        width,
+        height,
+        stops,
+        offset,
+    } = pictures;
+    let scale = jpegs.scale() as u32;
+    let (map_width, map_height) = (width.div_ceil(scale), height.div_ceil(scale));
+    assert_eq!(stops.len(), map_width as usize * map_height as usize);
+    let gains = range(&stops, offset);
     let map: Vec<u8> = stops
         .par_iter()
         .flat_map_iter(|stops| {
@@ -273,21 +345,17 @@ pub fn encode(
     drop(stops);
     job.check()?;
     job.say("Encoding");
-    let base = sdr_jpeg::encode_jpeg(&base, image.width, image.height, settings.quality)?;
+    let base = sdr_jpeg::encode_jpeg(&base, width, height, jpegs.quality)?;
     let base = sdr_jpeg::insert_segments(&base, exif);
-    let map = sdr_jpeg::encode_jpeg(
-        &map,
-        map_width as u32,
-        map_height as u32,
-        settings.map_quality,
-    )?;
+    let map = sdr_jpeg::encode_jpeg(&map, map_width, map_height, jpegs.map_quality)?;
     Ok(container::assemble(&base, &map, &gains))
 }
 
 /// Each channel's least and most gain, and the headroom that shows all of
-/// it. The least is at most 0. A picture with no highlights still gets a
-/// small range, as a range of 0 can't be divided.
-fn range(stops: &[[f32; 3]]) -> Gains {
+/// it, for gains that apply with `offset`. The least is at most 0. A
+/// picture with no highlights still gets a small range, as a range of 0
+/// can't be divided.
+fn range(stops: &[[f32; 3]], offset: f32) -> Gains {
     let (min, max) = stops
         .par_iter()
         .fold(
@@ -313,6 +381,7 @@ fn range(stops: &[[f32; 3]]) -> Gains {
         min_stops: min,
         max_stops: max,
         headroom: max.into_iter().fold(1.0 / 64.0, f32::max),
+        offset,
     }
 }
 
@@ -363,13 +432,14 @@ mod tests {
 
     #[test]
     fn each_channel_gets_its_own_range() {
-        let gains = range(&[[-2.0, 0.5, 1.0], [3.0, 0.25, 1.0]]);
+        let gains = range(&[[-2.0, 0.5, 1.0], [3.0, 0.25, 1.0]], OFFSET);
         assert_eq!(gains.min_stops, [-2.0, 0.0, 0.0], "never above 0");
         assert_eq!(gains.max_stops, [3.0, 0.5, 1.0]);
         assert_eq!(gains.headroom, 3.0);
         // No highlights at all still gives a range.
-        let flat = range(&[[0.0; 3]]);
+        let flat = range(&[[0.0; 3]], 0.0);
         assert_eq!(flat.max_stops, [1.0 / 64.0; 3]);
         assert_eq!(flat.headroom, 1.0 / 64.0);
+        assert_eq!((gains.offset, flat.offset), (OFFSET, 0.0));
     }
 }

@@ -131,10 +131,10 @@ fn tools_section(ui: &mut Ui, frame: &mut Frame<'_>, width: f32) {
         paragraph(
             ui,
             "Tools run on the image you're viewing, from Tools (T) in the image view or the \
-             library's right-click menu, after Theia's own SDR JPEG and Ultra HDR. Each is a \
-             command line in a file you edit, and Theia reads it again when you save. A tool \
-             can ask for numbers first; for anything more, such as running several programs, \
-             write a script and run it from the command.",
+             library's right-click menu, after Theia's own SDR JPEG, Ultra HDR and SDR to HDR. \
+             Each is a command line in a file you edit, and Theia reads it again when you save. \
+             A tool can ask for numbers first; for anything more, such as running several \
+             programs, write a script and run it from the command.",
             theme::BODY,
         );
     });

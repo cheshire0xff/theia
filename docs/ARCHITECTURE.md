@@ -18,8 +18,9 @@ Theia is two programs built on shared library crates:
   file's metadata and color description, and converts images as the
   viewer's plugins do, without a GPU or display.
 
-Theia writes SDR JPEGs itself, with its SDR look. hdrshot writes AVIF and
-Ultra HDR, and the viewer runs it (see Conversion below).
+Theia writes SDR JPEGs with its SDR look and Ultra HDR JPEGs itself, and
+turns SDR images into Ultra HDR with GMNet. hdrshot writes the AVIF to
+keep, and the viewer runs it as a tool (see Conversion below).
 
 ```text
                  theia-core
@@ -42,8 +43,9 @@ Ultra HDR, and the viewer runs it (see Conversion below).
 * `theia-codecs` depends on `theia-core` and codec libraries only.
 * `theia-render-wgpu` adds `wgpu`, and on Linux `ash` (the Vulkan bindings
   wgpu itself uses) for HDR metadata. Never windowing or UI crates.
-* `theia-plugins` depends on `theia-core`, `theia-codecs`, a JPEG encoder
-  and `rayon`. Never GPU, windowing or UI crates.
+* `theia-plugins` depends on `theia-core`, `theia-codecs`, a JPEG encoder,
+  `jiff` for the local time, `rayon`, and `matrixmultiply` for GMNet's
+  convolutions. Never GPU, windowing or UI crates.
 * `theia-gui` is the only crate that uses `winit` and `egui`.
 * `theia-cli` never depends on `theia-render-wgpu` or `theia-gui`, so the
   inspector and its batches run without a GPU or display.
@@ -59,7 +61,7 @@ Ultra HDR, and the viewer runs it (see Conversion below).
 | `theia-core` | Primaries, white points and gamut matrices. Transfer functions, including sRGB, Rec.2020, PQ and HLG. ICC tone curves. The CPU reference for all color math. |
 | `theia-codecs` | Decoding every supported format into the shared decoded-image model. Reading color metadata such as CICP and ICC. Statistics and histograms of a decoded image. Downscaling and thumbnail generation. No encoders. |
 | `theia-render-wgpu` | Surface selection, the HDR image pipeline and shader, and image textures. |
-| `theia-plugins` | Theia's plugins: each a settings page, as data, and a function that converts one image: an SDR JPEG with the SDR look, and an Ultra HDR JPEG with it as the base. Batches of many images. No UI. |
+| `theia-plugins` | Theia's plugins: each a settings page, as data, and a function that converts one image: an SDR JPEG with the SDR look, an Ultra HDR JPEG with it as the base, and an Ultra HDR JPEG of an SDR image, its gain map from GMNet. Batches of many images. No UI. |
 | `theia-gui` | The window, event loop, views, worker threads, caches, external tools, the plugins' dialog and UI. |
 | `theia-cli` | Printing a file's metadata and color description. Converting files, folders and patterns with the plugins, their settings given as flags. |
 
@@ -190,7 +192,7 @@ Built in steps 3, 7, 7b, 8 and 10b.
   A detached tool gets one thread, which only waits for it to end, so it
   doesn't linger as a zombie on Linux. A plugin runs on one thread of its
   own; it reports each stage as a line, checks Stop between stages, and
-  tone-maps on `rayon`'s threads.
+  tone-maps, or runs GMNet, on `rayon`'s threads.
 * **Recycle thread.** It moves images to the system's trash and puts
   them back, one job after another, and wakes the UI thread when each is
   done (FR-4.5). The shell can take a moment, so the window never waits
@@ -356,7 +358,8 @@ same way.
 
 ### Plugins
 
-Built in steps 10b and 10c (FR-7.5). The plugins themselves are in
+Built in steps 10b and 10c (FR-7.5), and SDR to HDR on 2026-12-19. The
+plugins themselves are in
 `theia-plugins`: each is a settings page, as data, and a function that
 converts one image. [PLUGINS.md](PLUGINS.md) describes them.
 
@@ -404,7 +407,26 @@ block. `ultra_hdr/container.rs`, adapted from hdrshot's writer
 MPF, `hdrgm` XMP and ISO 21496-1 metadata, which Theia's own reader
 reads back in the tests.
 
-Both plugins' JPEGs carry the image's modified time as the capture date
+SDR to HDR, added on 2026-12-19, writes Ultra HDR the other way, from
+an SDR image (`sdr_to_hdr/`). The base is the image itself, in sRGB,
+and the gain map is what GMNet predicts, the same in each channel.
+GMNet's gain multiplies a pixel's light, so the file's offsets are 0,
+not the 1/64 the Ultra HDR plugin writes, and it shows GMNet's HDR
+picture exactly: black stays black. Both plugins hand a base and a gain
+map in stops to `ultra_hdr::encode_pictures`, which quantizes the map
+and writes the two JPEGs and the container, so they share one writer.
+
+GMNet is ported to Rust from its PyTorch code (MIT) and runs on the
+processor: convolutions as matrix products with `matrixmultiply`, in
+bands of rows on `rayon`'s threads, and the network's weights built into
+the binary (7.7 MB). Its features are worked out whole, at a quarter of
+the image's width and height, but its last layers, at half and 64 to 256
+deep, go in bands of 64 rows, so they never hold more than a band: a
+1672 × 941 image takes 0.8 seconds and at most 173 MB. The tests compare
+it with GMNet's own code, through data `scripts/gmnet_reference.py`
+writes into `test_assets/gmnet/` (see GMNet in PLUGINS.md).
+
+All three plugins' JPEGs carry the image's modified time as the capture date
 in EXIF (`exif.rs`, added on 2026-12-13): DateTime, DateTimeOriginal and
 DateTimeDigitized in the local time then, and EXIF 2.32's OffsetTime
 tags. Without it Google Photos dates an upload by the upload day. The

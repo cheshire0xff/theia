@@ -1,13 +1,14 @@
-//! Theia's own plugins in the viewer (FR-7.5, step 10b): SDR JPEG and
-//! Ultra HDR, first in the Tools menu. Each asks for its settings in a
-//! dialog (views/dialog.rs) and runs on a worker thread (runs.rs); the
-//! work itself is `theia-plugins`', which `theia-cli` runs too. This holds
-//! what the dialog needs from outside the window: the file each writes,
-//! the work it runs, and the `theia-cli` line Copy command gives.
+//! Theia's own plugins in the viewer (FR-7.5, step 10b): SDR JPEG, Ultra
+//! HDR and SDR to HDR, first in the Tools menu. Each asks for its
+//! settings in a dialog (views/dialog.rs) and runs on a worker thread
+//! (runs.rs); the work itself is `theia-plugins`', which `theia-cli` runs
+//! too. This holds what the dialog needs from outside the window: the
+//! file each writes, the work it runs, and the `theia-cli` line Copy
+//! command gives.
 
 use std::path::{Path, PathBuf};
 
-use theia_plugins::{DEFAULT_NAME, Page, Values, programs, sdr_jpeg, ultra_hdr};
+use theia_plugins::{DEFAULT_NAME, Page, Values, programs, sdr_jpeg, sdr_to_hdr, ultra_hdr};
 
 use crate::remembered::Remembered;
 use crate::runs::Work;
@@ -17,16 +18,18 @@ use crate::runs::Work;
 pub enum Plugin {
     SdrJpeg,
     UltraHdr,
+    SdrToHdr,
 }
 
 impl Plugin {
-    /// In the Tools menu's order, numbered 1 and 2.
-    pub const ALL: [Self; 2] = [Self::SdrJpeg, Self::UltraHdr];
+    /// In the Tools menu's order, numbered 1 to 3.
+    pub const ALL: [Self; 3] = [Self::SdrJpeg, Self::UltraHdr, Self::SdrToHdr];
 
     pub const fn name(self) -> &'static str {
         match self {
             Self::SdrJpeg => sdr_jpeg::NAME,
             Self::UltraHdr => ultra_hdr::NAME,
+            Self::SdrToHdr => sdr_to_hdr::NAME,
         }
     }
 
@@ -40,6 +43,7 @@ impl Plugin {
         match self {
             Self::SdrJpeg => sdr_jpeg::KEY,
             Self::UltraHdr => ultra_hdr::KEY,
+            Self::SdrToHdr => sdr_to_hdr::KEY,
         }
     }
 
@@ -48,6 +52,7 @@ impl Plugin {
         match self {
             Self::SdrJpeg => sdr_jpeg::FOLDER,
             Self::UltraHdr => ultra_hdr::FOLDER,
+            Self::SdrToHdr => sdr_to_hdr::FOLDER,
         }
     }
 
@@ -56,6 +61,7 @@ impl Plugin {
         match self {
             Self::SdrJpeg => sdr_jpeg::page(),
             Self::UltraHdr => ultra_hdr::page(),
+            Self::SdrToHdr => sdr_to_hdr::page(),
         }
     }
 
@@ -80,6 +86,12 @@ impl Plugin {
                 DEFAULT_NAME,
                 &ultra_hdr::Settings::from_values(values),
             ),
+            Self::SdrToHdr => sdr_to_hdr::output(
+                input,
+                None,
+                DEFAULT_NAME,
+                &sdr_to_hdr::Settings::from_values(values),
+            ),
         }
     }
 
@@ -94,6 +106,10 @@ impl Plugin {
             Self::UltraHdr => {
                 let settings = ultra_hdr::Settings::from_values(values);
                 Box::new(move |job| ultra_hdr::convert(&input, &output, &settings, job))
+            }
+            Self::SdrToHdr => {
+                let settings = sdr_to_hdr::Settings::from_values(values);
+                Box::new(move |job| sdr_to_hdr::convert(&input, &output, &settings, job))
             }
         }
     }
@@ -253,6 +269,20 @@ mod tests {
             line.starts_with(
                 "theia-cli ultra-hdr --sdr-white 203 --peak-cap 800 --quality 95 \
                  --gain-map-quality 90 --gain-map-scale 1 "
+            ),
+            "{line}"
+        );
+        let page = Plugin::SdrToHdr.page();
+        let line = command_line(
+            "theia-cli",
+            Plugin::SdrToHdr,
+            &page,
+            &page.defaults(),
+            &input,
+        );
+        assert!(
+            line.starts_with(
+                "theia-cli sdr-to-hdr --quality 95 --gain-map-quality 90 --gain-map-scale 1 "
             ),
             "{line}"
         );

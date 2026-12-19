@@ -10,7 +10,7 @@ wrote. The tools file itself, with its placeholders, is described in
 
 A plugin is a conversion built into Theia. It asks for its settings in a
 dialog, remembers them, and names its file after them, so files at
-different settings sit side by side for comparing. Theia has two:
+different settings sit side by side for comparing. Theia has three:
 
 * **SDR JPEG** writes an sRGB JPEG with Theia's SDR look, the one SDR
   preview shows (The Chosen Look in
@@ -29,8 +29,18 @@ different settings sit side by side for comparing. Theia has two:
   gain map has a channel per color, as the SDR look's fade toward white
   changes colors, and works in sRGB's colors, so colors outside sRGB
   come back clipped to it.
+* **SDR to HDR** goes the other way: from an SDR image, such as a photo
+  or a picture made by an image generator, it writes an Ultra HDR JPEG
+  whose image is the SDR image itself, so viewers without HDR show it as
+  it was. Its gain map, which GMNet predicts (see GMNet below), brightens
+  the highlights on an HDR screen, up to 5 times SDR white. It asks for
+  the base image's quality and the gain map's quality and scale, and
+  writes `conversions-sdr-to-hdr/photo gmnet q95 gm90 s1.jpg`. It refuses
+  HDR images, and Ultra HDR files that have a gain map already. An image
+  in other colors than sRGB, such as Adobe RGB, is converted to sRGB for
+  the base, with colors outside it clipped.
 
-Both files keep the image's modified time, and carry it in EXIF as the
+All three files keep the image's modified time, and carry it in EXIF as the
 capture date (DateTimeOriginal, with its offset from UTC), so photo
 services such as Google Photos date an uploaded copy by when the picture
 was taken. hdrshot and the NVIDIA app keep a capture's modified time at
@@ -50,13 +60,15 @@ takes each setting as a flag and runs the function over many images.
 
 ## From the Command Line
 
-`theia-cli sdr-jpeg` and `theia-cli ultra-hdr` convert files, folders
-(their images, not their subfolders') and patterns such as `*.jxr`,
-which they expand themselves, as Windows shells don't:
+`theia-cli sdr-jpeg`, `theia-cli ultra-hdr` and `theia-cli sdr-to-hdr`
+convert files, folders (their images, not their subfolders') and
+patterns such as `*.jxr`, which they expand themselves, as Windows
+shells don't:
 
 ```sh
 theia-cli sdr-jpeg --sdr-white 250 --quality 90 D:/Captures/Cyberpunk
 theia-cli ultra-hdr --gain-map-scale 2 *.jxr
+theia-cli sdr-to-hdr --folder D:/Gallery/hdr D:/Gallery/images
 ```
 
 * **Settings** start from fixed defaults, never from those chosen in
@@ -66,7 +78,8 @@ theia-cli ultra-hdr --gain-map-scale 2 *.jxr
   add a folder to it to convert the whole folder.
 * **Done already:** an image whose file is there is skipped, so running
   it again on a growing captures folder converts only the new ones.
-  `--overwrite` converts them again.
+  `--overwrite` converts them again. `sdr-to-hdr` skips HDR images too,
+  so it can run on a folder that has both.
 * **At once:** several images convert at a time (`--jobs`, by default
   half the processor's threads, at most 4). A failed image doesn't stop
   the others; a summary ends the run, and the exit code says whether any
@@ -101,6 +114,11 @@ quality = 95
 gain_map_quality = 90
 gain_map_scale = 1
 
+[sdr-to-hdr]
+quality = 95
+gain_map_quality = 90
+gain_map_scale = 1
+
 ["tool Upscale"]
 scale = 2
 ```
@@ -111,6 +129,39 @@ those choices: the dialog starts at the defaults. `theia-cli` never
 reads this file. Before step 10c the Ultra HDR plugin ran hdrshot, and
 kept its choices under `[hdrshot-ultra-hdr]` and hdrshot's path under
 `[hdrshot]`; Theia leaves those sections alone, and they can be deleted.
+
+## GMNet
+
+SDR to HDR's gain map comes from GMNet (Liao et al., "Learning Gain Map
+for Inverse Tone Mapping", ICLR 2025, github.com/qtlark/GMNet, MIT
+License), with its real-world weights, learned from phone photos. It was
+chosen on 2026-12-19 over TrueHDR and the alternatives in the owner's
+hdrization comparison: it only brightens what is bright, where TrueHDR
+sometimes did more and looked uncanny. Its synthetic weights, learned
+from game-engine renders, were tried too, and left out.
+
+* **The port:** `crates/theia-plugins/src/sdr_to_hdr/` holds the network
+  in Rust (`gmnet.rs`), its layers (`layers.rs`) and PyTorch's resizes
+  (`resize.rs`), and runs on the processor, with no GPU and no Python. It
+  works as GMNet's own test does: on the image at half its size, and on a
+  256 × 256 thumbnail for the global branch. A 1672 × 941 image takes
+  0.8 seconds on a 16-thread processor and at most 173 MB.
+* **The weights** are GMNet's `checkpoints/G_realworld.pth`, 1,921,827
+  floats, built into Theia from `gmnet-realworld.bin` (7.7 MB).
+  `scripts/gmnet_weights.py` writes that file from the checkpoint, with
+  the standard library only, and checks the checkpoint's SHA-256 first.
+* **The checks:** `scripts/gmnet_reference.py` runs GMNet's own PyTorch
+  code and writes what it gives into `test_assets/gmnet/`. The tests
+  compare the port with it: the resizes within 1e-6, and the gain map of
+  a crop of `kodim23.png` within 1e-5 (it was 5e-7). Run it again, with
+  `uv run --with torch --with numpy --with pillow`, after changing the
+  network or the weights.
+* **No offset:** GMNet's gain multiplies a pixel's light, which is what
+  an Ultra HDR gain map does when its offsets are 0. So the file has
+  none, and shows GMNet's HDR picture: black stays black. The gain map is
+  the same in each channel.
+* **License:** GMNet's MIT License is in `LICENSE-GMNET`, next to the
+  weights, and the README credits it.
 
 ## Adding a Plugin
 
@@ -176,7 +227,7 @@ a window of its own.
 
 ## The Python Plugins
 
-Before step 10b the two plugins were Python scripts, run with uv, that
+Before step 10b the first two plugins were Python scripts, run with uv, that
 asked for their settings in a terminal. Their SDR JPEGs matched the Rust
 plugin's by eye, so they were removed on 2026-12-12.
 

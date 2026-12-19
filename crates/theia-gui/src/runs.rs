@@ -266,6 +266,9 @@ impl Runs {
                     Err(theia_plugins::Error::NotHdr) => End::NotStarted(format!(
                         "It's an SDR image already: {plugin} converts HDR images."
                     )),
+                    Err(theia_plugins::Error::NotSdr) => End::NotStarted(format!(
+                        "It's an HDR image already: {plugin} converts SDR images."
+                    )),
                     Err(error) => End::Error(error.to_string()),
                 };
                 info!(plugin = %plugin, ?end, "ended");
@@ -1185,6 +1188,19 @@ mod tests {
             end_of(&runs, id).end,
             Some(End::NotStarted(
                 "It's an SDR image already: SDR JPEG converts HDR images.".to_owned()
+            ))
+        );
+        runs.start_built_in(
+            "SDR to HDR",
+            &input,
+            output.clone(),
+            Box::new(|_| Err(theia_plugins::Error::NotSdr)),
+        );
+        let id = runs.views().last().unwrap().id;
+        assert_eq!(
+            end_of(&runs, id).end,
+            Some(End::NotStarted(
+                "It's an HDR image already: SDR to HDR converts SDR images.".to_owned()
             ))
         );
         assert!(runs.take_written().is_empty());

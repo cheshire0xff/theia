@@ -1015,8 +1015,8 @@ mod tests {
         );
     }
 
-    /// T opens the Tools menu. 1 and 2 open the dialogs of Theia's own
-    /// plugins, and the tools follow from 3: a number runs that tool on the
+    /// T opens the Tools menu. 1 to 3 open the dialogs of Theia's own
+    /// plugins, and the tools follow from 4: a number runs that tool on the
     /// image, or opens its dialog when it asks for settings. A tool with a
     /// problem doesn't run. Esc closes the menu, staying in the image view.
     #[test]
@@ -1065,12 +1065,12 @@ mod tests {
 
         views.frame(&mut session, &tools, Some(Key::T));
         assert!(Popup::is_id_open(&views.ctx, menu_id()));
-        let actions = views.frame(&mut session, &tools, Some(Key::Num3));
+        let actions = views.frame(&mut session, &tools, Some(Key::Num4));
         assert_eq!(ran(&actions), None, "a tool with a problem doesn't run");
         assert!(!Popup::is_id_open(&views.ctx, menu_id()));
 
         views.frame(&mut session, &tools, Some(Key::T));
-        let actions = views.frame(&mut session, &tools, Some(Key::Num4));
+        let actions = views.frame(&mut session, &tools, Some(Key::Num5));
         assert_eq!(ran(&actions), Some((2, input.clone(), Default::default())));
         assert!(!Popup::is_id_open(&views.ctx, menu_id()));
 
@@ -1114,9 +1114,27 @@ mod tests {
         );
         assert!(session.dialog.is_none());
 
-        // 5: the tool that asks, at its default.
+        // 3: SDR to HDR's, at its defaults.
         views.frame(&mut session, &tools, Some(Key::T));
-        views.frame(&mut session, &tools, Some(Key::Num5));
+        views.frame(&mut session, &tools, Some(Key::Num3));
+        assert_eq!(
+            session.dialog.as_ref().map(|dialog| dialog.target),
+            Some(Target::Plugin(Plugin::SdrToHdr))
+        );
+        views.frame(&mut session, &tools, None);
+        let actions = views.frame(&mut session, &tools, Some(Key::Enter));
+        assert_eq!(
+            plugin_ran(&actions),
+            Some((
+                Plugin::SdrToHdr,
+                theia_plugins::sdr_to_hdr::Settings::default().values()
+            ))
+        );
+        assert!(session.dialog.is_none());
+
+        // 6: the tool that asks, at its default.
+        views.frame(&mut session, &tools, Some(Key::T));
+        views.frame(&mut session, &tools, Some(Key::Num6));
         assert_eq!(
             session.dialog.as_ref().map(|dialog| dialog.target),
             Some(Target::Tool(3))
@@ -1135,8 +1153,8 @@ mod tests {
         views.frame(&mut session, &tools, Some(Key::Escape));
         assert!(!Popup::is_id_open(&views.ctx, menu_id()));
         assert_eq!(session.page, Page::Image);
-        // Without the menu, 4 runs nothing.
-        let actions = views.frame(&mut session, &tools, Some(Key::Num4));
+        // Without the menu, 5 runs nothing.
+        let actions = views.frame(&mut session, &tools, Some(Key::Num5));
         assert_eq!(ran(&actions), None);
     }
 
