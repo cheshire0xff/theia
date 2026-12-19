@@ -32,12 +32,13 @@ pub const FILE_NAME: &str = "tools.toml";
 /// because hdrshot skips an output that exists and still exits with 0. Its
 /// `--name` is a pattern that has to hold `{name}`, the image's name, so a
 /// folder's files don't all get one name: the file is then the image's
-/// stem and the format's extension, where `output` points. SDR JPEG and
-/// Ultra HDR are Theia's own plugins, above the tools in the menu, so the
-/// file no longer has them (step 10b).
+/// stem and the format's extension, where `output` points. SDR JPEG,
+/// Ultra HDR and SDR to HDR are Theia's own plugins, above the tools in the
+/// menu, so the file has none of them (step 10b).
 pub const READY_MADE: &str = r#"# Theia's tools: each runs on the image you're viewing, from Tools (T) in
-# the image view or the library's right-click menu, after Theia's own SDR
-# JPEG and Ultra HDR. Theia reads this file again when it changes.
+# the image view or the library's right-click menu, after Theia's own
+# plugins: SDR JPEG, Ultra HDR and SDR to HDR. Theia reads this file again
+# when it changes.
 #
 # name      the name in the Tools menu
 # command   the program, then its arguments. No shell runs it: quotes keep

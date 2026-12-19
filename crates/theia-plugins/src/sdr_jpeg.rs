@@ -323,7 +323,7 @@ fn multiply(matrix: [[f32; 3]; 3], vector: [f32; 3]) -> [f32; 3] {
 }
 
 /// Linear light from 0 to 1 to sRGB's encoding.
-fn srgb_encode(light: f32) -> f32 {
+pub(crate) fn srgb_encode(light: f32) -> f32 {
     if light <= 0.003_130_8 {
         light * 12.92
     } else {

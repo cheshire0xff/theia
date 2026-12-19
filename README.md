@@ -22,13 +22,16 @@ prototype; its first phase was done on 2026-12-12, and
   clipped, to see what SDR loses.
 * **Compare view:** up to 8 images, up to 4 at once in a split, side by side
   or a grid, or flipped between in place.
-* **Conversions:** SDR JPEG and Ultra HDR, from the Tools menu (T). A
-  dialog asks for their settings, such as SDR white, and each file is
-  named after them, so files at different settings can be compared. The
-  SDR JPEG has Theia's own SDR look, the one SDR preview shows. An Ultra
-  HDR file shows that SDR JPEG in any viewer, and its gain map brings
-  back the HDR image where the screen has HDR. `theia-cli` converts whole
-  folders with the same settings.
+* **Conversions:** SDR JPEG, Ultra HDR and SDR to HDR, from the Tools
+  menu (T). A dialog asks for their settings, such as SDR white, and each
+  file is named after them, so files at different settings can be
+  compared. The SDR JPEG has Theia's own SDR look, the one SDR preview
+  shows. An Ultra HDR file shows that SDR JPEG in any viewer, and its gain
+  map brings back the HDR image where the screen has HDR. SDR to HDR goes
+  the other way: it keeps an SDR image, such as a photo, as it is, and
+  adds a gain map that GMNet, a neural network, predicts, which brightens
+  its highlights on an HDR screen. `theia-cli` converts whole folders with
+  the same settings.
 * **External tools:** command lines in a file, run on an image from the
   Tools menu, such as hdrshot converting a capture to AVIF. A tool can ask
   for numbers in the same dialog. A finished conversion's or tool's file
@@ -57,6 +60,10 @@ cargo run --release -p theia-cli -- sdr-jpeg <folder>
 
 # Ultra HDR JPEGs of a folder: that SDR JPEG, with a gain map back to HDR.
 cargo run --release -p theia-cli -- ultra-hdr <folder>
+
+# Ultra HDR JPEGs of a folder of SDR images: each image as it is, with
+# GMNet's gain map. HDR images in the folder are skipped.
+cargo run --release -p theia-cli -- sdr-to-hdr <folder>
 ```
 
 ## Development
@@ -116,6 +123,13 @@ The samples are all CC0:
 
 This software is based in part on the work of the Independent JPEG Group:
 the `jpeg-encoder` crate, which writes Theia's JPEGs, uses its DCT.
+
+The SDR to HDR plugin is a port of
+[GMNet](https://github.com/qtlark/GMNet) (Yinuo Liao et al., "Learning
+Gain Map for Inverse Tone Mapping", ICLR 2025), and builds in its
+real-world weights, under its MIT License, Copyright (c) 2025 Yinuo Liao.
+The license is in
+[crates/theia-plugins/src/sdr_to_hdr/LICENSE-GMNET](crates/theia-plugins/src/sdr_to_hdr/LICENSE-GMNET).
 
 ## Known limitation: mixed-DPI window dragging on Windows
 

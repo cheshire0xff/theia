@@ -13,6 +13,10 @@ jpeg-encoder = "0.7"
 # Already built for theia-gui, through trash. Its default features bundle
 # the IANA time zone database on Windows, which has none of its own.
 jiff = "1.1"
+# Matrix products for GMNet's convolutions in SDR to HDR. Pure Rust, with
+# AVX and FMA picked at run time; its sgemm is this crate's one unsafe
+# call.
+matrixmultiply = "0.3.11"
 rayon = "1.12"
 theia-codecs = { path = "../theia-codecs" }
 theia-core = { path = "../theia-core" }

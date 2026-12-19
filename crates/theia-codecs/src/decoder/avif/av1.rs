@@ -1,8 +1,8 @@
 //! Decoding one AV1 image, as an AVIF item holds, with `rav1d`, the Rust
 //! port of dav1d. It is built without its assembly, so no assembler is
 //! needed, and used through its dav1d-compatible C interface: that is the
-//! only interface it offers, so this module is the one place with `unsafe`
-//! code, kept to those calls.
+//! only interface it offers, so this module is the one place in
+//! theia-codecs with `unsafe` code, kept to those calls.
 //!
 //! A panic inside that interface can't unwind out of it and would abort
 //! the whole program, and `rav1d` panics on some damaged files. So each

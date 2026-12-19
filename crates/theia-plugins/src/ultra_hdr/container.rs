@@ -9,13 +9,14 @@
 //! (https://github.com/snaketech-tu/hdrshot), licensed under the Apache
 //! License, Version 2.0; see LICENSE-APACHE next to this file. Changed for
 //! Theia: the gain map has a channel per color, each with its own range,
-//! and both kinds of metadata say so; the images are encoded elsewhere;
-//! the names are Theia's.
+//! and both kinds of metadata say so; the offset is the caller's; the
+//! images are encoded elsewhere; the names are Theia's.
 
 use crate::sdr_jpeg::{insert_at, insert_segments as splice};
 
 /// Added to the SDR and the HDR light before their ratio is taken, so
 /// black needs no endless gain: 1/64, as libultrahdr and hdrshot use.
+/// A gain map that only brightens has none: SDR to HDR's.
 pub const OFFSET: f32 = 1.0 / 64.0;
 
 /// A gain map's numbers, in stops, as the `hdrgm` XMP has them.
@@ -27,6 +28,9 @@ pub struct Gains {
     /// The display's headroom, in stops above SDR white, from which the
     /// whole gain applies.
     pub headroom: f32,
+    /// Added to the base's light before the gain and taken away after,
+    /// for the SDR and the HDR picture alike.
+    pub offset: f32,
 }
 
 /// The file: `base` with its XMP, ISO 21496-1 version and MPF index
@@ -114,8 +118,8 @@ fn gain_map_xmp(gains: &Gains) -> String {
     xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/"
     hdrgm:Version="1.0"
     hdrgm:Gamma="1"
-    hdrgm:OffsetSDR="{OFFSET:.6}"
-    hdrgm:OffsetHDR="{OFFSET:.6}"
+    hdrgm:OffsetSDR="{offset:.6}"
+    hdrgm:OffsetHDR="{offset:.6}"
     hdrgm:HDRCapacityMin="0"
     hdrgm:HDRCapacityMax="{:.6}"
     hdrgm:BaseRenditionIsHDR="False">
@@ -132,7 +136,8 @@ fn gain_map_xmp(gains: &Gains) -> String {
 </x:xmpmeta>"#,
         gains.headroom,
         list(gains.min_stops),
-        list(gains.max_stops)
+        list(gains.max_stops),
+        offset = gains.offset,
     )
 }
 
@@ -160,7 +165,7 @@ fn iso_metadata(gains: &Gains) -> Vec<u8> {
         }
         metadata.extend_from_slice(&unsigned(1.0).to_be_bytes()); // gamma
         metadata.extend_from_slice(&DENOMINATOR.to_be_bytes());
-        for offset in [OFFSET, OFFSET] {
+        for offset in [gains.offset, gains.offset] {
             metadata.extend_from_slice(&signed(offset).to_be_bytes());
             metadata.extend_from_slice(&DENOMINATOR.to_be_bytes());
         }
@@ -220,6 +225,7 @@ mod tests {
             min_stops: [-5.5, -1.0, -0.25],
             max_stops: [4.0, 4.25, 2.5],
             headroom: 4.25,
+            offset: OFFSET,
         }
     }
 
@@ -282,5 +288,11 @@ mod tests {
         assert_eq!(fraction(channel(1) + 8), 4.25);
         assert_eq!(fraction(channel(2)), -0.25);
         assert_eq!(fraction(channel(2) + 16), 1.0, "gamma");
+        assert_eq!(fraction(channel(1) + 24), 1.0 / 64.0, "the SDR offset");
+        let plain = iso_metadata(&Gains {
+            offset: 0.0,
+            ..gains()
+        });
+        assert_eq!(&plain[channel(1) + 24..channel(1) + 28], &[0; 4], "none");
     }
 }

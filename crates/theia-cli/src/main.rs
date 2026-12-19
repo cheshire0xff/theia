@@ -7,7 +7,7 @@ use theia_codecs::{analyze, load_image_from_path};
 use theia_core::color::{DEFAULT_SDR_WHITE_NITS, Luminance};
 use theia_plugins::batch::{self, Item, Outcome, Summary};
 use theia_plugins::looks::{Curve, Drive, Look};
-use theia_plugins::{Page, Values, sdr_jpeg, ultra_hdr};
+use theia_plugins::{Page, Values, sdr_jpeg, sdr_to_hdr, ultra_hdr};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -31,6 +31,11 @@ enum Command {
     /// back the HDR image.
     #[command(after_help = AFTER_ULTRA_HDR)]
     UltraHdr(UltraHdr),
+    /// Write Ultra HDR JPEGs of SDR images: the image itself, with a gain
+    /// map that GMNet, a neural network, predicts, which brightens its
+    /// highlights on HDR screens.
+    #[command(after_help = AFTER_SDR_TO_HDR)]
+    SdrToHdr(SdrToHdr),
 }
 
 const AFTER_SDR_JPEG: &str = "\
@@ -53,6 +58,15 @@ JPEG at the same SDR white, peak cap and quality. Images whose file is
 there already are skipped; SDR images are skipped too. Settings start
 from the defaults above, never from those chosen in Theia: the dialog's
 Copy command gives the line for its settings.";
+
+const AFTER_SDR_TO_HDR: &str = "\
+Each file is named after its image and the settings, as
+\"photo gmnet q95 gm90 s1.jpg\", in conversions-sdr-to-hdr next to the
+image. Its SDR image, which viewers without HDR show, is the image itself;
+on an HDR screen the gain map brightens it, up to 5 times SDR white.
+Images whose file is there already are skipped; HDR images are skipped
+too. Settings start from the defaults above, never from those chosen in
+Theia: the dialog's Copy command gives the line for its settings.";
 
 #[derive(Debug, Args)]
 struct SdrJpeg {
@@ -129,6 +143,26 @@ struct UltraHdr {
 }
 
 #[derive(Debug, Args)]
+struct SdrToHdr {
+    /// Images, folders (their images, not their subfolders') and patterns
+    /// such as *.png.
+    #[arg(required = true)]
+    inputs: Vec<PathBuf>,
+    /// The base image's JPEG quality: 1 to 100.
+    #[arg(long, default_value_t = sdr_to_hdr::Settings::default().quality.into())]
+    quality: i64,
+    /// The gain map's JPEG quality: 1 to 100.
+    #[arg(long, default_value_t = sdr_to_hdr::Settings::default().map_quality.into())]
+    gain_map_quality: i64,
+    /// 1 for a gain map the image's size, 2 for half its width, which
+    /// keeps nearly all GMNet predicts: 1 to 8.
+    #[arg(long, default_value_t = sdr_to_hdr::Settings::default().map_scale.into())]
+    gain_map_scale: i64,
+    #[command(flatten)]
+    batch: Batch,
+}
+
+#[derive(Debug, Args)]
 struct Batch {
     /// Where the files go [default: a conversions folder next to each
     /// image].
@@ -152,6 +186,7 @@ fn main() -> ExitCode {
         Command::Inspect { input } => inspect(&input).map(|()| ExitCode::SUCCESS),
         Command::SdrJpeg(arguments) => sdr_jpeg_batch(arguments),
         Command::UltraHdr(arguments) => ultra_hdr_batch(arguments),
+        Command::SdrToHdr(arguments) => sdr_to_hdr_batch(arguments),
     };
     result.unwrap_or_else(|error| {
         eprintln!("{error}");
@@ -258,6 +293,32 @@ fn ultra_hdr_batch(arguments: UltraHdr) -> Result<ExitCode, String> {
     }))
 }
 
+fn sdr_to_hdr_batch(arguments: SdrToHdr) -> Result<ExitCode, String> {
+    let values = checked(
+        &sdr_to_hdr::page(),
+        &[
+            (sdr_to_hdr::QUALITY, Some(arguments.quality)),
+            (
+                sdr_to_hdr::GAIN_MAP_QUALITY,
+                Some(arguments.gain_map_quality),
+            ),
+            (sdr_to_hdr::GAIN_MAP_SCALE, Some(arguments.gain_map_scale)),
+        ],
+    );
+    let settings = sdr_to_hdr::Settings::from_values(&values);
+    let batch = &arguments.batch;
+    let items = items(&arguments.inputs, |input| {
+        sdr_to_hdr::output(input, batch.folder.as_deref(), &batch.name, &settings)
+    })?;
+    let told = format!(
+        "SDR to HDR by GMNet at base quality {}, gain map quality {}, scale {}",
+        settings.quality, settings.map_quality, settings.map_scale
+    );
+    Ok(run(&told, &items, batch, |item, job| {
+        sdr_to_hdr::convert(&item.input, &item.output, &settings, job)
+    }))
+}
+
 /// Each image the inputs name, and its file.
 fn items(inputs: &[PathBuf], output: impl Fn(&Path) -> PathBuf) -> Result<Vec<Item>, String> {
     Ok(batch::expand(inputs)?
@@ -303,6 +364,7 @@ fn run(
                 ),
                 Outcome::AlreadyDone => "already converted".to_owned(),
                 Outcome::NotHdr => "skipped, an SDR image".to_owned(),
+                Outcome::NotSdr => "skipped, an HDR image".to_owned(),
                 Outcome::Failed(why) => format!("failed: {why}"),
             };
             if ended == 0 {
@@ -414,6 +476,7 @@ mod tests {
         for (name, page) in [
             (sdr_jpeg::KEY, sdr_jpeg::page()),
             (ultra_hdr::KEY, ultra_hdr::page()),
+            (sdr_to_hdr::KEY, sdr_to_hdr::page()),
         ] {
             let subcommand = command.find_subcommand(name).expect("a command per plugin");
             for setting in &page.settings {
@@ -487,5 +550,26 @@ mod tests {
                 .is_err(),
             "an unknown curve"
         );
+        // SDR to HDR, at its defaults but one.
+        let parsed = Arguments::try_parse_from([
+            "theia-cli",
+            "sdr-to-hdr",
+            "--gain-map-scale",
+            "2",
+            "pictures",
+        ])
+        .unwrap();
+        let Command::SdrToHdr(arguments) = parsed.command else {
+            panic!("sdr-to-hdr");
+        };
+        assert_eq!(
+            (
+                arguments.quality,
+                arguments.gain_map_quality,
+                arguments.gain_map_scale
+            ),
+            (95, 90, 2)
+        );
+        assert_eq!(arguments.inputs, [PathBuf::from("pictures")]);
     }
 }

@@ -155,6 +155,8 @@ pub enum Outcome {
     AlreadyDone,
     /// It's SDR already.
     NotHdr,
+    /// It's HDR already.
+    NotSdr,
     Failed(String),
 }
 
@@ -164,6 +166,7 @@ pub struct Summary {
     pub converted: usize,
     pub already_done: usize,
     pub not_hdr: usize,
+    pub not_sdr: usize,
     /// Each image that failed, and why.
     pub failed: Vec<(PathBuf, String)>,
     pub took: Duration,
@@ -175,7 +178,8 @@ impl Summary {
     }
 
     /// The batch in a line: "Converted 12 images in 9.4 s. Skipped 3
-    /// already converted and 5 SDR images. 1 failed."
+    /// already converted and 5 SDR images. 1 failed." SDR to HDR skips HDR
+    /// images instead.
     pub fn line(&self) -> String {
         let images = |count: usize| {
             if count == 1 {
@@ -193,16 +197,19 @@ impl Summary {
         if self.already_done > 0 {
             skipped.push(format!("{} already converted", self.already_done));
         }
-        if self.not_hdr > 0 {
-            let sdr = if self.not_hdr == 1 {
-                "1 SDR image".to_owned()
-            } else {
-                format!("{} SDR images", self.not_hdr)
-            };
-            skipped.push(sdr);
+        for (count, kind) in [(self.not_hdr, "SDR"), (self.not_sdr, "HDR")] {
+            match count {
+                0 => {}
+                1 => skipped.push(format!("1 {kind} image")),
+                _ => skipped.push(format!("{count} {kind} images")),
+            }
         }
-        if !skipped.is_empty() {
-            line.push_str(&format!(" Skipped {}.", skipped.join(" and ")));
+        if let Some((last, rest)) = skipped.split_last()
+            && !rest.is_empty()
+        {
+            line.push_str(&format!(" Skipped {} and {last}.", rest.join(", ")));
+        } else if let Some(only) = skipped.first() {
+            line.push_str(&format!(" Skipped {only}."));
         }
         if !self.failed.is_empty() {
             line.push_str(&format!(" {} failed.", self.failed.len()));
@@ -255,6 +262,7 @@ pub fn run(
                     let outcome = match convert(item, &job) {
                         Ok(()) => Outcome::Converted(began.elapsed()),
                         Err(Error::NotHdr) => Outcome::NotHdr,
+                        Err(Error::NotSdr) => Outcome::NotSdr,
                         Err(error) => Outcome::Failed(error.to_string()),
                     };
                     let ended = ended.fetch_add(1, Ordering::Relaxed) + 1;
@@ -275,6 +283,7 @@ pub fn run(
             Outcome::Converted(_) => summary.converted += 1,
             Outcome::AlreadyDone => summary.already_done += 1,
             Outcome::NotHdr => summary.not_hdr += 1,
+            Outcome::NotSdr => summary.not_sdr += 1,
             Outcome::Failed(why) => summary.failed.push((input, why)),
         }
     }
@@ -316,6 +325,28 @@ mod tests {
         summary.failed.push(("bad.jxr".into(), "broken".into()));
         assert!(summary.line().ends_with(" 1 failed."));
         assert!(!summary.succeeded());
+        // SDR to HDR's batch skips HDR images.
+        let hdr = Summary {
+            converted: 2,
+            not_sdr: 3,
+            took: Duration::from_millis(1_500),
+            ..Summary::default()
+        };
+        assert_eq!(
+            hdr.line(),
+            "Converted 2 images in 1.5 s. Skipped 3 HDR images."
+        );
+        let all = Summary {
+            already_done: 1,
+            not_hdr: 1,
+            ..hdr
+        };
+        assert!(
+            all.line()
+                .ends_with("Skipped 1 already converted, 1 SDR image and 3 HDR images."),
+            "{}",
+            all.line()
+        );
     }
 
     /// A folder with two captures, an SDR image, a broken file, something

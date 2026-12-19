@@ -81,7 +81,7 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
         egui::Popup::toggle_id(ctx, tools::menu_id());
     }
     // While the Tools menu is open, 1 to 9 pick its rows, before 1 zooms:
-    // 1 and 2 Theia's own plugins, then the tools.
+    // 1 to 3 Theia's own plugins, then the tools.
     if egui::Popup::is_id_open(ctx, tools::menu_id()) {
         const NUMBERS: [Key; 9] = [
             Key::Num1,

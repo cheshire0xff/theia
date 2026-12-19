@@ -31,7 +31,9 @@ for keeping, with measured accuracy good enough for daily use. The
 measurements and recommended settings are in
 [docs/research/HDR_FINDINGS.md](docs/research/HDR_FINDINGS.md). Theia writes
 the copies for sharing itself, an SDR JPEG and an Ultra HDR JPEG, with its own
-SDR look (FR-7.5).
+SDR look, and turns SDR images, such as photos and generated pictures, into
+Ultra HDR JPEGs that keep the image as it was and brighten its highlights on
+HDR screens (FR-7.5).
 
 Theia's part is to view every kind of file, the JPEG XR original, the HDR
 AVIF and the copies, to compare a conversion against its original, to run
@@ -198,12 +200,15 @@ sharing (section 7).
   remember the last choices and name their outputs after the settings,
   so results at different settings can be compared. One plugin writes an
   SDR JPEG with Theia's SDR look (FR-3.8), and another an Ultra HDR JPEG
-  whose base is that JPEG and whose gain map brings back the HDR image. `theia-cli` runs the same conversions with
-  the settings as flags, over files and folders, so a script or an agent
-  can write a set of variants to compare, or convert a folder with the
-  settings chosen in Theia. A tool in the tools file can ask for settings
-  in the same dialog, and a tool can say which files it wrote, in place
-  of a fixed output path.
+  whose base is that JPEG and whose gain map brings back the HDR image.
+  A third, SDR to HDR (2026-12-19), writes an Ultra HDR JPEG of an SDR
+  image: its base is the image, and its gain map, which a neural network
+  (GMNet) predicts, brightens the highlights. `theia-cli` runs the same
+  conversions with the settings as flags, over files and folders, so a
+  script or an agent can write a set of variants to compare, or convert a
+  folder with the settings chosen in Theia. A tool in the tools file can
+  ask for settings in the same dialog, and a tool can say which files it
+  wrote, in place of a fixed output path.
 
 ---
 
@@ -275,9 +280,10 @@ sharing (section 7).
 * **Own encoders (maybe):** Encode Ultra HDR JPEG, HDR AVIF and SDR JPEG in
   Theia, with `theia-cli` converting with the same code, so the viewer and
   the library scripts make the same files. Worth it only if hdrshot stops
-  meeting the need. Done on 2026-12-12 for SDR JPEG and Ultra HDR, below. On 2026-12-10 a local build of hdrshot gained settings
-  for the base's quality and the gain map's quality and size, not yet in a
-  release, and with the Ultra HDR plugin they covered choosing settings.
+  meeting the need. Done on 2026-12-12 for SDR JPEG and Ultra HDR, below.
+  On 2026-12-10 a local build of hdrshot gained settings for the base's
+  quality and the gain map's quality and size, not yet in a release, and
+  with the Ultra HDR plugin they covered choosing settings.
   No encoding preview: one conversion on its own says little, so settings
   are chosen by writing several files and comparing them against the
   original in the compare view, which a tool run already does (FR-7).
@@ -309,3 +315,36 @@ Left from phase 1 (2026-12-12). None blocked it.
 * **HDR on other Linux setups.** Only KWin with NVIDIA's driver was
   tried. Other compositors' handling of the PQ reference white, and
   Mesa's drivers, are untried.
+
+Opened since:
+
+* **SDR to HDR's memory on large images (FR-7.5, 2026-12-19).** GMNet's
+  features are worked out whole, at a quarter of the image's width and
+  height, so its memory grows with the image: 173 MB at 1.6 megapixels,
+  730 MB at 12 and 2.8 GB at 48, which takes 27 seconds. They could go
+  in bands as the last layers do: the global branch reads only the
+  thumbnail, and each layer of the image's branch looks one pixel around,
+  so bands would overlap by about 40 rows of features, a fifth more work
+  at bands of 200. `theia-cli` converts up to 4 images at once, so a
+  folder of 48-megapixel photos can take 11 GB: give it `--jobs 1` on a
+  machine with less memory. On 12 of the gallery's images, 4 at once
+  were only 13% faster than one at a time.
+* **SDR to HDR's base is encoded again.** The base is a new JPEG of the
+  image, at the base quality, even when the image is a JPEG already, so
+  a JPEG loses a little more: at 95, about 1 code on average. Keeping its
+  bytes would need the map added to the JPEG as it is, with its own
+  metadata kept.
+* **SDR to HDR leaves out what Ultra HDR can't hold.** Ultra HDR has no
+  alpha, so a transparent image's alpha is dropped, and the base is
+  sRGB, so colors outside it, in an Adobe RGB or Display P3 image, are
+  clipped.
+* **EXIF orientation is ignored in JPEG, WebP and PNG.** Their reader
+  doesn't apply the Orientation tag, as the JPEG XR and AVIF readers
+  apply theirs, so a phone photo taken upright shows on its side in the
+  viewer. SDR to HDR then writes its base on its side
+  too, without the tag, so every viewer shows the copy turned. The fix
+  is in the reader, and the gain-map reader would have to turn its map
+  the same way.
+* **SDR to HDR runs on the processor only.** GMNet in Theia has no GPU
+  path; at about 0.5 seconds a megapixel, a folder of photos is a batch
+  to leave running rather than a wait.
