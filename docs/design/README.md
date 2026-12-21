@@ -398,17 +398,17 @@ not only the library's, without the library filling with test folders.
     them.": the library's folders, most recent first, then the Add
     folder… tile, dashed, with "Ctrl+Shift+O" under its name.
   - The count is the library's folders: "3 folders".
-- **Tiles** are the library's folder tiles. Under the name is where the
-  folder is, as in Go to folder:
-  - for a library folder or a visit, its parent on disk: NVIDIA shows
-    "D:\Videos";
-  - for a folder inside the library, its library folder and the folders
-    between: "NVIDIA › Where Winds Meet".
+- **Tiles** are the library's folder tiles. Under the name is the
+  folder's parent on disk, under Recent and Library alike: NVIDIA shows
+  "D:\Videos", and its Where Winds Meet "D:\Videos\NVIDIA" (changed on
+  2026-12-21 from the library folder and the folders between, "NVIDIA ›
+  Where Winds Meet", for folders inside the library: in use it read like
+  a parent folder, and Recent's folders come from anywhere).
   - This tells apart folders with the same name, such as the
     conversions-sdr-jpeg folders that plugins write next to their
     sources. The full path shows on hover.
 - **Long paths are cut in the middle:** the line keeps its start, the
-  drive or the library folder, and as many of its last folders as fit,
+  drive, and as many of its last folders as fit,
   with "…" in place of the folders between: "E:\…\ForestBenchmark\Saved".
   A last folder too long by itself is cut at its end. On Linux, a path
   in the home folder starts with "~", and the cut keeps it:

@@ -790,9 +790,10 @@ class Component extends DCLogic {
     // folders, kept until removed, and Recent, the folders opened last, in
     // the library or not, as one row. Add to library moves a visit up to
     // the library; Remove from Recent drops it, and its files stay. Under
-    // every tile's name is where the folder is, as in Go to folder: its
-    // parent on disk, or for a folder inside the library, its library
-    // folder. The tile's tooltip has the full path.
+    // every tile's name is its parent on disk, for every tile (changed on
+    // 2026-12-21 from a library folder's label for folders inside the
+    // library, which read like a parent folder). The tile's tooltip has
+    // the full path.
     const added = this.state.added ?? [];
     const removed = this.state.removed ?? [];
     const recentMenuAt = this.state.recentMenuAt ?? (this.props.recentMenu ?? -1);
@@ -815,12 +816,12 @@ class Component extends DCLogic {
       const up = segs(path).slice(0, -1).join('\\');
       return /^[a-z]:$/i.test(up) ? up + '\\' : up;
     };
-    // Where a folder is, cut in the middle to one line: it keeps the start,
-    // the drive or the library folder, and as many of the last folders as
-    // fit, with … in place of the folders between:
-    // "E:\…\ForestBenchmark\Saved". About 34 characters fit a tile here.
+    // Where a folder is on disk, cut in the middle to one line: it keeps
+    // the drive and as many of the last folders as fit, with … in place of
+    // the folders between: "E:\…\ForestBenchmark\Saved". About 34
+    // characters fit a tile here.
     const fitWhere = (where, room = 34) => {
-      const sep = where.includes(' › ') ? ' › ' : '\\';
+      const sep = '\\';
       const pieces = where.split(sep);
       const kept = where.startsWith('\\\\') ? 4 : 1;
       if (where.length <= room || pieces.length <= kept + 1) return where;
@@ -841,12 +842,12 @@ class Component extends DCLogic {
     });
     // A visit added to the library is one of its folders now, the most recent.
     const keptVisits = recentFolders.filter((f) => f.visit && added.includes(f.id));
-    const libraryTiles = keptVisits.map((f) => sectionTile(f, f.where, -1))
+    const libraryTiles = keptVisits.map((f) => sectionTile(f, parentOf(f.disk), -1))
       .concat(opened.map(([name, count, scene, href, disk]) => sectionTile({ name, count, scene, href, disk }, parentOf(disk), -1)));
     const recentTiles = recentFolders
       .filter((f) => !removed.includes(f.id) && !added.includes(f.id))
       .slice(0, 5)
-      .map((f, k) => sectionTile(f, f.where, k));
+      .map((f, k) => sectionTile(f, parentOf(f.disk), k));
     const librarySection = {
       id: 'section-library', heading: 'Library', note: 'Folders you added. They stay until you remove them.',
       more: false, tiles: libraryTiles, hasAdd: true

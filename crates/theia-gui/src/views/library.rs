@@ -1895,7 +1895,13 @@ fn folder_tile(
     if home {
         let font = theme::text(12.0);
         let width = band.width() - 24.0 - 28.0;
-        let place = cut_place(ui, &frame.library.place_of(&folder.path), &font, width);
+        // Where it is on disk, for every tile on All folders.
+        let parent = folder
+            .path
+            .parent()
+            .map(|parent| parent.display().to_string())
+            .unwrap_or_default();
+        let place = cut_place(ui, &parent, &font, width);
         let mut job = LayoutJob::simple_singleline(place, font, tone::MUTED);
         job.wrap = TextWrapping::truncate_at_width(width);
         let path = painter.layout_job(job);
@@ -2296,9 +2302,9 @@ fn cut_middle(ui: &Ui, name: &str, font: &egui::FontId, width: f32) -> String {
     fits(low).unwrap_or_else(|| "…".to_owned())
 }
 
-/// Where a folder is, cut in the middle to fit `width`: its start, the
-/// drive or the library folder, and as many of its last folders as fit,
-/// with "…" in place of the folders between: "E:\…\ForestBenchmark\Saved".
+/// Where a folder is on disk, cut in the middle to fit `width`: its drive
+/// and as many of its last folders as fit, with "…" in place of the
+/// folders between: "E:\…\ForestBenchmark\Saved".
 /// On Linux a path in the home folder starts with "~", which is kept. A
 /// last folder too long by itself is left for the line to cut at its end.
 fn cut_place(ui: &Ui, place: &str, font: &egui::FontId, width: f32) -> String {
@@ -2306,11 +2312,7 @@ fn cut_place(ui: &Ui, place: &str, font: &egui::FontId, width: f32) -> String {
     if text_width(ui, &place, font) <= width {
         return place;
     }
-    let separator = if place.contains(" › ") {
-        " › "
-    } else {
-        std::path::MAIN_SEPARATOR_STR
-    };
+    let separator = std::path::MAIN_SEPARATOR_STR;
     let pieces: Vec<&str> = place.split(separator).collect();
     // A network path's start is its server and share: \\server\share.
     let kept = if place.starts_with(r"\\") { 4 } else { 1 };
@@ -2901,18 +2903,13 @@ mod tests {
                 let room = text_width(ui, &cut, &font) + 1.0;
                 cuts.push(cut_place(ui, &long, &font, whole + 1.0) == long);
                 cuts.push(cut_place(ui, &long, &font, room) == cut);
-                let inside = "NVIDIA › Where Winds Meet › conversions-sdr-jpeg";
-                cuts.push(
-                    cut_place(ui, inside, &font, text_width(ui, inside, &font) - 1.0)
-                        == "NVIDIA › … › conversions-sdr-jpeg",
-                );
                 // One folder too long by itself stays whole, for the line to cut.
                 let one = ["E:", "a-very-long-folder-name"].join(separator);
                 cuts.push(cut_place(ui, &one, &font, 20.0) == one);
             }
         });
         output.textures_delta.clear();
-        assert_eq!(cuts, [true; 4]);
+        assert_eq!(cuts, [true; 3]);
     }
 
     #[test]

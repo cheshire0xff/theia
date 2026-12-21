@@ -1067,11 +1067,11 @@ impl Library {
         }
     }
 
-    /// Where a folder is, as Go to folder and All folders show it: a
-    /// library folder's or a visit's parent on disk, or for one inside the
-    /// library, its library folder's label and the folders between,
-    /// "NVIDIA (D:) › Cyberpunk 2077".
-    pub fn place_of(&self, path: &Path) -> String {
+    /// Where a folder is, as Go to folder shows it: a library folder's or a
+    /// visit's parent on disk, or for one inside the library, its library
+    /// folder's label and the folders between, "NVIDIA (D:) › Cyberpunk
+    /// 2077". All folders' tiles show the parent on disk instead.
+    fn place_of(&self, path: &Path) -> String {
         match self.root_of(path) {
             Some(root) if root != path => {
                 let mut parts = vec![root_label(&self.opened, root)];
