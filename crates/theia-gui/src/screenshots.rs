@@ -285,6 +285,7 @@ impl Shooter {
         library.listing = Some(Listing {
             place: library.place.clone(),
             folders: subfolders.clone(),
+            recent: Vec::new(),
             images: images.clone(),
             error: None,
         });
@@ -307,16 +308,27 @@ impl Shooter {
                 ])
                 .collect(),
         });
+        // A visit: a folder opened from Explorer, not kept, with a long
+        // path to cut in the middle.
+        let visit = PathBuf::from(r"E:\Unreal Engine\ForestBenchmark\Saved\Inspect");
+        library.visits = vec![visit.clone()];
         library.recent = vec![
+            visit.clone(),
             opened[2].clone(),
             cyberpunk.join("Photo mode"),
             opened[1].clone(),
             old.join("Photo mode"),
         ];
+        let recent = vec![
+            folder_tile(visit, 9, 0, cover(5)),
+            subfolders[0].clone(),
+            folder_tile(old.join("Photo mode"), 95, 0, cover(6)),
+        ];
         self.library = library;
         self.home_listing = Some(Listing {
             place: Place::Home,
             folders: roots,
+            recent,
             images: Vec::new(),
             error: None,
         });
@@ -327,7 +339,7 @@ impl Shooter {
             .chain(
                 self.home_listing
                     .iter()
-                    .flat_map(|listing| &listing.folders),
+                    .flat_map(|listing| listing.folders.iter().chain(&listing.recent)),
             )
             .filter_map(|folder| folder.cover.clone());
         for (index, path) in images
@@ -738,8 +750,29 @@ fn library_screenshots() {
         &mut session,
         size,
         1.0,
-        vec![hover(800.0, 300.0)],
+        vec![hover(800.0, 500.0)],
     );
+    // A visit's menu under Recent: Add to library, Remove from Recent.
+    shooter.shoot(
+        "library-home-recent-menu",
+        &mut session,
+        size,
+        1.0,
+        click_with(160.0, 250.0, PointerButton::Secondary),
+    );
+    // In a visit: Add to library follows the path, then once pressed, "In
+    // the library".
+    shooter.fill_library();
+    let visit = shooter.library.visits[0].clone();
+    shooter.library.place = Place::Folder(visit);
+    if let Some(listing) = shooter.library.listing.as_mut() {
+        listing.place = shooter.library.place.clone();
+        listing.folders.clear();
+    }
+    let mut session = shooter.library_session(&[]);
+    shooter.shoot("library-visit", &mut session, size, 1.0, Vec::new());
+    shooter.library.keep_visit();
+    shooter.shoot("library-visit-added", &mut session, size, 1.0, Vec::new());
 
     // A folder: subfolders, then images, two marked, one hovered and the
     // focus ring moved by the arrows.
@@ -1596,6 +1629,7 @@ fn readme_screenshots() {
         listing: Some(Listing {
             place,
             folders: Vec::new(),
+            recent: Vec::new(),
             images: listing_images,
             error: None,
         }),

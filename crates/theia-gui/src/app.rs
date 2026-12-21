@@ -30,8 +30,10 @@ use crate::app_icon;
 use crate::builtins::Plugin;
 use crate::compare::{self, Alignment};
 use crate::display_info::{DisplayInfo, DisplayReader};
+use crate::front;
 use crate::gpu::{self, FrameDraw, Gpu, ImageDraw};
 use crate::indexer::Indexer;
+use crate::instance::{Inbox, Instance, Request};
 use crate::library::{Library, Place};
 use crate::loader::{Analyzer, LoadedImage, Loader, Measured, ThumbJob, Thumbed};
 use crate::recycle::{Done, Recycle};
@@ -78,6 +80,8 @@ pub enum AppEvent {
     Ran,
     /// Images were moved to the Recycle Bin, or put back.
     Recycled,
+    /// Another Theia handed over what it was asked to open.
+    Asked,
 }
 
 /// A decoded image, uploaded and ready to show, or why it can't be.
@@ -120,21 +124,35 @@ pub struct Options {
     pub open_at_start: Option<PathBuf>,
     /// Log how long events and frames take.
     pub timings: bool,
+    /// The hold on being the one window, when this is it.
+    pub instance: Option<Instance>,
 }
 
 pub struct App {
     proxy: EventLoopProxy<AppEvent>,
     options: Options,
+    /// What other Theias hand over, until the window closes.
+    asked: Option<Inbox>,
+    /// Handed over before the window was made.
+    asked_early: Vec<Request>,
     running: Option<Running>,
     /// The tools' runs once the window has closed, for [`App::finish_tools`].
     closed_runs: Option<Runs>,
 }
 
 impl App {
-    pub fn new(proxy: EventLoopProxy<AppEvent>, options: Options) -> Self {
+    pub fn new(proxy: EventLoopProxy<AppEvent>, mut options: Options) -> Self {
+        let asked = options.instance.take().map(|instance| {
+            let proxy = proxy.clone();
+            instance.listen(move || {
+                proxy.send_event(AppEvent::Asked).ok();
+            })
+        });
         Self {
             proxy,
             options,
+            asked,
+            asked_early: Vec::new(),
             running: None,
             closed_runs: None,
         }
@@ -185,8 +203,9 @@ struct Running {
     library_saved: String,
     watcher: Watcher,
     indexer: Indexer,
-    /// The opened folders the index was last asked for.
-    index_asked: Vec<PathBuf>,
+    /// The library's folders and the recent ones outside it, sorted, that
+    /// the index was last asked for.
+    index_asked: (Vec<PathBuf>, Vec<PathBuf>),
     /// Go to folder's covers, in SDR, and the frame each was last wanted.
     covers: HashMap<PathBuf, egui::TextureHandle>,
     cover_used: HashMap<PathBuf, u64>,
@@ -297,7 +316,7 @@ impl ApplicationHandler<AppEvent> for App {
             .unwrap_or_default();
         let library_saved = library.to_text();
         // Go to folder's index is read at start, so it is ready when asked.
-        indexer.read(&library.opened);
+        indexer.read(&library.opened, &library.visited_outside());
         let tools = dirs::config_dir()
             .map(|dir| {
                 let path = dir.join(tools::FILE_NAME);
@@ -320,7 +339,7 @@ impl ApplicationHandler<AppEvent> for App {
                 proxy.send_event(AppEvent::Recycled).ok();
             }
         }));
-        let index_asked = library.opened.clone();
+        let index_asked = index_key(&library);
         let mut running = Running {
             gpu,
             egui,
@@ -369,6 +388,9 @@ impl ApplicationHandler<AppEvent> for App {
         };
         if let Some(path) = self.options.open_at_start.take() {
             running.open(&path);
+        }
+        for asked in std::mem::take(&mut self.asked_early) {
+            running.asked(asked);
         }
         running.redraw("start");
         self.running = Some(running);
@@ -439,6 +461,18 @@ impl ApplicationHandler<AppEvent> for App {
     }
 
     fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: AppEvent) {
+        if let AppEvent::Asked = event {
+            let asked: Vec<Request> = self
+                .asked
+                .as_ref()
+                .map(|asked| asked.try_iter().collect())
+                .unwrap_or_default();
+            match self.running.as_mut() {
+                Some(running) => asked.into_iter().for_each(|asked| running.asked(asked)),
+                None => self.asked_early.extend(asked),
+            }
+            return;
+        }
         let Some(running) = self.running.as_mut() else {
             return;
         };
@@ -465,6 +499,7 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::DisplayChanged => running.check_display(),
             AppEvent::Ran => running.redraw("tool"),
             AppEvent::Recycled => running.redraw("recycled"),
+            AppEvent::Asked => {}
         }
     }
 
@@ -490,12 +525,23 @@ impl ApplicationHandler<AppEvent> for App {
     /// loop still runs. On Wayland, egui's clipboard has a thread that
     /// uses winit's display connection; dropped after `run_app` returns,
     /// when that connection is closed, the thread crashes. The tools' runs
-    /// stay, for [`App::finish_tools`].
+    /// stay, for [`App::finish_tools`]. The inbox goes too: while the
+    /// tools finish, a Theia started meanwhile opens a window of its own.
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.asked = None;
         if let Some(running) = self.running.take() {
             self.closed_runs = Some(running.runs);
         }
     }
+}
+
+/// What Go to folder's index is read for: the library's folders, and the
+/// recent folders outside it, sorted so that visiting them in another
+/// order doesn't read the index again.
+fn index_key(library: &Library) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut visited = library.visited_outside();
+    visited.sort();
+    (library.opened.clone(), visited)
 }
 
 impl Running {
@@ -557,13 +603,29 @@ impl Running {
         }
     }
 
+    /// What another Theia handed over: open its path, and come to the
+    /// front.
+    fn asked(&mut self, asked: Request) {
+        if let Some(path) = &asked.path {
+            self.open(path);
+        }
+        let window = &self.gpu.window;
+        if window.is_minimized() == Some(true) {
+            window.set_minimized(false);
+        }
+        front::bring(window, asked.token.as_deref());
+        self.redraw("asked");
+    }
+
     /// Open a folder in the library, or an image in the image view, its
-    /// folder becoming the library's place.
+    /// folder becoming the library's place. Opened from outside, such as
+    /// from Explorer, the command line or a drop, a folder outside the
+    /// library is a visit: it shows under Recent and isn't kept.
     fn open(&mut self, path: &Path) {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
         if path.is_dir() {
             self.notice = None;
-            self.library.open_folder(&path);
+            self.library.visit(&path);
             self.session.page = Page::Library;
             return;
         }
@@ -571,7 +633,7 @@ impl Running {
             Ok(()) => {
                 self.notice = None;
                 if let Some(parent) = path.parent() {
-                    self.library.open_folder(parent);
+                    self.library.visit(parent);
                 }
                 self.request_wanted();
             }
@@ -1113,11 +1175,18 @@ impl Running {
         }
         self.track_shown();
         self.measure_shown();
+        // Recent is read only for All folders, where it shows.
+        let recent = match self.library.place {
+            Place::Home => self.library.recent_at_home(),
+            Place::Folder(_) => Vec::new(),
+        };
         self.watcher
-            .watch(&self.library.place, &self.library.opened);
-        if self.library.go_to.take_reindex() || self.index_asked != self.library.opened {
-            self.indexer.read(&self.library.opened);
-            self.index_asked = self.library.opened.clone();
+            .watch(&self.library.place, &self.library.opened, &recent);
+        let index_key = index_key(&self.library);
+        if self.library.go_to.take_reindex() || self.index_asked != index_key {
+            self.indexer
+                .read(&self.library.opened, &self.library.visited_outside());
+            self.index_asked = index_key;
         }
         self.keep_covers(&covers_shown);
         self.request_thumbnails(&thumbs_wanted, &covers_shown);
@@ -1272,12 +1341,14 @@ impl Running {
                 }
             }
             Action::OpenFolderDialog => {
-                let mut dialog = FileDialog::new().set_title("Open a folder");
+                let mut dialog = FileDialog::new().set_title("Add a folder to the library");
                 if let Some(folder) = self.dialog_folder() {
                     dialog = dialog.set_directory(folder);
                 }
                 if let Some(path) = dialog.pick_folder() {
-                    self.open(&path);
+                    self.notice = None;
+                    self.library.open_folder(&path);
+                    self.session.page = Page::Library;
                 }
             }
             Action::AddToComparisonDialog => {

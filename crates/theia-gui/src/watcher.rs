@@ -16,8 +16,9 @@ pub const INTERVAL: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 struct Target {
-    /// The place and the folders opened, for All folders.
-    watched: Option<(Place, Vec<PathBuf>)>,
+    /// The place, and for All folders, the library's folders and the
+    /// recent ones.
+    watched: Option<(Place, Vec<PathBuf>, Vec<PathBuf>)>,
     /// Counts changes, so a change during a read is noticed.
     generation: u64,
     closed: bool,
@@ -57,13 +58,13 @@ impl Watcher {
     }
 
     /// Watch a place, reading it now. The same place again changes nothing.
-    pub fn watch(&self, place: &Place, opened: &[PathBuf]) {
+    pub fn watch(&self, place: &Place, opened: &[PathBuf], recent: &[PathBuf]) {
         let mut target = self
             .shared
             .target
             .lock()
             .expect("the watcher lock is never poisoned");
-        let watched = Some((place.clone(), opened.to_vec()));
+        let watched = Some((place.clone(), opened.to_vec(), recent.to_vec()));
         if target.watched != watched {
             target.watched = watched;
             target.generation += 1;
@@ -119,10 +120,10 @@ fn watch(shared: &Shared, sender: &Sender<Listing>, wake: &dyn Fn()) {
             (target.watched.clone(), target.generation)
         };
         read_generation = generation;
-        let Some((place, opened)) = watched else {
+        let Some((place, opened, recent)) = watched else {
             continue;
         };
-        let listing = Listing::read(&place, &opened);
+        let listing = Listing::read(&place, &opened, &recent);
         if last.as_ref() != Some(&listing) {
             last = Some(listing.clone());
             if sender.send(listing).is_err() {
@@ -149,7 +150,7 @@ mod tests {
             woke.send(()).ok();
         });
         let place = Place::Folder(folder.clone());
-        watcher.watch(&place, &[]);
+        watcher.watch(&place, &[], &[]);
         woken.recv_timeout(Duration::from_secs(10)).expect("listed");
         let listing = watcher.try_next().expect("a listing");
         assert_eq!(listing.images.len(), 1);

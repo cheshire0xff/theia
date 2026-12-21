@@ -392,7 +392,8 @@ not only the library's, without the library filling with test folders.
     of the folders visited last, in the library or not, as many as the
     row has columns, five in a 1440 px window. After its note, "More in
     Go to folder", an accent text button, opens Go to folder's Recent. A
-    folder added to the library leaves Recent.
+    folder added to the library leaves Recent, and the library's own
+    folders don't show there, as they show under Library.
   - **Library** under it, "Folders you added. They stay until you remove
     them.": the library's folders, most recent first, then the Add
     folder… tile, dashed, with "Ctrl+Shift+O" under its name.
@@ -420,7 +421,11 @@ not only the library's, without the library filling with test folders.
     renamed Remove from library.
 - **One window:** an image or folder opened from Explorer, Dolphin or the
   command line while Theia runs opens in the running window, which comes
-  to the front. No second window opens.
+  to the front. No second window opens. On Wayland the window comes
+  forward with the activation token the launcher gave the new Theia,
+  as Dolphin does; started without one, such as from a terminal, the
+  window asks for attention instead, and KWin flashes its taskbar
+  entry. `theia --new-window` opens a window of its own anyway.
 - **Start:** started without a file, Theia opens where it was left;
   started with one, it opens that.
 

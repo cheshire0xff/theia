@@ -1,8 +1,10 @@
-//! The library (FR-4.1): the folders opened, kept between runs, and the
-//! place being browsed, either All folders or a folder inside one of them,
-//! with how its tiles are sorted, filtered and sized. Go to folder's index,
-//! recent folders and matching are here too, away from the UI. See
-//! docs/design/README.md, Library and Go to Folder.
+//! The library (FR-4.1): the folders added to it, kept between runs, the
+//! folders visited, in it or not, and the place being browsed, either All
+//! folders or a folder, with how its tiles are sorted, filtered and sized.
+//! A folder opened from outside the library is a visit: it shows under
+//! Recent and isn't kept. Go to folder's index, recent folders and
+//! matching are here too, away from the UI. See docs/design/README.md,
+//! Library, Recent and Visits, and Go to Folder.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -18,9 +20,9 @@ use crate::thumbs::nanos;
 /// Where the library is.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Place {
-    /// Every folder opened.
+    /// All folders: Recent and the library's folders.
     Home,
-    /// A folder: one opened, or one inside it.
+    /// A folder: a library folder or one inside it, or a visit.
     Folder(PathBuf),
 }
 
@@ -143,8 +145,11 @@ impl FolderTile {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Listing {
     pub place: Place,
-    /// Subfolders with images, or at All folders, every folder opened.
+    /// Subfolders with images, or at All folders, the library's folders.
     pub folders: Vec<FolderTile>,
+    /// At All folders, the recent folders that aren't the library's own,
+    /// newest first. Those that can't be read are left out.
+    pub recent: Vec<FolderTile>,
     pub images: Vec<ImageFile>,
     /// Why the folder couldn't be read.
     pub error: Option<String>,
@@ -152,10 +157,17 @@ pub struct Listing {
 
 impl Listing {
     /// Read a place: a folder's subfolders and images, or at All folders,
-    /// each opened folder's summary.
-    pub fn read(place: &Place, opened: &[PathBuf]) -> Self {
+    /// each library folder's summary and the first `RECENT_SHOWN` of the
+    /// `recent` folders that can be read. A folder deleted since doesn't
+    /// take a place; it stays in the list, in case its drive comes back.
+    pub fn read(place: &Place, opened: &[PathBuf], recent: &[PathBuf]) -> Self {
         match place {
             Place::Home => Self {
+                recent: recent
+                    .iter()
+                    .filter_map(|folder| summarize(folder, 1).ok())
+                    .take(RECENT_SHOWN)
+                    .collect(),
                 place: place.clone(),
                 folders: opened
                     .iter()
@@ -181,12 +193,14 @@ impl Listing {
                         .filter_map(|folder| summarize(folder, 1).ok())
                         .filter(|tile| tile.images > 0 || tile.folders > 0)
                         .collect(),
+                    recent: Vec::new(),
                     images,
                     error: None,
                 },
                 Err(error) => Self {
                     place: place.clone(),
                     folders: Vec::new(),
+                    recent: Vec::new(),
                     images: Vec::new(),
                     error: Some(error.to_string()),
                 },
@@ -279,8 +293,14 @@ pub const DEFAULT_TILE_WIDTH: f32 = 270.0;
 const ZOOM_NOTCH: f32 = 0.2;
 
 pub struct Library {
-    /// The folders opened, most recent first.
+    /// The library's folders, most recent first: the folders added to it.
     pub opened: Vec<PathBuf>,
+    /// Visits: folders opened from outside the library, most recent
+    /// first. Each is the top of its path row, as a library folder is.
+    pub visits: Vec<PathBuf>,
+    /// The folder just added from its visit, while it is the place, so the
+    /// path row says it is in the library now.
+    pub just_added: Option<PathBuf>,
     pub place: Place,
     /// The place's contents, once read.
     pub listing: Option<Listing>,
@@ -308,9 +328,11 @@ pub struct Library {
     /// The grid's width in the last frame, for the size slider drawn
     /// before it.
     pub grid_width: f32,
-    /// The folders visited, at any depth, most recent first.
+    /// The folders visited, at any depth, in the library or not, most
+    /// recent first.
     pub recent: Vec<PathBuf>,
-    /// Every folder with images under the opened folders, once read.
+    /// Every folder with images under the library's folders, and the
+    /// recent ones outside it, once read.
     pub index: Option<FolderIndex>,
     pub go_to: GoTo,
 }
@@ -319,6 +341,8 @@ impl Default for Library {
     fn default() -> Self {
         Self {
             opened: Vec::new(),
+            visits: Vec::new(),
+            just_added: None,
             place: Place::Home,
             listing: None,
             sort: Sort::NameUp,
@@ -347,7 +371,7 @@ impl Library {
             .filter(|listing| listing.place == self.place)
     }
 
-    /// The opened folder a path is in, the innermost if several.
+    /// The library folder a path is in, the innermost if several.
     pub fn root_of(&self, path: &Path) -> Option<&PathBuf> {
         self.opened
             .iter()
@@ -355,14 +379,96 @@ impl Library {
             .max_by_key(|root| root.components().count())
     }
 
-    /// Open a folder: it becomes the place, and unless it is inside a
-    /// folder already opened, it is added to All folders, taking in those
-    /// opened inside it. Either way, its opened folder moves to the front.
+    /// The visit a path is in, outside the library, the innermost if
+    /// several.
+    pub fn visit_of(&self, path: &Path) -> Option<&PathBuf> {
+        if self.root_of(path).is_some() {
+            return None;
+        }
+        self.visits
+            .iter()
+            .filter(|visit| path.starts_with(visit))
+            .max_by_key(|visit| visit.components().count())
+    }
+
+    /// The top of a folder's path row: its library folder, or its visit.
+    pub fn top_of(&self, path: &Path) -> Option<&PathBuf> {
+        self.root_of(path).or_else(|| self.visit_of(path))
+    }
+
+    /// Add a folder to the library (Add folder…) and go there.
     pub fn open_folder(&mut self, path: &Path) {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
-        let root = self.root_of(&path).cloned().unwrap_or_else(|| path.clone());
+        self.keep(&path);
+        self.go(Place::Folder(path));
+    }
+
+    /// Keep a folder in the library, with its subfolders, unless it is in a
+    /// library folder already: that one moves to the front instead. Library
+    /// folders inside it, and visits, are taken in.
+    pub fn keep(&mut self, path: &Path) {
+        let root = self
+            .root_of(path)
+            .cloned()
+            .unwrap_or_else(|| path.to_owned());
         self.opened.retain(|opened| !opened.starts_with(&root));
-        self.opened.insert(0, root);
+        self.opened.insert(0, root.clone());
+        self.visits.retain(|visit| !visit.starts_with(&root));
+    }
+
+    /// Keep the visit the place is in: Add to library in its path row.
+    pub fn keep_visit(&mut self) {
+        if let Place::Folder(path) = self.place.clone() {
+            self.keep_visit_of(&path);
+        }
+    }
+
+    /// Keep the visit a folder is in, the whole visit, as its path row's
+    /// Add to library does: Add to library in a folder's menu under
+    /// Recent. The path row then says it is in the library, while the
+    /// place is in it.
+    pub fn keep_visit_of(&mut self, path: &Path) {
+        if let Some(visit) = self.visit_of(path).cloned() {
+            self.keep(&visit);
+            self.just_added = Some(visit);
+        }
+    }
+
+    /// A visit around a library folder, opened from outside: its path row
+    /// starts there, and Up from the library folder goes into it.
+    fn visit_around(&self, root: &Path) -> Option<&PathBuf> {
+        self.visits
+            .iter()
+            .filter(|visit| root.starts_with(visit) && root != visit.as_path())
+            .max_by_key(|visit| visit.components().count())
+    }
+
+    /// Where a folder's path row starts: the visit around its library
+    /// folder, if there is one, or else its top.
+    fn row_top(&self, path: &Path) -> Option<&PathBuf> {
+        self.root_of(path)
+            .and_then(|root| self.visit_around(root))
+            .or_else(|| self.top_of(path))
+    }
+
+    /// Open a folder from outside, such as Explorer, a drop or Ctrl+O's
+    /// image: a folder in the library becomes the place, its library folder
+    /// moving to the front; any other is visited, not kept.
+    pub fn visit(&mut self, path: &Path) {
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+        if let Some(root) = self.root_of(&path).cloned() {
+            self.opened.retain(|opened| *opened != root);
+            self.opened.insert(0, root);
+        } else {
+            // In a visit already, it keeps that visit's top.
+            let top = self
+                .visit_of(&path)
+                .cloned()
+                .unwrap_or_else(|| path.clone());
+            self.visits.retain(|visit| *visit != top);
+            self.visits.insert(0, top);
+            self.visits.truncate(RECENT_KEPT);
+        }
         self.go(Place::Folder(path));
     }
 
@@ -377,49 +483,113 @@ impl Library {
                 self.recent.truncate(RECENT_KEPT);
             }
             self.place = place;
+            if let Some(added) = &self.just_added
+                && !matches!(&self.place, Place::Folder(path) if path.starts_with(added))
+            {
+                self.just_added = None;
+            }
+            self.tidy();
         }
     }
 
-    /// Up one folder: to the parent within its opened folder, or from an
-    /// opened folder to All folders.
+    /// Up one folder: to the parent within its library folder or visit, or
+    /// from the top to All folders.
     pub fn go_up(&mut self) {
         let Place::Folder(path) = &self.place else {
             return;
         };
-        let up = match (self.root_of(path), path.parent()) {
-            (Some(root), Some(parent)) if path != root => Place::Folder(parent.to_owned()),
+        let up = match (self.row_top(path), path.parent()) {
+            (Some(top), Some(parent)) if path != top => Place::Folder(parent.to_owned()),
             _ => Place::Home,
         };
         self.go(up);
     }
 
-    /// Take a folder off All folders. Its files stay.
+    /// Take a folder off the library. Its files stay, and so do the visits.
     pub fn forget(&mut self, root: &Path) {
         self.opened.retain(|opened| opened != root);
-        let opened = &self.opened;
-        self.recent
-            .retain(|visited| opened.iter().any(|root| visited.starts_with(root)));
+        self.tidy();
         if let Place::Folder(path) = &self.place
             && path.starts_with(root)
-            && self.root_of(path).is_none()
+            && self.top_of(path).is_none()
         {
             self.go(Place::Home);
         }
     }
 
-    /// The path from the opened folder to the place: each folder's name
-    /// and path, the opened folder first, with its label when another
-    /// opened folder has the same name.
+    /// Take a folder off Recent. Its files stay.
+    pub fn forget_recent(&mut self, path: &Path) {
+        self.recent.retain(|visited| visited != path);
+        self.tidy();
+    }
+
+    /// Drop what nothing reaches any more: recent folders outside the
+    /// library and its visits, and visits with nothing left in Recent,
+    /// unless the place is in them.
+    fn tidy(&mut self) {
+        let place = match &self.place {
+            Place::Folder(path) => Some(path.clone()),
+            Place::Home => None,
+        };
+        let recent = &self.recent;
+        self.visits.retain(|visit| {
+            place.as_ref().is_some_and(|place| place.starts_with(visit))
+                || recent.iter().any(|visited| visited.starts_with(visit))
+        });
+        let (opened, visits) = (&self.opened, &self.visits);
+        self.recent.retain(|visited| {
+            opened
+                .iter()
+                .chain(visits)
+                .any(|top| visited.starts_with(top))
+        });
+    }
+
+    /// The recent folders outside the library: the visits and the folders
+    /// in them, newest first.
+    pub fn visited_outside(&self) -> Vec<PathBuf> {
+        self.recent
+            .iter()
+            .filter(|visited| self.root_of(visited).is_none())
+            .cloned()
+            .collect()
+    }
+
+    /// The folders All folders' Recent picks from: the folders visited
+    /// last, in the library or not, without the library's own folders,
+    /// which show under Library. The listing shows the first
+    /// `RECENT_SHOWN` it can read.
+    pub fn recent_at_home(&self) -> Vec<PathBuf> {
+        self.recent
+            .iter()
+            .filter(|visited| !self.opened.contains(visited))
+            .cloned()
+            .collect()
+    }
+
+    /// Whether a folder is a recent one outside the library.
+    pub fn is_visited_outside(&self, path: &Path) -> bool {
+        self.root_of(path).is_none() && self.recent.iter().any(|visited| visited == path)
+    }
+
+    /// The path from the top, a library folder or a visit, to the place:
+    /// each folder's name and path, the top first, with its label when
+    /// another library folder has the same name.
     pub fn trail(&self) -> Vec<(String, PathBuf)> {
         let Place::Folder(path) = &self.place else {
             return Vec::new();
         };
-        let Some(root) = self.root_of(path) else {
+        let Some(top) = self.row_top(path) else {
             return vec![(folder::file_name(path), path.clone())];
         };
-        let mut trail = vec![(root_label(&self.opened, root), root.clone())];
-        let mut at = root.clone();
-        if let Ok(inside) = path.strip_prefix(root) {
+        let label = if self.opened.contains(top) {
+            root_label(&self.opened, top)
+        } else {
+            folder::file_name(top)
+        };
+        let mut trail = vec![(label, top.clone())];
+        let mut at = top.clone();
+        if let Ok(inside) = path.strip_prefix(top) {
             for part in inside.components() {
                 at.push(part);
                 trail.push((part.as_os_str().to_string_lossy().into_owned(), at.clone()));
@@ -487,10 +657,13 @@ impl Library {
     /// The library as saved between runs.
     pub fn to_text(&self) -> String {
         let mut text = String::from(
-            "# Theia's library: the folders opened and those visited, most recent first, and how it was left.\n",
+            "# Theia's library: its folders, the folders opened from outside it, and those visited, most recent first, and how it was left.\n",
         );
         for folder in &self.opened {
             text.push_str(&format!("folder={}\n", folder.display()));
+        }
+        for folder in &self.visits {
+            text.push_str(&format!("visit={}\n", folder.display()));
         }
         for folder in &self.recent {
             text.push_str(&format!("recent={}\n", folder.display()));
@@ -508,8 +681,8 @@ impl Library {
     }
 
     /// The library saved by [`Self::to_text`]. Lines it doesn't know are
-    /// skipped, and a place or visit outside every opened folder is
-    /// dropped.
+    /// skipped, and a place or recent folder outside the library and its
+    /// visits is dropped.
     pub fn from_text(text: &str) -> Self {
         let mut library = Self::default();
         for line in text.lines() {
@@ -518,6 +691,9 @@ impl Library {
             };
             match key {
                 "folder" if !value.is_empty() => library.opened.push(PathBuf::from(value)),
+                "visit" if !value.is_empty() && library.visits.len() < RECENT_KEPT => {
+                    library.visits.push(PathBuf::from(value));
+                }
                 "recent" if !value.is_empty() && library.recent.len() < RECENT_KEPT => {
                     library.recent.push(PathBuf::from(value));
                 }
@@ -537,14 +713,11 @@ impl Library {
             }
         }
         if let Place::Folder(path) = &library.place
-            && library.root_of(path).is_none()
+            && library.top_of(path).is_none()
         {
             library.place = Place::Home;
         }
-        let opened = &library.opened;
-        library
-            .recent
-            .retain(|visited| opened.iter().any(|root| visited.starts_with(root)));
+        library.tidy();
         library
     }
 
@@ -565,8 +738,9 @@ pub const RECENT_SHOWN: usize = 8;
 /// checks miss.
 const INDEX_DEPTH: usize = 64;
 
-/// Every folder with images, at any depth, under the opened folders, for
-/// Go to folder. The opened folders are in it even when empty or gone.
+/// Every folder with images, at any depth, under the library's folders,
+/// for Go to folder, and the recent folders outside the library, each by
+/// itself. The library's folders are in it even when empty or gone.
 /// Hidden folders are skipped, and links and junctions aren't followed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FolderIndex {
@@ -577,7 +751,7 @@ pub struct FolderIndex {
 }
 
 impl FolderIndex {
-    pub fn read(opened: &[PathBuf]) -> Self {
+    pub fn read(opened: &[PathBuf], visited: &[PathBuf]) -> Self {
         let mut folders = Vec::new();
         for root in opened {
             let tile = index_folder(root, 0, &mut folders).unwrap_or_else(|error| FolderTile {
@@ -590,6 +764,12 @@ impl FolderIndex {
             });
             folders.push(tile);
         }
+        // A visit's subfolders aren't searched: it might be a whole drive.
+        folders.extend(
+            visited
+                .iter()
+                .filter_map(|folder| summarize(folder, 1).ok()),
+        );
         Self {
             opened: opened.to_vec(),
             folders,
@@ -683,14 +863,14 @@ pub struct GoToRow {
     pub name: String,
     /// Where in the name the words typed are, as byte ranges.
     pub name_hits: Vec<Range<usize>>,
-    /// Where it is: its opened folder and any folders between, or for an
-    /// opened folder, its parent on disk.
+    /// Where it is: its library folder and any folders between, or for a
+    /// library folder or a visit, its parent on disk.
     pub place: String,
     pub place_hits: Vec<Range<usize>>,
     /// "88 images", "Current folder", or what opening it does.
     pub count: String,
     pub cover: Option<PathBuf>,
-    /// A folder the index doesn't have, opened as Open folder… does.
+    /// A pasted folder the index doesn't have, opened as a visit.
     pub opens: bool,
 }
 
@@ -735,7 +915,9 @@ impl Library {
             .index
             .iter()
             .flat_map(|index| &index.folders)
-            .filter(|tile| self.root_of(&tile.path).is_some())
+            .filter(|tile| {
+                self.root_of(&tile.path).is_some() || self.is_visited_outside(&tile.path)
+            })
             .collect();
         let mut list = GoToList {
             folders: folders.len(),
@@ -756,7 +938,7 @@ impl Library {
                     place: path.display().to_string(),
                     place_hits: Vec::new(),
                     count: if self.root_of(&path).is_none() {
-                        "Adds it to All folders".to_owned()
+                        "Shows it under Recent".to_owned()
                     } else {
                         String::new()
                     },
@@ -781,7 +963,7 @@ impl Library {
                 .map(|tile| self.go_to_row(tile, current, &[], &[]))
                 .collect();
             if list.rows.is_empty() {
-                // Nothing visited yet: the opened folders.
+                // Nothing visited yet: the library's folders.
                 list.rows = self
                     .opened
                     .iter()
@@ -820,6 +1002,8 @@ impl Library {
                         points += score;
                         in_name.extend(hits.into_iter().map(|hit| folded_name.at[hit].clone()));
                     } else {
+                        // A visit is found by its name only.
+                        self.root_of(&tile.path)?;
                         let (_, hits) = find(&folded_place.chars, term)?;
                         points += IN_PATH;
                         in_place.extend(hits.into_iter().map(|hit| folded_place.at[hit].clone()));
@@ -883,10 +1067,11 @@ impl Library {
         }
     }
 
-    /// Where a folder is, as Go to folder shows it: an opened folder's
-    /// parent on disk, or for one inside, its opened folder's label and
-    /// the folders between, "NVIDIA (D:) › Cyberpunk 2077".
-    fn place_of(&self, path: &Path) -> String {
+    /// Where a folder is, as Go to folder and All folders show it: a
+    /// library folder's or a visit's parent on disk, or for one inside the
+    /// library, its library folder's label and the folders between,
+    /// "NVIDIA (D:) › Cyberpunk 2077".
+    pub fn place_of(&self, path: &Path) -> String {
         match self.root_of(path) {
             Some(root) if root != path => {
                 let mut parts = vec![root_label(&self.opened, root)];
@@ -911,14 +1096,14 @@ impl Library {
     }
 
     /// Go to a row's folder: one in the library becomes the place; one
-    /// outside it is opened, joining All folders. Fails when there is no
+    /// outside it is visited, showing under Recent. Fails when there is no
     /// folder there.
     pub fn go_to_folder(&mut self, row: &GoToRow) -> Result<(), String> {
-        if row.opens {
+        if row.opens || self.root_of(&row.path).is_none() {
             if !row.path.is_dir() {
                 return Err(format!("There is no folder at “{}”.", row.path.display()));
             }
-            self.open_folder(&row.path);
+            self.visit(&row.path);
         } else {
             self.go(Place::Folder(row.path.clone()));
         }
@@ -1180,7 +1365,7 @@ mod tests {
             ],
         );
         let nvidia = tree.0.join("NVIDIA");
-        let listing = Listing::read(&Place::Folder(nvidia.clone()), &[]);
+        let listing = Listing::read(&Place::Folder(nvidia.clone()), &[], &[]);
         assert!(listing.images.is_empty());
         let names: Vec<String> = listing.folders.iter().map(FolderTile::name).collect();
         let mut sorted = names.clone();
@@ -1195,10 +1380,24 @@ mod tests {
         assert!(cyberpunk.cover.is_some());
 
         // At All folders, NVIDIA counts its games and takes a cover from one.
-        let home = Listing::read(&Place::Home, &[nvidia.clone(), tree.0.join("gone")]);
+        let home = Listing::read(
+            &Place::Home,
+            &[nvidia.clone(), tree.0.join("gone")],
+            &[nvidia.join("Forza Horizon 5"), tree.0.join("gone too")],
+        );
         assert_eq!(home.folders[0].count(), "2 folders");
         assert!(home.folders[0].cover.is_some());
         assert!(home.folders[1].error.is_some());
+        // Recent leaves out a folder that is gone.
+        let recent: Vec<String> = home.recent.iter().map(FolderTile::name).collect();
+        assert_eq!(recent, ["Forza Horizon 5"]);
+        // Nor does it take one of Recent's places.
+        let mut many: Vec<PathBuf> = (0..RECENT_SHOWN)
+            .map(|n| tree.0.join(format!("gone {n}")))
+            .collect();
+        many.push(nvidia.join("Forza Horizon 5"));
+        let home = Listing::read(&Place::Home, &[], &many);
+        assert_eq!(home.recent.len(), 1);
     }
 
     #[test]
@@ -1261,6 +1460,7 @@ mod tests {
         library.listing = Some(Listing {
             place: library.place.clone(),
             folders: Vec::new(),
+            recent: Vec::new(),
             images: vec![
                 image("shot 10.jxr", 3),
                 image("shot 9.jxr", 1),
@@ -1597,7 +1797,7 @@ mod tests {
         }
         assert_eq!(pasted_path("forza"), None);
 
-        // A folder outside the library is opened, joining All folders.
+        // A folder outside the library is visited, showing under Recent.
         let tree = Tree::new("pasted", &["Elsewhere/a.png"]);
         let elsewhere = tree.0.join("Elsewhere");
         let list = library.go_to_list(&elsewhere.display().to_string());
@@ -1605,13 +1805,123 @@ mod tests {
         let row = &list.rows[0];
         assert!(row.opens);
         assert_eq!(row.name, "Open folder");
-        assert_eq!(row.count, "Adds it to All folders");
+        assert_eq!(row.count, "Shows it under Recent");
+        let opened = library.opened.clone();
         library.go_to_folder(row).unwrap();
-        assert_eq!(library.opened[0], elsewhere);
+        assert_eq!(library.opened, opened, "not kept");
+        assert_eq!(library.visits, std::slice::from_ref(&elsewhere));
         assert_eq!(library.place, Place::Folder(elsewhere));
 
         let gone = library.go_to_list(&tree.0.join("Gone").display().to_string());
         assert!(library.go_to_folder(&gone.rows[0]).is_err());
+    }
+
+    #[test]
+    fn a_visit_shows_under_recent_until_it_is_added() {
+        let mut library = sample();
+        let nvidia = on('D', "Videos/NVIDIA");
+        let curves = on('E', "Unreal/tonemap-curves-test");
+        let jpeg = curves.join("conversions-sdr-jpeg");
+        library.go(Place::Folder(nvidia.join("Forza Horizon 5")));
+        library.visit(&curves);
+        assert_eq!(library.opened.len(), 3, "a visit isn't kept");
+        assert_eq!(library.visits, std::slice::from_ref(&curves));
+        assert!(library.is_visited_outside(&curves));
+        assert_eq!(
+            library.place_of(&curves),
+            on('E', "Unreal").display().to_string()
+        );
+        // Its subfolders are part of it: the path row starts at the visit.
+        library.go(Place::Folder(jpeg.clone()));
+        let trail: Vec<String> = library.trail().into_iter().map(|(name, _)| name).collect();
+        assert_eq!(trail, ["tonemap-curves-test", "conversions-sdr-jpeg"]);
+        library.go_up();
+        assert_eq!(library.place, Place::Folder(curves.clone()));
+        library.go_up();
+        assert_eq!(library.place, Place::Home);
+        // Recent, newest first, leaves out the library's own folders.
+        library.go(Place::Folder(nvidia.clone()));
+        library.go(Place::Home);
+        assert_eq!(
+            library.recent_at_home(),
+            [curves.clone(), jpeg.clone(), nvidia.join("Forza Horizon 5")]
+        );
+        assert_eq!(library.visited_outside(), [curves.clone(), jpeg.clone()]);
+        // Opened again from outside, a folder in a visit keeps its top.
+        library.visit(&jpeg);
+        assert_eq!(library.visits, std::slice::from_ref(&curves));
+        library.go(Place::Home);
+
+        // Kept between runs.
+        let again = Library::from_text(&library.to_text());
+        assert_eq!(again.visits, library.visits);
+        assert_eq!(again.recent, library.recent);
+
+        // Go to folder finds a visit by its name, not by where it is.
+        let mut index = library.index.take().unwrap();
+        index.folders.push(tile(curves.clone(), 18, 1));
+        library.index = Some(index);
+        assert_eq!(
+            rows(&library.go_to_list("curves")),
+            [format!(
+                "tonemap-curves-test | {}",
+                on('E', "Unreal").display()
+            )]
+        );
+        assert!(library.go_to_list("unreal").rows.is_empty());
+
+        // Taken off Recent, a visit goes once nothing of it is left.
+        library.forget_recent(&jpeg);
+        assert_eq!(library.visits, std::slice::from_ref(&curves));
+        library.forget_recent(&curves);
+        assert!(library.visits.is_empty());
+        assert!(library.go_to_list("curves").rows.is_empty());
+
+        // Added to the library from its path row, it is kept, and says so
+        // while open.
+        library.visit(&curves);
+        library.keep_visit();
+        assert_eq!(library.opened[0], curves);
+        assert!(library.visits.is_empty());
+        assert_eq!(library.just_added, Some(curves.clone()));
+        library.go(Place::Folder(jpeg));
+        assert_eq!(library.just_added, Some(curves.clone()));
+        library.go(Place::Home);
+        assert_eq!(library.just_added, None);
+        assert!(
+            !library.recent_at_home().contains(&curves),
+            "now under Library"
+        );
+
+        // A folder in the library opened from outside isn't a visit.
+        library.visit(&nvidia.join("Desktop"));
+        assert!(library.visits.is_empty());
+        assert_eq!(library.opened[0], nvidia);
+
+        // Under Recent, Add to library on a folder in a visit keeps the
+        // whole visit, as its path row does.
+        let other = on('E', "Unreal/other-test");
+        library.visit(&other);
+        library.go(Place::Folder(other.join("sub")));
+        library.go(Place::Home);
+        library.keep_visit_of(&other.join("sub"));
+        assert_eq!(library.opened[0], other);
+        assert!(library.visits.is_empty());
+
+        // A visit around a library folder: the path row starts at the
+        // visit, and Up from the library folder goes into it.
+        let around = on('F', "Shots");
+        let kept = around.join("Kept");
+        library.keep(&kept);
+        library.visit(&around);
+        library.go(Place::Folder(kept.join("A")));
+        let trail: Vec<String> = library.trail().into_iter().map(|(name, _)| name).collect();
+        assert_eq!(trail, ["Shots", "Kept", "A"]);
+        library.go_up();
+        library.go_up();
+        assert_eq!(library.place, Place::Folder(around));
+        library.go_up();
+        assert_eq!(library.place, Place::Home);
     }
 
     #[test]
@@ -1643,7 +1953,10 @@ mod tests {
         let mut text = library.to_text();
         text.push_str(&format!("recent={}\n", on('Z', "Elsewhere").display()));
         let again = Library::from_text(&text);
-        assert_eq!(again.recent, library.recent, "outside the library dropped");
+        assert_eq!(
+            again.recent, library.recent,
+            "outside the library and its visits dropped"
+        );
 
         library.forget(&nvidia);
         assert_eq!(library.recent, [converted.join("Cyberpunk 2077")]);
@@ -1679,7 +1992,7 @@ mod tests {
         let linked = std::os::unix::fs::symlink(&nvidia, &link).is_ok();
         assert!(linked, "the link was made");
 
-        let index = FolderIndex::read(std::slice::from_ref(&nvidia));
+        let index = FolderIndex::read(std::slice::from_ref(&nvidia), &[]);
         let mut found: Vec<String> = index
             .folders
             .iter()
@@ -1707,7 +2020,7 @@ mod tests {
         assert!(root.cover.is_some(), "a cover from any depth");
 
         // An opened folder that's gone is still listed, with why.
-        let gone = FolderIndex::read(&[tree.0.join("Gone")]);
+        let gone = FolderIndex::read(&[tree.0.join("Gone")], &[]);
         assert!(gone.folders[0].error.is_some());
     }
 

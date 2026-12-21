@@ -5,10 +5,12 @@ mod compare;
 mod dirs;
 mod display_info;
 mod folder;
+mod front;
 mod gpu;
 mod icons;
 mod indexer;
 mod inspect;
+mod instance;
 mod library;
 mod loader;
 mod recycle;
@@ -33,7 +35,7 @@ use std::path::PathBuf;
 
 use app::{App, AppEvent, Options};
 use clap::Parser;
-use tracing::info;
+use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 use winit::event_loop::EventLoop;
 
@@ -51,6 +53,11 @@ struct Arguments {
     /// holds the window up.
     #[arg(long)]
     timings: bool,
+
+    /// Open a window of its own even while Theia runs, rather than open the
+    /// path in the running window.
+    #[arg(long)]
+    new_window: bool,
 }
 
 // The entry point owns only the event loop and application object. Window
@@ -73,12 +80,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Theia starting"
     );
 
+    // One window: with Theia running, the path goes to its window.
+    let claim = match dirs::config_dir() {
+        Some(dir) if !arguments.new_window => instance::claim(&dir)
+            .inspect_err(|error| warn!(%error, "could not find out whether Theia runs"))
+            .ok(),
+        _ => None,
+    };
+    let instance = match claim {
+        Some(instance::Claim::Running(handoff)) => match handoff.send(arguments.path.as_deref()) {
+            Ok(()) => {
+                info!("handed to the running window");
+                return Ok(());
+            }
+            Err(error) => {
+                warn!(%error, "could not reach the running window; opening another");
+                None
+            }
+        },
+        Some(instance::Claim::First(instance)) => Some(instance),
+        None => None,
+    };
+
     let event_loop = EventLoop::<AppEvent>::with_user_event().build()?;
     let mut app = App::new(
         event_loop.create_proxy(),
         Options {
             open_at_start: arguments.path,
             timings: arguments.timings,
+            instance,
         },
     );
     let ran = event_loop.run_app(&mut app);

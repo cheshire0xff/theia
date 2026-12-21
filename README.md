@@ -15,7 +15,9 @@ prototype; its first phase was done on 2026-12-12, and
 | ![An HDR sunset with its histogram reaching past SDR white](docs/screenshots/image.png) | ![A photo split against a strongly compressed JPEG copy](docs/screenshots/compare.png) |
 
 * **Library:** a thumbnail grid of folders, filtered by name or by HDR and
-  SDR, with each HDR image's peak brightness.
+  SDR, with each HDR image's peak brightness. It keeps the folders you
+  add; one opened from Explorer or a drop only shows under Recent, so
+  Theia works as an everyday viewer too.
 * **Image view:** zoom and pan, pixel values in nits, a histogram on a nits
   scale, statistics and pinned pixels. SDR preview (S) shows an HDR image
   as an SDR copy of it would look, or with everything above SDR white

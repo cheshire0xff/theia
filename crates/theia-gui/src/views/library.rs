@@ -1,6 +1,7 @@
-//! The library (docs/design/README.md, Library): All folders, or a
-//! folder's subfolders and images as tiles under the top bar, with the path
-//! to climb back up, the filter, marking, and a bar for the marked images.
+//! The library (docs/design/README.md, Library, and Recent and Visits):
+//! All folders, with Recent above the library's folders, or a folder's
+//! subfolders and images as tiles under the top bar, with the path to
+//! climb back up, the filter, marking, and a bar for the marked images.
 //! Thumbnails are drawn beneath the UI, as the image view's image is, in
 //! the rectangles this view reports; the tiles leave them uncovered.
 
@@ -41,6 +42,10 @@ const MARKED_INSET: f32 = 0.06;
 const BAND: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 217);
 /// Black at 72% under the format and peak.
 const PILL: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 184);
+/// A section's heading at All folders, with the space under it.
+const HEADING: f32 = 40.0;
+/// Between All folders' two sections.
+const SECTION_GAP: f32 = 32.0;
 
 /// A tile: a folder or an image.
 #[derive(Clone, Debug)]
@@ -58,8 +63,11 @@ impl Tile {
     }
 }
 
-/// The place's tiles this frame, folders first.
+/// The place's tiles this frame: at All folders Recent first, then the
+/// folders, then the images.
 struct Tiles {
+    /// At All folders, Recent's one row.
+    recent: Vec<FolderTile>,
     folders: Vec<FolderTile>,
     images: Vec<ImageFile>,
     /// The folder's images before filtering.
@@ -75,7 +83,21 @@ impl Tiles {
             Some(Thumb::Ready { facts, .. }) => Some(facts.brighter_than_sdr_white(white)),
             _ => None,
         };
+        // Recent as read, without what has left it since.
+        let recent = match library.current_listing() {
+            Some(listing) if library.place == Place::Home => listing
+                .recent
+                .iter()
+                .filter(|tile| {
+                    library.recent.contains(&tile.path) && !library.opened.contains(&tile.path)
+                })
+                .take(library.columns.max(1))
+                .cloned()
+                .collect(),
+            _ => Vec::new(),
+        };
         Self {
+            recent,
             folders: library.folder_tiles().into_iter().cloned().collect(),
             images: library.image_tiles(is_hdr).into_iter().cloned().collect(),
             all_images: library
@@ -85,10 +107,13 @@ impl Tiles {
     }
 
     fn len(&self) -> usize {
-        self.folders.len() + self.images.len()
+        self.recent.len() + self.folders.len() + self.images.len()
     }
 
     fn get(&self, index: usize) -> Option<Tile> {
+        let Some(index) = index.checked_sub(self.recent.len()) else {
+            return self.recent.get(index).cloned().map(Tile::Folder);
+        };
         match index.checked_sub(self.folders.len()) {
             None => self.folders.get(index).cloned().map(Tile::Folder),
             Some(index) => self.images.get(index).cloned().map(Tile::Image),
@@ -96,14 +121,21 @@ impl Tiles {
     }
 
     fn position(&self, path: &Path) -> Option<usize> {
-        self.folders
+        let recent = self.recent.len();
+        self.recent
             .iter()
             .position(|folder| folder.path == path)
+            .or_else(|| {
+                self.folders
+                    .iter()
+                    .position(|folder| folder.path == path)
+                    .map(|index| index + recent)
+            })
             .or_else(|| {
                 self.images
                     .iter()
                     .position(|image| image.path == path)
-                    .map(|index| index + self.folders.len())
+                    .map(|index| index + recent + self.folders.len())
             })
     }
 
@@ -166,29 +198,35 @@ impl Sizes {
 
 /// Where the tiles go: the size's columns stretched to fill the row, 16:9
 /// cells, the folders' rows taller by their card edges, images from a new
-/// row.
+/// row. At All folders, Recent's row and the library's folders each follow
+/// a heading.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Grid {
     columns: usize,
     column: f32,
     cell: f32,
+    /// At All folders, Recent's tiles.
+    recent: usize,
     folders: usize,
-    /// At All folders, the "Open folder…" tile after the folders.
-    open_tile: bool,
+    /// At All folders: the headings, and the "Add folder…" tile after the
+    /// folders.
+    home: bool,
     images: usize,
 }
 
 impl Grid {
-    fn new(width: f32, tile_width: f32, folders: usize, open_tile: bool, images: usize) -> Self {
+    fn new(width: f32, tile_width: f32, tiles: [usize; 3], home: bool) -> Self {
         let sizes = Sizes::new(width);
         let columns = sizes.columns(tile_width);
         let column = sizes.column(columns);
+        let [recent, folders, images] = tiles;
         Self {
             columns,
             column,
             cell: column * 9.0 / 16.0,
+            recent,
             folders,
-            open_tile,
+            home,
             images,
         }
     }
@@ -197,9 +235,34 @@ impl Grid {
         count.div_ceil(self.columns)
     }
 
+    fn folder_row(&self) -> f32 {
+        STACK + self.cell + GAP
+    }
+
+    /// Recent's heading and rows, and the gap after them.
+    fn recent_height(&self) -> f32 {
+        if self.recent == 0 {
+            return 0.0;
+        }
+        HEADING + self.rows(self.recent) as f32 * self.folder_row() - GAP + SECTION_GAP
+    }
+
+    /// The top of the library's first row of folders.
+    fn folders_top(&self) -> f32 {
+        self.recent_height() + if self.home { HEADING } else { 0.0 }
+    }
+
+    /// The top of the headings: Recent's, then the library's.
+    fn headings(&self) -> [Option<f32>; 2] {
+        [
+            (self.recent > 0).then_some(0.0),
+            self.home.then_some(self.recent_height()),
+        ]
+    }
+
     fn folder_rows_height(&self) -> f32 {
-        let rows = self.rows(self.folders + usize::from(self.open_tile));
-        rows as f32 * (STACK + self.cell + GAP)
+        let rows = self.rows(self.folders + usize::from(self.home));
+        self.folders_top() + rows as f32 * self.folder_row()
     }
 
     fn height(&self) -> f32 {
@@ -208,25 +271,26 @@ impl Grid {
     }
 
     /// A tile's whole rectangle from the grid's top left: the folders'
-    /// include their card edges above the cell. The "Open folder…" tile is
-    /// the one after the folders.
+    /// include their card edges above the cell. Recent's come first, and
+    /// the "Add folder…" tile is the one after the folders.
     fn tile(&self, index: usize) -> Rect {
-        let folder_tiles = self.folders + usize::from(self.open_tile);
-        let (column, top, height) = if index < folder_tiles {
-            let row = index / self.columns;
+        let folder_tiles = self.folders + usize::from(self.home);
+        let in_row = |index: usize, top: f32, row: f32| {
             (
                 index % self.columns,
-                row as f32 * (STACK + self.cell + GAP),
-                STACK + self.cell,
+                top + (index / self.columns) as f32 * row,
             )
+        };
+        let (column, top, height) = if index < self.recent {
+            let (column, top) = in_row(index, HEADING, self.folder_row());
+            (column, top, STACK + self.cell)
+        } else if index - self.recent < folder_tiles {
+            let (column, top) = in_row(index - self.recent, self.folders_top(), self.folder_row());
+            (column, top, STACK + self.cell)
         } else {
-            let index = index - folder_tiles;
-            let row = index / self.columns;
-            (
-                index % self.columns,
-                self.folder_rows_height() + row as f32 * (self.cell + GAP),
-                self.cell,
-            )
+            let index = index - self.recent - folder_tiles;
+            let (column, top) = in_row(index, self.folder_rows_height(), self.cell + GAP);
+            (column, top, self.cell)
         };
         Rect::from_min_size(
             pos2(column as f32 * (self.column + GAP), top),
@@ -234,14 +298,19 @@ impl Grid {
         )
     }
 
-    /// The tile at `index` of the tiles, folders then images, skipping the
-    /// "Open folder…" tile.
+    /// The tile at `index` of the tiles, Recent's, the folders, then the
+    /// images, skipping the "Add folder…" tile.
     fn tile_of(&self, index: usize) -> Rect {
-        if index < self.folders {
+        if index < self.recent + self.folders {
             self.tile(index)
         } else {
-            self.tile(index + usize::from(self.open_tile))
+            self.tile(index + usize::from(self.home))
         }
+    }
+
+    /// The "Add folder…" tile, after the library's folders.
+    fn add_tile(&self) -> Rect {
+        self.tile(self.recent + self.folders)
     }
 }
 
@@ -253,7 +322,13 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
     egui::CentralPanel::default()
         .frame(Panel::NONE)
         .show(ui, |ui| {
-            let start = frame.library.opened.is_empty() && frame.library.place == Place::Home;
+            // Recent's folders may all be gone: then the listing has none.
+            let no_recent = match frame.library.current_listing() {
+                Some(listing) => listing.recent.is_empty(),
+                None => frame.library.recent_at_home().is_empty(),
+            };
+            let start =
+                frame.library.opened.is_empty() && frame.library.place == Place::Home && no_recent;
             // The grid always leaves the scroll bar's column, shown or not.
             // Laid out wider when the bar hides, its 16:9 rows would be
             // taller too: a grid that only just overflows would show the
@@ -393,32 +468,44 @@ fn focus_past(library: &mut library::Library, tiles: &Tiles, at: usize) {
     library.focus = next.map(|tile| tile.path().to_owned());
 }
 
-/// The tile a row down or up, in the same column where there is one: the
-/// folders' and the images' rows count as one grid.
+/// The tile a row down or up, in the same column where there is one:
+/// Recent's row, the folders' rows and the images' rows count as one grid,
+/// though each starts a row of its own.
 fn row_step(tiles: &Tiles, at: usize, columns: usize, down: bool) -> usize {
-    let folders = tiles.folders.len();
-    let (section_start, section_len) = if at < folders {
-        (0, folders)
-    } else {
-        (folders, tiles.images.len())
+    let mut sections = Vec::new();
+    let mut start = 0;
+    for len in [tiles.recent.len(), tiles.folders.len(), tiles.images.len()] {
+        if len > 0 {
+            sections.push((start, len));
+        }
+        start += len;
+    }
+    let Some(current) = sections
+        .iter()
+        .position(|&(start, len)| at >= start && at < start + len)
+    else {
+        return at;
     };
-    let inside = at - section_start;
+    let (start, len) = sections[current];
+    let inside = at - start;
     let column = inside % columns;
     if down {
-        if inside + columns < section_len {
+        if inside + columns < len {
             at + columns
-        } else if at < folders && !tiles.images.is_empty() {
-            // From the last folder row to the first image row.
-            (folders + column).min(tiles.len() - 1)
+        } else if let Some(&(next, next_len)) = sections.get(current + 1) {
+            // From a section's last row to the next one's first.
+            next + column.min(next_len - 1)
         } else {
             at
         }
     } else if inside >= columns {
         at - columns
-    } else if at >= folders && folders > 0 {
-        // From the first image row to the last folder row.
-        let last_row = (folders - 1) / columns * columns;
-        (last_row + column).min(folders - 1)
+    } else if let Some(&(previous, previous_len)) =
+        current.checked_sub(1).and_then(|at| sections.get(at))
+    {
+        // From a section's first row to the last row of the one before.
+        let last_row = (previous_len - 1) / columns * columns;
+        previous + (last_row + column).min(previous_len - 1)
     } else {
         at
     }
@@ -802,6 +889,19 @@ fn names_and_size(ui: &mut Ui, accent: Accent, library: &mut library::Library, h
 /// between become "…".
 fn path_trail(ui: &mut Ui, frame: &mut Frame<'_>, reserve: f32) {
     let accent = frame.accent;
+    // In a visit, Add to library follows the path; once pressed, "In the
+    // library".
+    let keep = keep_state(frame.library);
+    let reserve = reserve
+        + match keep {
+            Some(Keep::Offer) => {
+                8.0 + 24.0 + text_width(ui, ADD_TO_LIBRARY, &theme::text(theme::BODY)) + 24.0
+            }
+            Some(Keep::Done) => {
+                8.0 + 22.0 + text_width(ui, IN_THE_LIBRARY, &theme::text(theme::SMALL)) + 24.0
+            }
+            None => 0.0,
+        };
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         ui.set_min_height(40.0);
@@ -911,7 +1011,60 @@ fn path_trail(ui: &mut Ui, frame: &mut Frame<'_>, reserve: f32) {
                 }
             }
         }
+        match keep {
+            Some(Keep::Offer) => {
+                ui.add_space(8.0);
+                let add = widgets::text_button(ui, accent, ADD_TO_LIBRARY, Some(Icon::AddFolder))
+                    .on_hover_text(
+                        "Keep this folder in the library, with its subfolders. Until then it \
+                         shows under Recent.",
+                    );
+                if add.clicked() {
+                    frame.library.keep_visit();
+                }
+            }
+            Some(Keep::Done) => {
+                ui.add_space(8.0);
+                let (rect, _) = ui.allocate_exact_size(vec2(16.0, 32.0), Sense::hover());
+                Icon::Done.paint(
+                    ui,
+                    Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
+                    tone::OK,
+                );
+                widgets::label(ui, IN_THE_LIBRARY, theme::text(theme::SMALL), tone::MUTED);
+            }
+            None => {}
+        }
     });
+}
+
+const ADD_TO_LIBRARY: &str = "Add to library";
+const IN_THE_LIBRARY: &str = "In the library";
+
+/// What the path row offers after the path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Keep {
+    /// In a visit: Add to library.
+    Offer,
+    /// Just added: "In the library".
+    Done,
+}
+
+fn keep_state(library: &library::Library) -> Option<Keep> {
+    let Place::Folder(path) = &library.place else {
+        return None;
+    };
+    if library.visit_of(path).is_some() {
+        Some(Keep::Offer)
+    } else if library
+        .just_added
+        .as_ref()
+        .is_some_and(|added| path.starts_with(added))
+    {
+        Some(Keep::Done)
+    } else {
+        None
+    }
 }
 
 fn chevron(ui: &mut Ui) {
@@ -1001,7 +1154,7 @@ fn filter_field(ui: &mut Ui, accent: Accent, filter: &mut String, width: f32) {
     }
 }
 
-/// With nothing opened yet: All folders is the start page.
+/// With nothing in the library or in Recent: All folders is the start page.
 fn start_panel(ui: &mut Ui, frame: &mut Frame<'_>) {
     let accent = frame.accent;
     let available = ui.available_rect_before_wrap();
@@ -1023,8 +1176,9 @@ fn start_panel(ui: &mut Ui, frame: &mut Frame<'_>) {
             ui.add_space(4.0);
             ui.label(
                 egui::RichText::new(
-                    "Open a folder to browse its images, or a single image. You can also drop \
-                     images or a folder anywhere in this window. Folders you open are kept here.",
+                    "Add a folder to browse its images, or open a single image. You can also \
+                     drop images or a folder anywhere in this window. Folders you add are kept \
+                     here; those you only open show under Recent.",
                 )
                 .color(tone::MUTED)
                 .font(theme::text(theme::BODY)),
@@ -1033,8 +1187,7 @@ fn start_panel(ui: &mut Ui, frame: &mut Frame<'_>) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
                 ui.add_space(((ui.available_width() - 290.0) / 2.0).max(0.0));
-                if widgets::solid_button(ui, accent, "Open folder", Icon::OpenFolder, true)
-                    .clicked()
+                if widgets::solid_button(ui, accent, "Add folder…", Icon::AddFolder, true).clicked()
                 {
                     frame.actions.push(Action::OpenFolderDialog);
                 }
@@ -1046,7 +1199,7 @@ fn start_panel(ui: &mut Ui, frame: &mut Frame<'_>) {
             ui.add_space(12.0);
             widgets::label(
                 ui,
-                "Ctrl+O opens an image · Ctrl+Shift+O opens a folder",
+                "Ctrl+O opens an image · Ctrl+Shift+O adds a folder",
                 theme::text(theme::SMALL),
                 tone::MUTED,
             );
@@ -1176,7 +1329,12 @@ enum TileAction {
     ToggleMark,
     Focus,
     ShowInExplorer,
+    /// Remove from library.
     Forget,
+    /// Add a visit to the library, from its menu under Recent.
+    Keep,
+    /// Remove from Recent.
+    ForgetRecent,
     /// A row of the Tools menu: one of Theia's plugins, or a tool.
     Pick(super::tools::Entry),
     MoveToBin,
@@ -1210,12 +1368,37 @@ fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
                 let grid = Grid::new(
                     width,
                     frame.library.tile_width,
-                    tiles.folders.len(),
+                    [tiles.recent.len(), tiles.folders.len(), tiles.images.len()],
                     home,
-                    tiles.images.len(),
                 );
                 frame.library.columns = grid.columns;
                 let (area, _) = ui.allocate_exact_size(vec2(width, grid.height()), Sense::hover());
+                let [recent_top, library_top] = grid.headings();
+                if let Some(top) = recent_top {
+                    let rect = Rect::from_min_size(area.min + vec2(0.0, top), vec2(width, 32.0));
+                    let more = heading(
+                        ui,
+                        frame.accent,
+                        rect,
+                        "Recent",
+                        "Folders you opened lately, newest first.",
+                        true,
+                    );
+                    if more {
+                        frame.library.go_to.show("", false);
+                    }
+                }
+                if let Some(top) = library_top {
+                    let rect = Rect::from_min_size(area.min + vec2(0.0, top), vec2(width, 32.0));
+                    heading(
+                        ui,
+                        frame.accent,
+                        rect,
+                        "Library",
+                        "Folders you added. They stay until you remove them.",
+                        false,
+                    );
+                }
                 let clip = ui.clip_rect();
                 // Tiles within a screen of the view get their thumbnails.
                 let near = clip.expand2(vec2(0.0, clip.height()));
@@ -1248,8 +1431,15 @@ fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
                     if !clip.intersects(rect) {
                         continue;
                     }
+                    let section = if !home {
+                        Section::Inside
+                    } else if index < tiles.recent.len() {
+                        Section::Recent
+                    } else {
+                        Section::Library
+                    };
                     let done = match &tile {
-                        Tile::Folder(folder) => folder_tile(ui, frame, folder, rect, clip, home),
+                        Tile::Folder(folder) => folder_tile(ui, frame, folder, rect, clip, section),
                         Tile::Image(image) => image_tile(ui, frame, image, rect, clip),
                     };
                     if let Some(done) = done {
@@ -1257,8 +1447,8 @@ fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
                     }
                 }
                 if home {
-                    let rect = grid.tile(tiles.folders.len()).translate(area.min.to_vec2());
-                    if clip.intersects(rect) && open_folder_tile(ui, rect) {
+                    let rect = grid.add_tile().translate(area.min.to_vec2());
+                    if clip.intersects(rect) && add_folder_tile(ui, rect) {
                         frame.actions.push(Action::OpenFolderDialog);
                     }
                 }
@@ -1279,6 +1469,13 @@ fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
                     .push(Action::ShowInExplorer(vec![tile.path().to_owned()]));
             }
             TileAction::Forget => frame.library.forget(tile.path()),
+            TileAction::Keep => frame.library.keep_visit_of(tile.path()),
+            TileAction::ForgetRecent => {
+                if frame.library.focus.as_deref() == Some(tile.path()) {
+                    frame.library.focus = None;
+                }
+                frame.library.forget_recent(tile.path());
+            }
             TileAction::Pick(entry) => super::tools::pick(frame, entry, tile.path().to_owned()),
             TileAction::MoveToBin => {
                 if let Some(at) = tiles.position(tile.path()) {
@@ -1290,6 +1487,27 @@ fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
             }
         }
     }
+}
+
+/// A section's heading at All folders: its name, a note after it, and for
+/// Recent, "More in Go to folder". Returns whether that was clicked.
+fn heading(ui: &mut Ui, accent: Accent, rect: Rect, name: &str, note: &str, more: bool) -> bool {
+    let mut clicked = false;
+    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            widgets::label(ui, name, theme::strong(theme::HEADING), tone::TEXT);
+            widgets::label(ui, note, theme::text(theme::SMALL), tone::MUTED);
+            if more {
+                clicked = widgets::text_button(ui, accent, "More in Go to folder", None)
+                    .on_hover_text(
+                        "Go to folder (Ctrl+P): the last 8 folders opened, and any folder by name",
+                    )
+                    .clicked();
+            }
+        });
+    });
+    clicked
 }
 
 fn place_key(place: &Place) -> String {
@@ -1597,15 +1815,17 @@ fn image_tile(
 }
 
 /// A folder's tile: two card edges above a 16:9 cell with its newest
-/// capture, and a band with its name and count; at All folders, its path.
+/// capture, and a band with its name and count; at All folders, where it
+/// is.
 fn folder_tile(
     ui: &mut Ui,
     frame: &mut Frame<'_>,
     folder: &FolderTile,
     rect: Rect,
     clip: Rect,
-    home: bool,
+    section: Section,
 ) -> Option<TileAction> {
+    let home = section != Section::Inside;
     let accent = frame.accent;
     let id = ui.id().with(("tile", &folder.path));
     let cell = Rect::from_min_max(pos2(rect.left(), rect.top() + STACK), rect.max);
@@ -1635,8 +1855,8 @@ fn folder_tile(
         }
     }
 
-    // The band: a folder icon, the name and the count; the path under them
-    // at All folders.
+    // The band: a folder icon, the name and the count; where it is under
+    // them at All folders.
     let band_height = folder_band_height(home);
     let band = Rect::from_min_max(pos2(cell.left(), cell.bottom() - band_height), cell.max);
     painter.rect_filled(band, CornerRadius::ZERO, BAND);
@@ -1673,12 +1893,11 @@ fn folder_tile(
         );
     }
     if home {
-        let mut job = LayoutJob::simple_singleline(
-            folder.path.display().to_string(),
-            theme::text(12.0),
-            tone::MUTED,
-        );
-        job.wrap = TextWrapping::truncate_at_width(band.width() - 24.0 - 28.0);
+        let font = theme::text(12.0);
+        let width = band.width() - 24.0 - 28.0;
+        let place = cut_place(ui, &frame.library.place_of(&folder.path), &font, width);
+        let mut job = LayoutJob::simple_singleline(place, font, tone::MUTED);
+        job.wrap = TextWrapping::truncate_at_width(width);
         let path = painter.layout_job(job);
         painter.galley(pos2(line.x + 28.0, line.y + 9.0), path, tone::MUTED);
     }
@@ -1730,11 +1949,46 @@ fn folder_tile(
             ui.ctx().copy_text(folder.path.display().to_string());
             ui.close();
         }
-        if home {
-            menu_separator(ui);
-            if menu_item(ui, accent, "Remove from All folders", None, false).clicked() {
-                action = Some(TileAction::Forget);
-                ui.close();
+        match section {
+            Section::Inside => {}
+            Section::Recent => {
+                menu_separator(ui);
+                // A folder inside a visit keeps the whole visit, as the
+                // path row's Add to library does.
+                if let Some(visit) = frame.library.visit_of(&folder.path) {
+                    let hint = if *visit == folder.path {
+                        "Keep it in the library, with its subfolders".to_owned()
+                    } else {
+                        format!(
+                            "Keep {} in the library, with this folder",
+                            crate::folder::file_name(visit)
+                        )
+                    };
+                    if menu_item(ui, accent, "Add to library", None, false)
+                        .on_hover_text(hint)
+                        .clicked()
+                    {
+                        action = Some(TileAction::Keep);
+                        ui.close();
+                    }
+                }
+                if menu_item(ui, accent, "Remove from Recent", None, false)
+                    .on_hover_text("Take it off Recent. Its files stay.")
+                    .clicked()
+                {
+                    action = Some(TileAction::ForgetRecent);
+                    ui.close();
+                }
+            }
+            Section::Library => {
+                menu_separator(ui);
+                if menu_item(ui, accent, "Remove from library", None, false)
+                    .on_hover_text("Take it off the library. Its files stay.")
+                    .clicked()
+                {
+                    action = Some(TileAction::Forget);
+                    ui.close();
+                }
             }
         }
     });
@@ -1752,12 +2006,23 @@ fn folder_tile(
     }
 }
 
-/// "Open folder…": a dashed 16:9 tile after the folders at All folders.
-fn open_folder_tile(ui: &mut Ui, rect: Rect) -> bool {
+/// Where a folder tile is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Section {
+    /// In a folder.
+    Inside,
+    /// All folders' Recent.
+    Recent,
+    /// All folders' library folders.
+    Library,
+}
+
+/// "Add folder…": a dashed 16:9 tile after the library's folders.
+fn add_folder_tile(ui: &mut Ui, rect: Rect) -> bool {
     let cell = Rect::from_min_max(pos2(rect.left(), rect.top() + STACK), rect.max);
     let response = ui
-        .interact(cell, ui.id().with("open folder tile"), Sense::click())
-        .on_hover_text("Open folder (Ctrl+Shift+O)")
+        .interact(cell, ui.id().with("add folder tile"), Sense::click())
+        .on_hover_text("Add a folder to the library (Ctrl+Shift+O)")
         .on_hover_cursor(CursorIcon::PointingHand);
     let painter = ui.painter();
     if response.hovered() {
@@ -1773,14 +2038,14 @@ fn open_folder_tile(ui: &mut Ui, rect: Rect) -> bool {
     painter.text(
         center + vec2(0.0, 4.0),
         Align2::CENTER_CENTER,
-        "Open folder…",
+        "Add folder…",
         theme::strong(theme::BODY),
         tone::TEXT,
     );
     painter.text(
         center + vec2(0.0, 26.0),
         Align2::CENTER_CENTER,
-        "or drop one on the window",
+        "Ctrl+Shift+O",
         theme::text(theme::SMALL),
         tone::MUTED,
     );
@@ -1828,7 +2093,7 @@ fn dashed_outline(painter: &egui::Painter, rect: Rect, color: Color32) {
     }
 }
 
-/// A folder's band: its name and count, and at All folders its path.
+/// A folder's band: its name and count, and at All folders where it is.
 fn folder_band_height(home: bool) -> f32 {
     if home { 54.0 } else { 36.0 }
 }
@@ -2029,6 +2294,60 @@ fn cut_middle(ui: &Ui, name: &str, font: &egui::FontId, width: f32) -> String {
         }
     }
     fits(low).unwrap_or_else(|| "…".to_owned())
+}
+
+/// Where a folder is, cut in the middle to fit `width`: its start, the
+/// drive or the library folder, and as many of its last folders as fit,
+/// with "…" in place of the folders between: "E:\…\ForestBenchmark\Saved".
+/// On Linux a path in the home folder starts with "~", which is kept. A
+/// last folder too long by itself is left for the line to cut at its end.
+fn cut_place(ui: &Ui, place: &str, font: &egui::FontId, width: f32) -> String {
+    let place = home_as_tilde(place);
+    if text_width(ui, &place, font) <= width {
+        return place;
+    }
+    let separator = if place.contains(" › ") {
+        " › "
+    } else {
+        std::path::MAIN_SEPARATOR_STR
+    };
+    let pieces: Vec<&str> = place.split(separator).collect();
+    // A network path's start is its server and share: \\server\share.
+    let kept = if place.starts_with(r"\\") { 4 } else { 1 };
+    if pieces.len() <= kept + 1 {
+        return place;
+    }
+    let head = format!("{}{separator}…{separator}", pieces[..kept].join(separator));
+    let mut tail = pieces[pieces.len() - 1].to_owned();
+    for piece in pieces[kept..pieces.len() - 1].iter().rev() {
+        let longer = format!("{piece}{separator}{tail}");
+        if text_width(ui, &format!("{head}{longer}"), font) > width {
+            break;
+        }
+        tail = longer;
+    }
+    format!("{head}{tail}")
+}
+
+/// A path in the home folder with "~" for it, on Linux.
+fn home_as_tilde(place: &str) -> String {
+    if cfg!(unix)
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        let home = home.to_string_lossy();
+        let home = home.trim_end_matches('/');
+        if !home.is_empty() {
+            if place == home {
+                return "~".to_owned();
+            }
+            if let Some(rest) = place.strip_prefix(home)
+                && rest.starts_with('/')
+            {
+                return format!("~{rest}");
+            }
+        }
+    }
+    place.to_owned()
 }
 
 /// A name cut around the filter's match to fit `width`, keeping the match.
@@ -2275,7 +2594,7 @@ mod tests {
 
     #[test]
     fn the_grid_fits_columns_and_starts_images_on_a_new_row() {
-        let grid = Grid::new(1392.0, 270.0, 2, false, 7);
+        let grid = Grid::new(1392.0, 270.0, [0, 2, 7], false);
         assert_eq!(grid.columns, 5);
         assert!((grid.column - (1392.0 - 48.0) / 5.0).abs() < 1e-3);
         // Folders are taller by their card edges.
@@ -2288,11 +2607,28 @@ mod tests {
         assert_eq!(first_image.height(), grid.cell);
         let last = grid.tile_of(8);
         assert_eq!(last.bottom(), grid.height());
-        // At All folders, the "Open folder…" tile follows the folders.
-        let home = Grid::new(1392.0, 270.0, 2, true, 0);
-        assert_eq!(home.tile(2).left(), 2.0 * (home.column + GAP));
+        // At All folders, Recent's row comes first under its heading, then
+        // the library's heading, its folders and the "Add folder…" tile.
+        let home = Grid::new(1392.0, 270.0, [3, 2, 0], true);
+        let row = STACK + home.cell + GAP;
+        assert_eq!(
+            home.headings(),
+            [Some(0.0), Some(HEADING + row - GAP + SECTION_GAP)]
+        );
+        assert_eq!(home.tile_of(0).top(), HEADING);
+        assert_eq!(home.tile_of(2).left(), 2.0 * (home.column + GAP));
+        let library_top = HEADING + row - GAP + SECTION_GAP + HEADING;
+        assert_eq!(home.tile_of(3).top(), library_top);
+        assert_eq!(home.tile_of(3).left(), 0.0);
+        assert_eq!(home.add_tile().left(), 2.0 * (home.column + GAP));
+        assert_eq!(home.add_tile().top(), library_top);
+        assert_eq!(home.height(), library_top + STACK + home.cell);
+        // With nothing in Recent, the library's heading is at the top.
+        let empty = Grid::new(1392.0, 270.0, [0, 2, 0], true);
+        assert_eq!(empty.headings(), [None, Some(0.0)]);
+        assert_eq!(empty.tile_of(0).top(), HEADING);
         // Narrower than one column: still one.
-        assert_eq!(Grid::new(100.0, 270.0, 0, false, 3).columns, 1);
+        assert_eq!(Grid::new(100.0, 270.0, [0, 0, 3], false).columns, 1);
     }
 
     #[test]
@@ -2307,7 +2643,7 @@ mod tests {
         // Each step's width gives back its step and its column count.
         for (step, &width) in widths.iter().enumerate() {
             assert_eq!(sizes.step(width), step);
-            assert_eq!(Grid::new(1408.0, width, 0, false, 1).columns, 8 - step);
+            assert_eq!(Grid::new(1408.0, width, [0, 0, 1], false).columns, 8 - step);
         }
         // Past either end, the end.
         assert_eq!(sizes.width_at(-3), widths[0]);
@@ -2374,6 +2710,7 @@ mod tests {
             library.listing = Some(Listing {
                 place: library.place.clone(),
                 folders: Vec::new(),
+                recent: Vec::new(),
                 images: images.clone(),
                 error: None,
             });
@@ -2447,6 +2784,7 @@ mod tests {
         library.listing = Some(Listing {
             place: library.place.clone(),
             folders: Vec::new(),
+            recent: Vec::new(),
             images: images
                 .iter()
                 .map(|path| ImageFile {
@@ -2489,19 +2827,24 @@ mod tests {
         assert_eq!(session.page, Page::Library);
     }
 
+    fn folders(prefix: &str, count: usize) -> Vec<FolderTile> {
+        (0..count)
+            .map(|index| FolderTile {
+                path: PathBuf::from(format!("{prefix}{index}")),
+                images: 1,
+                folders: 0,
+                cover: None,
+                newest: 0,
+                error: None,
+            })
+            .collect()
+    }
+
     #[test]
     fn rows_step_between_folders_and_images() {
         let tiles = Tiles {
-            folders: (0..3)
-                .map(|index| FolderTile {
-                    path: PathBuf::from(format!("f{index}")),
-                    images: 1,
-                    folders: 0,
-                    cover: None,
-                    newest: 0,
-                    error: None,
-                })
-                .collect(),
+            recent: Vec::new(),
+            folders: folders("f", 3),
             images: (0..7)
                 .map(|index| ImageFile {
                     path: PathBuf::from(format!("i{index}.png")),
@@ -2518,6 +2861,58 @@ mod tests {
         assert_eq!(row_step(&tiles, 9, 5, false), 4);
         assert_eq!(row_step(&tiles, 7, 5, false), 2);
         assert_eq!(row_step(&tiles, 1, 5, false), 1);
+
+        // All folders: Recent's row of 3, then 7 library folders.
+        let home = Tiles {
+            recent: folders("r", 3),
+            folders: folders("f", 7),
+            images: Vec::new(),
+            all_images: 0,
+        };
+        assert_eq!(
+            row_step(&home, 2, 5, true),
+            5,
+            "into the library's first row"
+        );
+        assert_eq!(row_step(&home, 7, 5, false), 2, "back to Recent's");
+        assert_eq!(row_step(&home, 4, 5, false), 1);
+        assert_eq!(row_step(&home, 6, 5, false), 2, "a short row's last");
+        assert_eq!(row_step(&home, 4, 5, true), 9);
+        assert_eq!(row_step(&home, 9, 5, true), 9);
+        assert_eq!(home.position(Path::new("f0")), Some(3));
+        assert!(
+            matches!(home.get(0), Some(Tile::Folder(folder)) if folder.path == Path::new("r0"))
+        );
+    }
+
+    /// Where a folder is, cut in the middle by whole folders.
+    #[test]
+    fn long_places_are_cut_in_the_middle() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx, Accent::from_rgb([0x00, 0x78, 0xd4]));
+        let mut cuts = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            {
+                let font = theme::text(12.0);
+                let separator = std::path::MAIN_SEPARATOR_STR;
+                let long = ["E:", "Unreal Engine", "ForestBenchmark", "Saved"].join(separator);
+                let whole = text_width(ui, &long, &font);
+                let cut = format!("E:{separator}…{separator}ForestBenchmark{separator}Saved");
+                let room = text_width(ui, &cut, &font) + 1.0;
+                cuts.push(cut_place(ui, &long, &font, whole + 1.0) == long);
+                cuts.push(cut_place(ui, &long, &font, room) == cut);
+                let inside = "NVIDIA › Where Winds Meet › conversions-sdr-jpeg";
+                cuts.push(
+                    cut_place(ui, inside, &font, text_width(ui, inside, &font) - 1.0)
+                        == "NVIDIA › … › conversions-sdr-jpeg",
+                );
+                // One folder too long by itself stays whole, for the line to cut.
+                let one = ["E:", "a-very-long-folder-name"].join(separator);
+                cuts.push(cut_place(ui, &one, &font, 20.0) == one);
+            }
+        });
+        output.textures_delta.clear();
+        assert_eq!(cuts, [true; 4]);
     }
 
     #[test]

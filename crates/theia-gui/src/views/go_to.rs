@@ -840,7 +840,10 @@ mod tests {
         // Its one row, with no heading over it.
         harness.click(field.left_top() + vec2(200.0, DROP + 4.0 + ROW / 2.0));
         assert!(!harness.library.go_to.open);
-        assert_eq!(harness.library.opened[0], elsewhere);
+        // Visited, not kept: it shows under Recent.
+        assert_eq!(harness.library.visits, std::slice::from_ref(&elsewhere));
+        assert_eq!(harness.library.place, Place::Folder(elsewhere));
+        assert_eq!(harness.library.opened.len(), 1);
     }
 
     #[test]
