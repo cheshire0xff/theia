@@ -348,3 +348,13 @@ Opened since:
 * **SDR to HDR runs on the processor only.** GMNet in Theia has no GPU
   path; at about 0.5 seconds a megapixel, a folder of photos is a batch
   to leave running rather than a wait.
+* **Every folder opened joins the library (2026-12-21).** Opening an
+  image or folder from Explorer, the command line, Ctrl+O or a drop adds
+  its folder to All folders, so one-off test folders pile up there. The
+  design README's Recent and Visits section, approved on 2026-12-21,
+  makes them visits instead. Building it needs Recent to keep folders
+  outside the library (the library file drops them today), a visit's
+  folder as the top of its path row, and Add to library. It also needs
+  one window: Theia doesn't hand a file to the window already running,
+  so each file opened from Explorer starts another, and the windows
+  save the library file over each other.
