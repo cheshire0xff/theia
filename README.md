@@ -66,7 +66,14 @@ cargo run --release -p theia-cli -- ultra-hdr <folder>
 # Ultra HDR JPEGs of a folder of SDR images: each image as it is, with
 # GMNet's gain map. HDR images in the folder are skipped.
 cargo run --release -p theia-cli -- sdr-to-hdr <folder>
+
+# Both programs, theia and theia-cli, on PATH in ~/.cargo/bin.
+cargo install --path crates/theia-gui
+cargo install --path crates/theia-cli
 ```
+
+On Windows the viewer opens no console window. Started from a terminal,
+it prints its log there, but the prompt comes back at once.
 
 ## Development
 

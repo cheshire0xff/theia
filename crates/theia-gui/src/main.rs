@@ -1,7 +1,12 @@
+// A windowed program on Windows, so starting it from Explorer opens no
+// console window. Tests keep the console, which shows their output.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+
 mod app;
 mod app_icon;
 mod builtins;
 mod compare;
+mod console;
 mod dirs;
 mod display_info;
 mod folder;
@@ -63,6 +68,8 @@ struct Arguments {
 // The entry point owns only the event loop and application object. Window
 // creation, GPU setup, event dispatch, and rendering live in their modules.
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Before anything prints, --help and argument errors included.
+    console::attach();
     let arguments = Arguments::parse();
     let filter = if arguments.debug {
         "theia=debug"

@@ -430,6 +430,21 @@ all of it, and so does a failed hand-over: then the later Theia opens a
 window of its own. Two windows still save the library file over each
 other, the last to close winning.
 
+### No Console Window on Windows
+
+Added on 2026-12-21. theia.exe is a windowed program on Windows
+(`windows_subsystem` at the top of `main.rs`), so Explorer, its menus
+and shortcuts start it without a console window. Test builds keep the
+console. A windowed program has no console of its own, so `console.rs`
+borrows the terminal Theia was started from, before anything prints:
+the log, `--help`, `--version` and argument errors still show there,
+and output sent to a file or a pipe keeps going there. A terminal
+doesn't wait for a windowed program, so the prompt comes back at once
+and later log lines print over it; `cargo run` still waits. Ctrl+C
+typed at that prompt is meant for the shell, so Theia ignores it, with
+a handler rather than by turning Ctrl+C off, which the tools it starts
+would inherit.
+
 ## Conversion
 
 Theia writes SDR JPEGs itself (`theia-plugins`, step 10b): it decodes with
