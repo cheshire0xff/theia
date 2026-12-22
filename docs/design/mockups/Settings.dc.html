@@ -34,7 +34,18 @@ body{margin:0}
     </a>
   </header>
 
+  <sc-if value="{{hasTabs}}" hint-placeholder-val="{{false}}">
+    <div style="flex-shrink: 0; box-sizing: border-box; padding: 12px 32px 0">
+      <div role="tablist" aria-label="Settings" style="max-width: 1056px; margin: 0 auto; display: flex; gap: 28px; border-bottom: 1px solid #212121">
+        <sc-for list="{{tabs}}" as="t" hint-placeholder-count="2">
+          <button type="button" role="tab" aria-selected="{{t.selected}}" onClick="{{t.pick}}" title="{{t.hint}}" style="height: 44px; margin-bottom: -1px; padding: 0; border: 0; border-bottom: 3px solid {{t.line}}; background: transparent; color: {{t.color}}; font: inherit; font-size: 15px; font-weight: {{t.weight}}; cursor: pointer">{{t.name}}</button>
+        </sc-for>
+      </div>
+    </div>
+  </sc-if>
+
   <main style="flex-grow: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin">
+    <sc-if value="{{showTools}}" hint-placeholder-val="{{true}}">
       <div style="max-width: 1120px; margin: 0 auto; box-sizing: border-box; padding: 28px 32px 48px; display: flex; flex-wrap: wrap; gap: 32px">
         <section aria-labelledby="tools-title" style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
           <div style="display: flex; flex-direction: column; gap: 6px">
@@ -110,10 +121,49 @@ body{margin:0}
           </sc-if>
         </aside>
       </div>
+    </sc-if>
+
+    <sc-if value="{{showAbout}}" hint-placeholder-val="{{false}}">
+      <div style="max-width: 1120px; margin: 0 auto; box-sizing: border-box; padding: 20px 32px 48px; display: flex; flex-direction: column; gap: 12px">
+        <sc-for list="{{sections}}" as="s" hint-placeholder-count="3">
+          <section aria-label="{{s.title}}" style="padding-top: {{s.pad}}; border-top: 1px solid {{s.border}}; display: flex; flex-direction: column; gap: 2px">
+            <div style="min-height: 34px; display: flex; align-items: center; gap: 16px; padding-bottom: 4px">
+              <h2 style="flex-grow: 1; margin: 0; font-size: {{s.size}}; font-weight: 600">{{s.title}}</h2>
+              <sc-if value="{{s.copies}}" hint-placeholder-val="{{false}}">
+                <button type="button" onClick="{{copyAll}}" title="Copy the version, the build, the display and the graphics card as text, for a bug report" style="height: 34px; padding: 0 8px; border: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">{{copyAllLabel}}</button>
+              </sc-if>
+            </div>
+            <sc-for list="{{s.rows}}" as="r" hint-placeholder-count="3">
+              <div style="min-height: 52px; box-sizing: border-box; padding: 8px 12px; display: flex; align-items: center; gap: 12px">
+                <span style="flex: 0 0 168px; font-weight: 600">{{r.name}}</span>
+                <span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                  <span style="display: flex; align-items: center; gap: 8px; color: {{r.color}}; font-family: {{r.font}}; font-size: {{r.size}}; line-height: 20px; overflow-wrap: anywhere">
+                    <sc-if value="{{r.dot}}" hint-placeholder-val="{{false}}">
+                      <span style="width: 8px; height: 8px; flex-shrink: 0; border-radius: 4px; background: #6ccb5f"></span>
+                    </sc-if>
+                    <sc-if value="{{r.warn}}" hint-placeholder-val="{{false}}">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>
+                    </sc-if>
+                    {{r.value}}
+                  </span>
+                  <span style="color: #c4c4c4; font-size: 13px; line-height: 18px">{{r.note}}</span>
+                </span>
+                <sc-if value="{{r.hasPath}}" hint-placeholder-val="{{false}}">
+                  <span style="flex-shrink: 0; display: flex; gap: 8px">
+                    <button type="button" title="{{r.openHint}}" style="height: 34px; padding: 0 8px; border: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Open folder</button>
+                    <button type="button" onClick="{{r.copyPath}}" title="{{r.copyHint}}" style="min-width: 84px; height: 34px; padding: 0 8px; border: 0; background: transparent; color: #40acff; font: inherit; text-align: left; cursor: pointer">{{r.copyLabel}}</button>
+                  </span>
+                </sc-if>
+              </div>
+            </sc-for>
+          </section>
+        </sc-for>
+      </div>
+    </sc-if>
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"builtIns":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"builtIns":{"editor":"boolean","default":false},"about":{"editor":"boolean","default":false},"tab":{"editor":"enum","options":["Tools","About"],"default":"Tools"},"platform":{"editor":"enum","options":["Windows","KDE"],"default":"Windows"},"debug":{"editor":"boolean","default":false},"dirty":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const accent = '#40acff';
@@ -209,7 +259,65 @@ class Component extends DCLogic {
         pick: () => this.setState({ selected: expanded ? -1 : i })
       };
     });
+    // Tabs and About (approved on 2026-12-22): Settings has two tabs, Tools and About, as wallpaper_py's Settings has.
+    const about = this.props.about ?? false;
+    const tab = this.state.tab ?? (this.props.tab ?? 'Tools');
+    const kde = (this.props.platform ?? 'Windows') === 'KDE';
+    const debug = this.props.debug ?? false;
+    const dirty = this.props.dirty ?? false;
+    const mono = "'Cascadia Mono', Consolas, ui-monospace, monospace";
+    const copied = this.state.copied;
+    const line = (name, value, note, o = {}) => ({
+      name,
+      value,
+      note,
+      font: o.mono ? mono : 'inherit',
+      size: o.mono ? '13px' : '14px',
+      color: o.warn ? '#ffb86b' : '#ffffff',
+      dot: !!o.dot,
+      warn: !!o.warn,
+      hasPath: !!o.path,
+      openHint: kde ? 'Open it in the file manager' : 'Open it in Explorer',
+      copyHint: 'Copy ' + value,
+      copyLabel: copied === name ? 'Copied' : 'Copy path',
+      copyPath: () => this.setState({ copied: name })
+    });
+    const sections = [
+      { title: 'Theia', size: '20px', copies: true, rows: [
+        line('Version', '0.2.0 (b5a8315' + (dirty ? '-dirty' : '') + ')',
+          'From the branch design/recent-and-visits' + (dirty ? ', with changes not committed yet' : ''), { mono: true }),
+        debug
+          ? line('Build', 'Debug', 'Images load several times slower. cargo build --release makes the fast one.', { warn: true })
+          : line('Build', 'Release', 'Built on 2026-12-22')
+      ] },
+      { title: 'Display and graphics', size: '15px', rows: [
+        line('Output', 'HDR', kde ? 'Vulkan, a 10-bit surface in BT.2100 PQ' : 'DirectX 12, a 16-bit float surface in linear scRGB', { dot: true }),
+        line('SDR white', '203 nits', kde ? "KWin's SDR brightness for this display" : "Windows' SDR content brightness for this display", { mono: true }),
+        line('Peak', '1015 nits', (kde ? 'The peak KWin targets.' : 'As the display reports it.') + ' Gain maps and the charts use it.', { mono: true }),
+        line('Graphics card', 'NVIDIA GeForce RTX 5090', kde ? 'Driver 580.95.05' : 'Driver 621.47. With two cards, Theia uses the faster one.')
+      ] },
+      { title: 'Data locations', size: '15px', rows: [
+        line('Library and settings', kde ? '~/.config/theia' : 'C:\\Users\\fanta\\AppData\\Roaming\\Theia',
+          "The library's folders and Recent, the tools file, and the plugins' last settings", { mono: true, path: true }),
+        line('Thumbnails', kde ? '~/.cache/theia/thumbnails' : 'C:\\Users\\fanta\\AppData\\Local\\Theia\\thumbnails',
+          "386 MB of 1 GB. When it's full, the ones used longest ago go first.", { mono: true, path: true })
+      ] }
+    ].map((s, i) => ({ ...s, copies: !!s.copies, pad: i === 0 ? '0px' : '16px', border: i === 0 ? 'transparent' : '#212121' }));
+    const tabs = [
+      { name: 'Tools', hint: 'The tools file and its tools' },
+      { name: 'About', hint: 'The version, the display and graphics card, and where Theia keeps its files' }
+    ].map((t) => {
+      const on = t.name === tab;
+      return { ...t, selected: on, line: on ? accent : 'transparent', color: on ? '#ffffff' : '#c4c4c4', weight: on ? 600 : 400, pick: () => this.setState({ tab: t.name }) };
+    });
     return {
+      hasTabs: about,
+      tabs,
+      showTools: !about || tab === 'Tools',
+      showAbout: about && tab === 'About',
+      sections,
+      copyAll: () => this.setState({ copied: 'all' }),
+      copyAllLabel: copied === 'all' ? 'Copied' : 'Copy details',
       file,
       rows,
       builtIns,

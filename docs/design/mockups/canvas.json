@@ -424,6 +424,33 @@
       "w": 1440,
       "x": 4560,
       "y": 16200
+    },
+    "SettingsTabs.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Settings since 2026-12-22: two tabs, Tools and About, as wallpaper_py's Settings has. The Tools tab is the page as it was",
+      "w": 1440,
+      "x": 0,
+      "y": 17700
+    },
+    "SettingsAbout.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "About on Windows: the version with its commit and branch, the build, the display and graphics card Theia found, and where it keeps its files. Copy details copies it all as text, for a bug report",
+      "w": 1440,
+      "x": 1520,
+      "y": 17700
+    },
+    "SettingsAboutKde.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "About on KDE Plasma, from a debug build with changes not committed: Debug is flagged, the output is Vulkan and PQ, and the paths start at ~",
+      "w": 1440,
+      "x": 3040,
+      "y": 17700
     }
   },
   "createdOnFiles": {
@@ -505,6 +532,13 @@
       "text": "Recent and visits, approved on 2026-12-21: Recent goes above the library's folders",
       "kind": "title1",
       "maxW": 6000
+    },
+    "about": {
+      "x": 0,
+      "y": 17400,
+      "text": "Settings tabs and About, approved on 2026-12-22",
+      "kind": "title1",
+      "maxW": 4480
     }
   },
   "order": [
@@ -554,7 +588,10 @@
     "LibraryRecentBelow.dc.html",
     "LibraryRecentAbove.dc.html",
     "LibraryRecentMenu.dc.html",
-    "LibraryVisit.dc.html"
+    "LibraryVisit.dc.html",
+    "SettingsTabs.dc.html",
+    "SettingsAbout.dc.html",
+    "SettingsAboutKde.dc.html"
   ],
   "pages": [],
   "title": "Theia UI mockups"
