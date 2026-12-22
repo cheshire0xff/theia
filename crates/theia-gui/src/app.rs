@@ -224,6 +224,9 @@ struct Running {
     thumbs_requested: Vec<ThumbJob>,
     /// Frames drawn, for the thumbnails' last use.
     frames: u64,
+    /// Whether a frame has reached the screen yet, logged once to time the
+    /// start.
+    first_frame_shown: bool,
     timings: Option<Timings>,
     /// Warns of frames egui keeps asking for while nothing happens.
     repaint_loop: RepaintLoop,
@@ -397,6 +400,7 @@ impl ApplicationHandler<AppEvent> for App {
             thumb_textures: HashMap::new(),
             thumbs_requested: Vec::new(),
             frames: 0,
+            first_frame_shown: false,
             timings: self.options.timings.then(Timings::default),
             repaint_loop: RepaintLoop::default(),
             tools,
@@ -992,14 +996,15 @@ impl Running {
                 continue;
             }
             let slot = match loaded.result {
-                Ok(image) => match self.gpu.upload(&image.image) {
-                    Ok(texture) => {
+                Ok(image) => match timed(|| self.gpu.upload(&image.image)) {
+                    (Ok(texture), upload_time) => {
                         info!(
                             path = %loaded.path.display(),
                             width = image.image.width,
                             height = image.image.height,
                             color = %image.image.color,
                             decode_ms = image.decode_time.as_millis(),
+                            upload_ms = upload_time.as_millis(),
                             "image ready"
                         );
                         // Statistics in the file's own color; Show as starts
@@ -1017,7 +1022,7 @@ impl Running {
                             measuring: Some(color),
                         }))
                     }
-                    Err(error) => Slot::Failed(error.to_string()),
+                    (Err(error), _) => Slot::Failed(error.to_string()),
                 },
                 Err(error) => Slot::Failed(error),
             };
@@ -1315,7 +1320,12 @@ impl Running {
             });
         }
         match result {
-            Ok(()) => {}
+            Ok(()) => {
+                if !self.first_frame_shown {
+                    self.first_frame_shown = true;
+                    info!(api = self.about.graphics.api, "first frame shown");
+                }
+            }
             Err(
                 egui_wgpu::wgpu::SurfaceStatus::Lost | egui_wgpu::wgpu::SurfaceStatus::Outdated,
             ) => {
@@ -1826,6 +1836,13 @@ fn color_as(show_as: Option<ProfilePreset>, loaded: &LoadedImage) -> ColorDescri
         Some(preset) => preset.apply_to(&loaded.image.color),
         None => loaded.image.color.clone(),
     }
+}
+
+/// What `work` gives, and how long it took.
+fn timed<T>(work: impl FnOnce() -> T) -> (T, Duration) {
+    let started = Instant::now();
+    let result = work();
+    (result, started.elapsed())
 }
 
 #[cfg(test)]

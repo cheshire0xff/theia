@@ -7,11 +7,12 @@
 //! brightest it sends is the display's peak, and the compositor leaves
 //! the window alone.
 //!
-//! wgpu doesn't send HDR metadata. On Vulkan, Theia turns on the
+//! wgpu doesn't send HDR metadata. On Linux, Theia turns on Vulkan's
 //! `VK_EXT_hdr_metadata` extension when it creates the device, and calls
 //! it on wgpu's swapchain; the driver passes the values on to the
 //! compositor (on Wayland, through `wp_color_management_v1`). Windows
-//! uses scRGB on DirectX 12, which needs none.
+//! uses scRGB, which needs none, whether wgpu draws with Vulkan or
+//! DirectX 12.
 
 use super::ui_layer::PQ_MAX_NITS;
 

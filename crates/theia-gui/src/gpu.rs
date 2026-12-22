@@ -111,7 +111,10 @@ impl Gpu {
         hdr: Option<HdrEncoding>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let size = window.inner_size();
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        // WGPU_BACKEND, such as "dx12" or "vulkan", picks the graphics API,
+        // to compare them; without it wgpu tries every API it has.
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let surface = instance.create_surface(window.clone())?;
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {

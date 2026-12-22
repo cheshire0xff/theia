@@ -721,10 +721,11 @@ Settings has them, so that the version is easy to find.
     slower. cargo build --release makes the fast one."
   - **Display and graphics,** a 15 px heading over a line: Output, the
     dot and HDR or SDR as in the top bar, its note the graphics API and
-    the surface (DirectX 12 and a 16-bit float surface in linear scRGB,
-    or Vulkan and a 10-bit surface in BT.2100 PQ); SDR white and Peak in
-    nits, each saying where it comes from (Windows, KWin, or on other
-    desktops the compositor); Graphics card, with its driver.
+    the surface (on Windows Vulkan or DirectX 12, as wgpu picks, and a
+    16-bit float surface in linear scRGB; on Linux Vulkan and a 10-bit
+    surface in BT.2100 PQ); SDR white and Peak in nits, each saying where
+    it comes from (Windows, KWin, or on other desktops the compositor);
+    Graphics card, with its driver.
   - In SDR, Output's note also says why: HDR is off for the display, or
     the card gave the window no HDR surface; and Peak says it isn't used.
     A peak set in the Viewing tab is named in Peak's note, as gain maps

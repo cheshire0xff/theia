@@ -291,8 +291,13 @@ pass composites them onto the surface:
 
 Surface selection is the only behavior allowed to differ between platforms.
 
-* **Windows** uses DirectX 12 with a 16-bit float surface in linear scRGB when
-  the display is in HDR mode.
+* **Windows** uses a 16-bit float surface in linear scRGB when the display
+  is in HDR mode. wgpu picks the graphics API: it lists the cards one API
+  at a time, Vulkan first, then DirectX 12, then OpenGL, and takes the
+  first dedicated card. So Theia draws with Vulkan where the graphics
+  driver has it, as NVIDIA's, AMD's and Intel's do, and with DirectX 12
+  where it doesn't, such as in a virtual machine. Both give the same
+  surface.
 * **Linux** uses Vulkan with a 10-bit BT.2100 PQ surface when the driver and
   compositor offer it, for example a Wayland session on KDE Plasma 6. Not
   scRGB: the NVIDIA driver describes an scRGB surface to the compositor as
@@ -316,6 +321,14 @@ Surface selection is the only behavior allowed to differ between platforms.
 Every surface presents with Fifo: each frame waits for the display's
 refresh, without tearing. The mode a surface lists first differs by API,
 and on DirectX 12 it is Mailbox, which draws as fast as the card can.
+
+`WGPU_BACKEND`, such as `dx12` or `vulkan`, makes wgpu use that API
+alone, to compare them; About and the log name the API in use. Without
+it, wgpu starts every API it has before it picks a card: on 2026-12-22,
+with an RTX 5090, that took the first frame to about 600 ms, against
+about 370 ms with Vulkan alone and 415 ms with DirectX 12 alone. The log
+says when the first frame reaches the screen, and how long each image
+took to decode and to upload.
 
 Selection is renegotiated when the window is resized or moves to another
 monitor. Then the viewer also reads the display's SDR white level, whether it
@@ -451,15 +464,15 @@ right; it doesn't watch git's index, which `describe --dirty` rewrites.
 Built outside git, the version shows alone.
 
 About also shows what Theia draws with, read in `about.rs` and kept on
-the app: the graphics card from wgpu's adapter info, with NVIDIA's
-driver number worked out from the file version DirectX gives
-(32.0.16.2147 is 621.47); the surface; the display's SDR white and peak
-as the system reports them, set before each frame as they can change;
-the config and cache folders; and the thumbnail cache's size. Copy
-details copies the build, the system and the display as text for a bug
-report, and leaves the folders out, as their paths hold the user's name.
-Open folder opens a folder itself, or the nearest one above it that
-exists (`reveal::open_folder`).
+the app: the graphics card from wgpu's adapter info, with its driver's
+number, which Vulkan gives and which on DirectX 12 is worked out for
+NVIDIA from the file version (32.0.16.2147 is 621.47); the surface; the
+display's SDR white and peak as the system reports them, set before each
+frame as they can change; the config and cache folders; and the
+thumbnail cache's size. Copy details copies the build, the system and
+the display as text for a bug report, and leaves the folders out, as
+their paths hold the user's name. Open folder opens a folder itself, or
+the nearest one above it that exists (`reveal::open_folder`).
 
 ### No Console Window on Windows
 
