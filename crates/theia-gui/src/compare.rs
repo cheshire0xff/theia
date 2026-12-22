@@ -50,14 +50,6 @@ pub enum Layout {
 impl Layout {
     pub const ALL: [Self; 3] = [Self::Split, Self::Side, Self::Grid];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Split => "Split",
-            Self::Side => "Side by side",
-            Self::Grid => "Grid",
-        }
-    }
-
     /// Whether the layout can show this many candidates.
     pub fn fits(self, candidates: usize) -> bool {
         match self {

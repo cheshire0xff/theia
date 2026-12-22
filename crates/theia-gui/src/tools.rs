@@ -35,12 +35,12 @@ pub const FILE_NAME: &str = "tools.toml";
 /// stem and the format's extension, where `output` points. SDR JPEG,
 /// Ultra HDR and SDR to HDR are Theia's own plugins, above the tools in the
 /// menu, so the file has none of them (step 10b).
-pub const READY_MADE: &str = r#"# Theia's tools: each runs on the image you're viewing, from Tools (T) in
+pub const READY_MADE: &str = r#"# Theia's tools: each runs on the image you're viewing, from More (T) in
 # the image view or the library's right-click menu, after Theia's own
 # plugins: SDR JPEG, Ultra HDR and SDR to HDR. Theia reads this file again
 # when it changes.
 #
-# name      the name in the Tools menu
+# name      the name in the menus
 # command   the program, then its arguments. No shell runs it: quotes keep
 #           words together, and a filled-in path stays one argument.
 # output    where it writes: Compare on the finished notice opens it, and
@@ -146,8 +146,8 @@ impl Tool {
     pub fn superseded_note(&self) -> Option<String> {
         self.superseded.map(|plugin| {
             format!(
-                "Theia has {plugin} built in now, first in the Tools menu, so this line is \
-                 left out. It can go."
+                "Theia has {plugin} built in now, above your tools in the menus, so this line \
+                 is left out. It can go."
             )
         })
     }
@@ -1575,8 +1575,8 @@ detached = true
         assert!(!file.tools[0].is_listed());
         assert_eq!(
             file.tools[1].superseded_note().unwrap(),
-            "Theia has Ultra HDR built in now, first in the Tools menu, so this line is left out. \
-             It can go."
+            "Theia has Ultra HDR built in now, above your tools in the menus, so this line is \
+             left out. It can go."
         );
     }
 

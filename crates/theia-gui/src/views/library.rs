@@ -548,7 +548,7 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
         compare,
         true,
         |_, _| (),
-        |ui, frame, narrow| {
+        |ui, frame, bar| {
             // Laid out right to left.
             if frame.library.current_listing().is_some() || frame.library.place == Place::Home {
                 sort_menu(
@@ -563,7 +563,7 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
             }
             if let Some([done, total]) = making {
                 widgets::bar_separator(ui);
-                progress(ui, accent, done, total, narrow);
+                progress(ui, accent, done, total, bar.narrow);
             }
         },
     );
@@ -1335,7 +1335,7 @@ enum TileAction {
     Keep,
     /// Remove from Recent.
     ForgetRecent,
-    /// A row of the Tools menu: one of Theia's plugins, or a tool.
+    /// One of Theia's plugins, or a tool.
     Pick(super::tools::Entry),
     MoveToBin,
 }
@@ -1777,7 +1777,7 @@ fn image_tile(
             action = Some(TileAction::MoveToBin);
             ui.close();
         }
-        // Theia's plugins and the tools, as in the image view's Tools menu
+        // Theia's plugins and the tools, as in the image view's ⋯ menu
         // (since 2026-12-06; the plugins since step 10b).
         for (index, entry) in super::tools::entries(file).into_iter().enumerate() {
             if index == 0 || index == crate::builtins::Plugin::ALL.len() {

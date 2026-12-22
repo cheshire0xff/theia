@@ -11,7 +11,8 @@ Recent and visits were approved on 2026-12-21, and Settings' tabs and
 its About tab on 2026-12-22, with About's Graphics API row later that day.
 The row's note was approved again later still, when DirectX 12 became
 Theia's API on Windows. Writing to a temporary folder was approved the
-same day. The mockups are the "Theia UI mockups" design canvas:
+same day, and so was the calmer top bar of the image and compare views.
+The mockups are the "Theia UI mockups" design canvas:
 - Start;
 - the image view, with details, and with images marked for comparing;
 - the compare view: grid, with details, split, side by side, the Images tab
@@ -48,10 +49,17 @@ same day. The mockups are the "Theia UI mockups" design canvas:
   About's Temporary folder row on Windows and on KDE. They were drawn on
   a canvas of their own, "Theia: Write to a temporary folder"; their
   sources are here with the others.
+- a calmer top bar: the image and compare views' bars as they were, then
+  the image view's bar, its ⋯ menu and the compare view's bar as
+  approved, a window moved between an HDR and an SDR monitor, and
+  windows 1152 to 720 points wide. They were drawn on a canvas of their
+  own, "Theia: A calmer top bar", which also has the two directions not
+  chosen; the approved boards' sources are here with the others. The
+  older boards of both views show the bars as they were.
 
-A calmer image view top bar is on the canvas too, parked on 2026-12-06: the
-bar stays as it is for now. So is Recent below the library's folders,
-not chosen on 2026-12-21.
+An earlier calmer image view top bar is on the canvas too, parked on
+2026-12-06; the one approved on 2026-12-22 took its place. So is Recent
+below the library's folders, not chosen on 2026-12-21.
 
 Its sources are in [mockups/](mockups/) and need the canvas's runtime to
 render.
@@ -99,6 +107,12 @@ Photos. Dark only.
     tab beside Library, Image and Compare was considered and dropped:
     the tabs hold what you're working on, and the image view's top bar
     has no room for a fourth.
+11. **The top bar holds still:** in the image and compare views it refits
+    only when the window's width changes (added on 2026-12-22). Moving the
+    window between an HDR and an SDR monitor, SDR preview, an exposure or
+    the next image moves none of its controls: a bar that rearranges
+    itself in the middle of a drag would get annoying. So a width shows
+    only what has room in every state.
 
 ## The Look
 
@@ -110,10 +124,10 @@ Photos. Dark only.
   | panel | `#151515` | behind images and thumbnails |
   | field | `#1c1c1c` | filled controls, without borders; floating bars |
   | line | `#212121` | sidebar edges, section dividers, the library's top bar edge |
-  | outline | `#2b2b2b` | segmented choices, bar separators |
+  | outline | `#2b2b2b` | segmented and joined choices, the zoom button, bar separators |
   | text | `#ffffff` | |
-  | muted | `#c4c4c4` | labels, descriptions, numbers' units |
-  | faint | `#6a6a6a` | disabled tabs, path separators, the thumbnail spinner |
+  | muted | `#c4c4c4` | labels, descriptions, numbers' units, the top bar's icons |
+  | faint | `#6a6a6a` | disabled tabs, HDR on an SDR screen, path separators, the thumbnail spinner |
   | accent | system accent made readable; `#40acff` from Windows' default blue | "what you point at" and what is on |
   | accent fill | accent at 14% | a pressed toggle or selected item |
   | ok | `#6ccb5f` | the output status dot, a finished tool |
@@ -152,11 +166,19 @@ Photos. Dark only.
 - **Controls painted in code**, as egui widgets:
   - segmented choice: outlined; the selected one has an accent border,
     the accent fill and bold accent text;
+  - joined choices (since 2026-12-22): HDR | SDR and the compare view's
+    layouts. One outlined group, 34 px high with 6 px corners, with the
+    choices side by side in it. The chosen one is on the accent at 18%,
+    with bold accent text or an accent icon; the others are muted;
+  - outlined button (since 2026-12-22): the zoom button, 34 px high. In
+    both, text is centered by its capitals, in line with the dot and the
+    icons;
   - switch: the NVIDIA app's, a knob larger than its track;
   - slider: a 2 px track and an 18 px accent knob. Exposure has a mark at
     0 and fills from it;
   - drop-down: filled, no border, with a small triangle;
-  - icon button: 40 px, flat;
+  - icon button: 40 px, flat, its icon muted until pointed at (white
+    until 2026-12-22);
   - text button: accent text, for secondary actions (Reset, Copy path);
   - scroll bar, wallpaper_py's: a 6 px rounded track in the field tone,
     centred in a 16 px column, with a muted handle at least 36 px long. Pointed
@@ -207,9 +229,11 @@ buttons.
   - In the library it is the folder's path, on the row below.
 - **At the right end:**
   - the output (FR-3.2): a green dot and "HDR", or a grey dot and "SDR",
-    with the SDR white level in its tooltip;
+    with the SDR white level in its tooltip. In the image and compare
+    views HDR | SDR shows it instead (since 2026-12-22, see Image View
+    below);
   - then Settings, a gear, lit while Settings shows. See Settings below.
-- **In the narrowest window,** the tabs show only their icons (the library
+- **Below 920 points** the tabs show only their icons (the library
   stack, an image, a split square), Go to folder's field narrows, becoming
   its icon where there is no room for it, and the output shows only its
   dot.
@@ -370,7 +394,7 @@ Redesigned and approved on 2026-12-04.
     tile.
 - **Right-click menu:** Open (Enter), Mark or Unmark (M), Show in Explorer,
   Copy path, Move to Recycle Bin (Del), then the tools, as in the image
-  view's Tools menu (both added on 2026-12-06).
+  view's ⋯ menu (both added on 2026-12-06).
 - **Thumbnails being made** show a spinner and fade in when ready. A file
   that can't be read gets a tile saying why, such as "Can't read this file:
   it ends early".
@@ -447,30 +471,68 @@ not only the library's, without the library filling with test folders.
 
 ### Image View (step 3)
 
-- **Top bar** on the page tone:
-  - the tabs and Go to folder's icon, then the file name and muted
-    "format · size · 9 of 312";
-  - an accent chip with the exposure when it isn't 0 EV, which resets it on
-    click (FR-3.4);
-  - an "SDR preview" chip while the preview is on, "SDR preview,
-    clipped" with Clip chosen (since 2026-12-11);
-  - Previous and Next; Fit and 1:1 with the zoom in percent;
-  - the SDR preview toggle (S), whose tooltip names the look, "SDR
-    preview (S), tone curve. Shift+S switches", then Mark for comparing
-    (M): an empty circle,
-    which shows the image's letter on the accent while it is marked
-    (changed on 2026-12-04 from a bookmark). Then Move to Recycle Bin
-    (Del), a bin (added on 2026-12-06), and Tools (T), a wrench,
-    which opens the Tools menu (added on 2026-12-06), and the Details
-    toggle;
-  - the output and Settings at the right end. The Compare tab and C
-    compare, so the "Compare 3" chip and the Compare button are gone
-    (since 2026-12-04);
-  - in a narrow window, the file name is cut short with "…", then the
-    summary goes, and the chips go when they would leave the tabs, Go to
-    folder and 120 points of file name too little room: below about 1400
-    points wide with both (since 2026-12-11; the bar had grown since the
-    chips went at 900 points). The window is at least 720 by 480 points.
+- **Top bar** on the page tone, made calmer on 2026-12-22: fewer pieces,
+  muted icons, and gaps in place of lines.
+  - At the left, the tabs and Go to folder's icon, then the file name and
+    muted "format · size".
+  - At the right, from the left:
+    - an accent chip with the exposure when it isn't 0 EV, which resets it
+      on click (FR-3.4);
+    - Previous, "9 of 312" and Next;
+    - the zoom button, outlined: "Fit" with the zoom in percent, "1:1", or
+      at any other zoom its percent. A click goes from Fit to 1:1 and from
+      any other zoom to Fit, as a double-click on the image does;
+    - HDR | SDR, see below;
+    - Mark for comparing (M): an empty circle, which shows the image's
+      letter on the accent while it is marked (changed on 2026-12-04 from
+      a bookmark);
+    - the ⋯ menu (T), see below;
+    - Details (I), then Settings' gear.
+  - The Compare tab and C compare, so the "Compare 3" chip and the Compare
+    button are gone (since 2026-12-04).
+- **HDR | SDR** (since 2026-12-22) says what you see and switches SDR
+  preview (FR-3.2, FR-3.5). It took the place of a sun button, its "SDR
+  preview" chip and "● HDR".
+  - The lit half is what the image shows in: HDR, or SDR while the
+    preview is on. A click on a half picks it, and S switches. The SDR
+    half reads "SDR, clipped" while Highlights in SDR is Clip.
+  - The dot in the HDR half is the screen's: green in HDR, grey in SDR.
+  - On an SDR screen the switch stays, with SDR lit and HDR faint. There
+    is nothing to switch, so clicks and S do nothing.
+  - Each half is as wide as its text in bold, so lighting it moves
+    nothing. Only Shift+S in a wide window does, as it adds "clipped".
+  - The tooltips name the look and the keys: "SDR preview (S), tone curve:
+    as an SDR screen would show it. Shift+S switches".
+- **The ⋯ menu** (since 2026-12-22): the ⋯ button or T opens it under the
+  button, and a right-click on the image opens it at the pointer. A line
+  parts its groups:
+  - this file: Show in Explorer ("Show in the file manager" on Linux),
+    Copy path and Move to Recycle Bin (Del), each with its icon;
+  - Theia's plugins, then the tools file's tools, then Edit tools…: what
+    was the Tools menu, see External Tools below.
+
+  Where the bar has no Details button, below 920 points and in full
+  screen, Details (I) comes first. A menu taller than the window scrolls.
+- **Narrower windows** (since 2026-12-22): the file name is cut short with
+  "…", and the summary makes way for it. Then the right side drops pieces
+  one at a time, to keep 120 points for the name. The widths here are with
+  Segoe UI. Theia measures its own text, so they are up to 30 points more
+  with Inter, on Linux, and 13 more in a folder of over 999 images.
+  - Below 1243 points the groups move closer, and the zoom button's
+    percent and the word "clipped" go. The tooltips keep them.
+  - Below 1113, "9 of 312" goes, to the arrows' tooltips.
+  - Below 1037, HDR | SDR becomes one button, "● HDR" or "● SDR": lit
+    while the preview is on, with the screen's dot. A click switches, as S
+    does.
+  - Below 920, with either font, the tabs are icons, which leaves room for
+    the whole switch down to 877. The summary goes, and Details moves into
+    the ⋯ menu.
+  - The exposure chip hides where it would leave the name less than 100
+    points.
+
+  The steps leave room for the exposure chip and the longest text whether
+  or not they show, so nothing but the window's width changes them
+  (decision 11). The window is at least 720 by 480 points.
 - **Image** on the panel tone. Full screen (F11) hides the top bar.
 - **Details sidebar**, hidden by default, in three tabs. The last tab used
   is kept.
@@ -572,14 +634,18 @@ comparison is a few chosen shots, not a folder.
 - **The images:** up to 8, lettered A to H in their order. Candidates are
   the ones being compared: up to 4, at least 1. The others stay in the
   comparison, left out for now.
-- **Top bar:**
+- **Top bar,** made calmer on 2026-12-22, as the image view's was:
   - the tabs and Go to folder's icon, then the count ("3 of 4 images"),
     which opens the Images tab;
-  - the layouts: Split, Side by side and Grid; a layout needing more
-    candidates than there are is disabled;
-  - Flip; Fit and 1:1 with the zoom in percent, which the narrowest window
-    leaves out; Details;
-  - the output and Settings at the right end.
+  - the layouts as icons, joined: Split, Side by side and Grid, then Flip,
+    which is the lit one while flipping. A layout needing more candidates
+    than there are is faint;
+  - the zoom button and HDR | SDR, as in the image view, so SDR preview
+    has a button here too;
+  - Details, then Settings' gear.
+  - Below 1026 points the groups move closer, and the percent and the
+    word "clipped" go; where the count has no room, it goes too, as the
+    Compare tab's badge has it. The switch stays whole.
 - **Layouts:**
   - **Split:** two candidates with a divider. Drag the divider to move it;
     dragging elsewhere pans. ← and → step the right side through the
@@ -649,8 +715,9 @@ anything more complex is a script the command runs; [phase 1](../PHASE1.md)'s st
 says how they run. Tools work on the image view's image, or a library tile; the
 compare view has none.
 
-- **Tools menu:** Tools (T) in the image view's top bar opens it under the
-  button, 400 points wide, in the field tone with a shadow:
+- **In the ⋯ menu** (T) of the image view's top bar, after this file's
+  rows; until 2026-12-22 they were a menu of their own, Tools, behind a
+  wrench. It is 400 points wide, in the field tone with a shadow:
   - since step 10b, Theia's own plugins first, then a line (see Plugins
     below);
   - a row per tool, in the file's order: its name, and under it, muted,
@@ -661,7 +728,7 @@ compare view has none.
     temporary folder says "Writes to the temporary folder" (see Write to a
     Temporary Folder below);
   - a line, then Edit tools…, which opens Settings;
-  - T again, Esc or a click elsewhere closes it.
+  - T again, Esc or a click elsewhere closes the menu.
 - **The run notice,** at the bottom right of the image, 440 points wide, in
   the field tone with a shadow. One per run, stacked:
   - **Running:** an accent spinner, the tool's name, the image's name, the
@@ -689,7 +756,7 @@ tabs, Tools and About, were approved on 2026-12-22, as wallpaper_py's
 Settings has them, so that the version is easy to find.
 
 - **Opening it:** the gear at the top bar's right end, in every view, or
-  Edit tools… in the Tools menu, which opens the Tools tab. The gear
+  Edit tools… in the ⋯ menu, which opens the Tools tab. The gear
   opens the tab shown last, Tools at first. The gear is lit while
   Settings shows. The gear again, Esc or a tab goes back to where it was
   opened from.
@@ -770,10 +837,11 @@ experiments, can go. Theia only moves them to the system's trash, from
 which Explorer or Dolphin puts them back; it never deletes a file for good.
 On Linux it says Trash, as Dolphin does.
 
-- **Where:** Del, or the bin after Mark in the image view's top bar; Move
-  to Recycle Bin (Del) in a library tile's menu, and Del for the image in
-  the focus ring; Move to Recycle Bin in the marking bar, for the marked
-  images. The compare view has none.
+- **Where:** Del, or Move to Recycle Bin (Del) in the image view's ⋯ menu
+  (a bin after Mark in its top bar until 2026-12-22) and in a library
+  tile's menu, where Del is for the image in the focus ring; Move to
+  Recycle Bin in the marking bar, for the marked images. The compare view
+  has none.
 - **After a move:** the image view shows the next image, or the previous
   one at the folder's end. Moved images leave the comparison.
 - **The notice,** at the bottom right, in the run notice's style with a
@@ -801,7 +869,7 @@ SDR to HDR joined them on 2026-12-19, third in the menus. Its settings
 are whole numbers, the base image's quality and the gain map's quality
 and scale, so its dialog is the approved one and had no mockup.
 
-- **In the menus:** the Tools menu lists "SDR JPEG…", "Ultra HDR…" and
+- **In the menus:** the ⋯ menu lists "SDR JPEG…", "Ultra HDR…" and
   "SDR to HDR…" first, keys 1 to 3, each with "Writes to
   conversions-sdr-jpeg\" under it; then a line, then the tools file's
   tools from key 4. A tool that asks for settings has "…" after its
@@ -854,8 +922,8 @@ and scale, so its dialog is the approved one and had no mockup.
 - **Settings:** the Tools intro names the plugins. A tool that asks lists
   them under its command, as "Asks for Scale, 1× to 4×". A line of the
   tools file that runs one of the old Python plugins says "Theia has SDR
-  JPEG built in now, first in the Tools menu, so this line is left out.
-  It can go." Beside the list, under "In a command", "Settings to ask
+  JPEG built in now, above your tools in the menus, so this line is left
+  out. It can go." Beside the list, under "In a command", "Settings to ask
   for" explains `[[tool.setting]]` with an example.
 
 ### Write to a Temporary Folder
@@ -896,7 +964,7 @@ image's folder, and Keep moves the one worth keeping next to the image.
 
   A tool that asks for nothing has no dialog, and writes where its
   output says.
-- **The Tools menu:** a row set to the temporary folder says "Writes to
+- **The ⋯ menu:** a row set to the temporary folder says "Writes to
   the temporary folder" under its name, and its tooltip ends "into the
   temporary folder", so the choice is never a surprise.
 - **Done:** the notice's detail says "In the temporary folder: <file>",
@@ -942,11 +1010,11 @@ image's folder, and Keep moves the one worth keeping next to the image.
 | P | pin the pixel, with details open | | |
 | M | mark for comparing | | mark the image in the focus ring |
 | Ctrl+click | | | mark |
-| Right-click | | | the tile's menu, with the tools |
-| S | SDR preview | SDR preview | |
+| Right-click | the ⋯ menu | | the tile's menu, with the tools |
+| S | HDR or SDR preview; nothing on an SDR screen | same | |
 | Shift+S | Highlights in SDR: Tone curve or Clip | same | |
-| T | the Tools menu | | |
-| 1 to 9 | with the Tools menu open: 1 to 3 Theia's plugins, 4 on the tools | | |
+| T | the ⋯ menu | | |
+| 1 to 9 | with the ⋯ menu open: 1 to 3 Theia's plugins, 4 on the tools | | |
 | Enter, Esc | in a plugin's dialog: convert, cancel | same | same |
 | K | Keep: the newest notice's file in the temporary folder moves next to its image | same | same |
 | Del | move the image to the Recycle Bin | | same, for the image in the focus ring |
@@ -961,7 +1029,7 @@ image's folder, and Keep moves the one worth keeping next to the image.
 | Ctrl+P | go to folder | same | same |
 | Drop files | open, as a visit | add to the comparison | open, as a visit |
 
-Esc closes a plugin's dialog, Go to folder and the Tools menu and leaves
+Esc closes a plugin's dialog, Go to folder and the ⋯ menu and leaves
 full screen, and in compare it leaves flip, before it goes back. In the
 library it closes Go to folder before it clears the filter. In Settings it
 goes back to where Settings was opened from.

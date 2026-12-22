@@ -1,6 +1,6 @@
 //! Move to Recycle Bin on screen (docs/design/README.md, Move to Recycle
-//! Bin): the bin in the image view's top bar, Del, and the notice that
-//! offers Undo. The library's menu and marking bar ask for it too.
+//! Bin): Del, and the notice that offers Undo. The image view's ⋯ menu and
+//! the library's menu and marking bar ask for it too.
 
 use std::path::{Path, PathBuf};
 
@@ -16,14 +16,6 @@ use crate::widgets;
 /// "Move to Recycle Bin", or "Move to Trash" on Linux, as Dolphin says.
 pub fn label() -> String {
     format!("Move to {}", bin_name())
-}
-
-/// The bin after Mark in the image view's top bar.
-pub fn button(ui: &mut Ui, frame: &mut Frame<'_>) {
-    let hint = format!("{} (Del)", label());
-    if widgets::icon_button(ui, frame.accent, Icon::Bin, &hint, false).clicked() {
-        move_current(frame);
-    }
 }
 
 /// Whether Del was pressed this frame. A held key's repeats are used up but
@@ -49,7 +41,8 @@ pub fn del_pressed(ctx: &egui::Context) -> bool {
     })
 }
 
-/// Del in the image view: the image shown goes, and the next one shows.
+/// Del in the image view, or its row in the ⋯ menu: the image shown goes,
+/// and the next one shows.
 pub fn move_current(frame: &mut Frame<'_>) {
     if let Some(current) = frame.session.current() {
         frame

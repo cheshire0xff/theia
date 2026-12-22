@@ -1,23 +1,25 @@
 //! External tools on screen (docs/design/README.md, External Tools): the
-//! Tools menu in the image view's top bar, and the notice each run shows at
-//! the bottom right. Theia's own plugins come first in the menu (step
-//! 10b), and they and tools that declare settings open the plugin dialog.
-//! A run in the temporary folder (since 2026-12-22) has Keep on its
-//! notice, and K.
+//! image view's ⋯ menu, which starts with this file's own rows (since
+//! 2026-12-22), and the notice each run shows at the bottom right. Theia's
+//! own plugins come before the tools in the menu (step 10b), and they and
+//! tools that declare settings open the plugin dialog. A run in the
+//! temporary folder (since 2026-12-22) has Keep on its notice, and K.
 
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Frame as Panel, Galley, Id, Key, Margin, Modifiers,
-    Order, Popup, Rect, RectAlign, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, Color32, Context, CornerRadius, CursorIcon, Frame as Panel, Galley, Id, Key, Margin,
+    Modifiers, Order, Popup, PopupCloseBehavior, Rect, RectAlign, Response, Sense, Stroke,
+    StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
-use super::{Action, Frame, dialog};
+use super::{Action, Frame, dialog, recycle, top_bar};
 use crate::builtins::Plugin;
 use crate::folder;
 use crate::icons::Icon;
+use crate::recycle::bin_name;
 use crate::runs::{End, Keep, Keeping, RunView};
 use crate::session::{Page, Target};
 use crate::temp_folder::WriteTo;
@@ -26,16 +28,48 @@ use crate::tools::{self, Tool};
 use crate::widgets;
 
 const MENU_WIDTH: f32 = 400.0;
+/// Between the ⋯ menu and its button, and at least between it and the
+/// window's edge.
+const MENU_GAP: f32 = 8.0;
 const NOTICE_WIDTH: f32 = 440.0;
 /// The notices shown at once, the newest nearest the corner.
 const NOTICES_SHOWN: usize = 4;
 
-/// The Tools menu's popup, which T opens too.
-pub fn menu_id() -> Id {
-    Id::new("tools menu")
+/// The ⋯ menu under its button, which T opens too.
+fn menu_id() -> Id {
+    Id::new("more menu")
 }
 
-/// A row of the Tools menu and of the library's right-click menu.
+/// The ⋯ menu at the pointer, from a right-click on the image.
+fn image_menu_id() -> Id {
+    Id::new("image menu")
+}
+
+/// Whether the ⋯ menu is open, wherever it opened.
+pub fn menu_open(ctx: &Context) -> bool {
+    [menu_id(), image_menu_id()]
+        .into_iter()
+        .any(|id| Popup::is_id_open(ctx, id))
+}
+
+/// Close the ⋯ menu, wherever it opened.
+pub fn close_menu(ctx: &Context) {
+    for id in [menu_id(), image_menu_id()] {
+        Popup::close_id(ctx, id);
+    }
+}
+
+/// T: open the ⋯ menu under its button, or close it, wherever it opened.
+pub fn toggle_menu(ctx: &Context) {
+    if menu_open(ctx) {
+        close_menu(ctx);
+    } else {
+        Popup::open_id(ctx, menu_id());
+    }
+}
+
+/// A plugin's or a tool's row, in the ⋯ menu and in the library's
+/// right-click menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Entry {
     Plugin(Plugin),
@@ -108,23 +142,106 @@ pub fn entry_name(file: &tools::ToolsFile, entry: Entry) -> String {
     }
 }
 
-/// Tools (T): a wrench in the image view's top bar, lit while its menu is
-/// open.
+/// ⋯ (T) in the image view's top bar, lit while its menu is open.
 pub fn menu_button(ui: &mut Ui, frame: &mut Frame<'_>) {
     let open = Popup::is_id_open(ui.ctx(), menu_id());
-    let response = widgets::icon_button(ui, frame.accent, Icon::Tools, "Tools (T)", open);
-    Popup::menu(&response)
+    let hint = "More: this file and the tools (T). Right-click on the image opens it too";
+    let response = widgets::icon_button(ui, frame.accent, Icon::More, hint, open);
+    let popup = Popup::menu(&response)
         .id(menu_id())
-        .width(MENU_WIDTH)
         .align(RectAlign::BOTTOM_END)
-        .gap(8.0)
-        .show(|ui| menu(ui, frame));
+        .gap(MENU_GAP);
+    show_menu(popup, frame, response.rect.bottom());
+}
+
+/// The ⋯ menu at the pointer, for a right-click on `image`, the image's
+/// area. It works in full screen too, where there is no top bar.
+pub fn image_menu(image: &Response, frame: &mut Frame<'_>) {
+    let popup = Popup::context_menu(image).id(image_menu_id());
+    show_menu(popup, frame, image.ctx.content_rect().top());
+}
+
+/// The ⋯ menu in `popup`. One taller than the window has room for below
+/// `top` scrolls, so it doesn't slide up over its button.
+fn show_menu(popup: Popup<'_>, frame: &mut Frame<'_>, top: f32) {
+    popup
+        .width(MENU_WIDTH)
+        // Not on any click, which would take the scroll bar's too. Its rows
+        // close it themselves.
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            let edges = Panel::popup(ui.style()).total_margin().sum().y;
+            let height = ui.ctx().content_rect().bottom() - top - 2.0 * MENU_GAP - edges;
+            // egui starts a popup 400 points tall, where the menu would
+            // scroll in a taller window too.
+            ui.set_max_height(height);
+            let mut area = egui::ScrollArea::vertical().auto_shrink([false, true]);
+            // It opens at its top, wherever it was scrolled to before.
+            if ui.is_sizing_pass() {
+                area = area.vertical_scroll_offset(0.0);
+            }
+            widgets::scroll(ui, area, |ui| menu(ui, frame));
+        });
+}
+
+/// The ⋯ menu's rows, in groups with a line between: Details, where the bar
+/// has no button for it; this file; Theia's plugins, the tools and Edit
+/// tools….
+fn menu(ui: &mut Ui, frame: &mut Frame<'_>) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let accent = frame.accent;
+    if frame.fullscreen || top_bar::is_narrow(ui.ctx()) {
+        let open = &mut frame.session.details_open;
+        let row = ActionRow {
+            key: Some("I"),
+            on: *open,
+            ..ActionRow::new(Icon::Details, "Details")
+        };
+        if action_row(ui, accent, row).clicked() {
+            *open = !*open;
+            ui.close();
+        }
+        separator(ui);
+    }
+    if let Some(input) = frame.session.current().map(Path::to_owned) {
+        file_rows(ui, frame, input);
+        separator(ui);
+    }
+    tool_rows(ui, frame);
+}
+
+/// What to do with the image's file, as in the menu of its tile in the
+/// library.
+fn file_rows(ui: &mut Ui, frame: &mut Frame<'_>, input: PathBuf) {
+    let accent = frame.accent;
+    let show = ActionRow::new(Icon::OpenFolder, explorer_label());
+    if action_row(ui, accent, show).clicked() {
+        frame
+            .actions
+            .push(Action::ShowInExplorer(vec![input.clone()]));
+        ui.close();
+    }
+    let copy = ActionRow::new(Icon::Copy, "Copy path");
+    if action_row(ui, accent, copy).clicked() {
+        ui.ctx().copy_text(input.display().to_string());
+        ui.close();
+    }
+    let name = recycle::label();
+    let hint = format!("Move the image to the {}, with Undo", bin_name());
+    let to_bin = ActionRow {
+        key: Some("Del"),
+        hint: &hint,
+        ..ActionRow::new(Icon::Bin, &name)
+    };
+    if action_row(ui, accent, to_bin).clicked() {
+        recycle::move_current(frame);
+        ui.close();
+    }
 }
 
 /// Theia's own plugins, then a row per tool in the file's order, each
 /// saying where its output goes; then Edit tools…, which opens Settings.
-fn menu(ui: &mut Ui, frame: &mut Frame<'_>) {
-    ui.spacing_mut().item_spacing.y = 0.0;
+fn tool_rows(ui: &mut Ui, frame: &mut Frame<'_>) {
     let accent = frame.accent;
     let file = frame.tools;
     let input = frame.session.current().map(Path::to_owned);
@@ -182,7 +299,11 @@ fn menu(ui: &mut Ui, frame: &mut Frame<'_>) {
         }
     }
     separator(ui);
-    if edit_row(ui).clicked() {
+    let edit = ActionRow {
+        hint: "The tools file, in Settings",
+        ..ActionRow::new(Icon::Edit, "Edit tools…")
+    };
+    if action_row(ui, accent, edit).clicked() {
         frame.session.open_tools_settings();
         ui.close();
     }
@@ -345,36 +466,51 @@ fn tool_row(
     )
 }
 
+/// The space for a menu's row, `height` points tall, with its fill while
+/// pointed at, or while `on`, and its focus ring.
+fn row_space(ui: &mut Ui, accent: Accent, height: f32, on: bool) -> (Rect, Response) {
+    let size = vec2(ui.available_width(), height);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let radius = CornerRadius::same(4);
+    if on {
+        ui.painter().rect_filled(rect, radius, accent.fill);
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect, radius, tone::HOVER);
+    }
+    if response.has_focus() {
+        let ring = Stroke::new(2.0, accent.color);
+        ui.painter()
+            .rect_stroke(rect, radius, ring, StrokeKind::Inside);
+    }
+    (rect, response)
+}
+
+/// A key's cap at the right end of a row. Returns the cap's left edge.
+fn key_cap(ui: &Ui, row: Rect, key: &str) -> f32 {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(key.to_owned(), theme::numbers(), tone::MUTED);
+    let size = vec2((galley.size().x + 12.0).max(22.0), 22.0);
+    let corner = pos2(row.right() - 10.0 - size.x, row.center().y - 11.0);
+    let cap = Rect::from_min_size(corner, size);
+    ui.painter().rect_stroke(
+        cap,
+        CornerRadius::same(4),
+        Stroke::new(1.0, tone::OUTLINE),
+        StrokeKind::Inside,
+    );
+    ui.painter()
+        .galley(cap.center() - galley.size() / 2.0, galley, tone::MUTED);
+    cap.left()
+}
+
 /// A 52 px row: the name, where it writes or its problem, an icon for a
 /// tool with its own window, and its number key.
 fn menu_row(ui: &mut Ui, accent: Accent, row: MenuRow<'_>) -> Response {
-    let width = ui.available_width();
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 52.0), Sense::click());
-    if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(4), tone::HOVER);
-    }
-    let key = row.key.filter(|key| *key <= 9).map(|key| key.to_string());
+    let (rect, response) = row_space(ui, accent, 52.0, false);
     let mut right = rect.right() - 10.0;
-    if let Some(key) = &key {
-        let cap = Rect::from_min_size(
-            pos2(right - 22.0, rect.center().y - 11.0),
-            Vec2::splat(22.0),
-        );
-        ui.painter().rect_stroke(
-            cap,
-            CornerRadius::same(4),
-            Stroke::new(1.0, tone::OUTLINE),
-            StrokeKind::Inside,
-        );
-        ui.painter().text(
-            cap.center(),
-            Align2::CENTER_CENTER,
-            key,
-            theme::numbers(),
-            tone::MUTED,
-        );
-        right = cap.left() - 12.0;
+    if let Some(key) = row.key.filter(|key| *key <= 9) {
+        right = key_cap(ui, rect, &key.to_string()) - 12.0;
     }
     if row.detached {
         Icon::OwnWindow.paint(
@@ -404,14 +540,6 @@ fn menu_row(ui: &mut Ui, accent: Accent, row: MenuRow<'_>) -> Response {
         under,
         color,
     );
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(4),
-            Stroke::new(2.0, accent.color),
-            StrokeKind::Inside,
-        );
-    }
     let response = response.on_hover_text(row.hint);
     if row.can_run {
         response.on_hover_cursor(CursorIcon::PointingHand)
@@ -420,28 +548,60 @@ fn menu_row(ui: &mut Ui, accent: Accent, row: MenuRow<'_>) -> Response {
     }
 }
 
-/// Edit tools…, with a pencil: it opens Settings.
-fn edit_row(ui: &mut Ui) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
-    if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(4), tone::HOVER);
+/// What a row that isn't a tool's shows.
+struct ActionRow<'a> {
+    icon: Icon,
+    name: &'a str,
+    /// The key that does the same.
+    key: Option<&'a str>,
+    /// The tooltip, or empty where the name says it all: it would only
+    /// cover the next row.
+    hint: &'a str,
+    /// Lit, as Details is while they show.
+    on: bool,
+}
+
+impl<'a> ActionRow<'a> {
+    fn new(icon: Icon, name: &'a str) -> Self {
+        Self {
+            icon,
+            name,
+            key: None,
+            hint: "",
+            on: false,
+        }
     }
-    Icon::Edit.paint(
+}
+
+/// A 40 px row: an icon, what it does, and its key.
+fn action_row(ui: &mut Ui, accent: Accent, row: ActionRow<'_>) -> Response {
+    let (rect, response) = row_space(ui, accent, 40.0, row.on);
+    let (tint, color) = if row.on {
+        (accent.color, accent.color)
+    } else {
+        (tone::MUTED, tone::TEXT)
+    };
+    row.icon.paint(
         ui,
         Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(16.0)),
-        tone::MUTED,
+        tint,
     );
-    ui.painter().text(
-        pos2(rect.left() + 38.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        "Edit tools…",
-        theme::text(theme::BODY),
-        tone::TEXT,
-    );
-    response
-        .on_hover_text("The tools file, in Settings")
-        .on_hover_cursor(CursorIcon::PointingHand)
+    let font = theme::text(theme::BODY);
+    let line = widgets::baseline(&font, rect.center().y);
+    let name = ui
+        .painter()
+        .layout_no_wrap(row.name.to_owned(), font, color);
+    let at = widgets::on_baseline(&name, rect.left() + 40.0, line);
+    ui.painter().galley(at, name, color);
+    if let Some(key) = row.key {
+        key_cap(ui, rect, key);
+    }
+    let response = if row.hint.is_empty() {
+        response
+    } else {
+        response.on_hover_text(row.hint)
+    };
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 /// The notices at the bottom right: of the image in the image view, of the
@@ -1146,6 +1306,12 @@ mod tests {
         thumbs: std::collections::HashMap<PathBuf, crate::views::Thumb>,
         runs: Vec<RunView>,
         remembered: crate::remembered::Remembered,
+        /// The window, in points.
+        size: Vec2,
+        fullscreen: bool,
+        /// The texts the last frame showed, and what it copied.
+        texts: Vec<(String, Rect)>,
+        copied: Vec<String>,
     }
 
     impl Views {
@@ -1159,7 +1325,42 @@ mod tests {
                 thumbs: std::collections::HashMap::new(),
                 runs: Vec::new(),
                 remembered: crate::remembered::Remembered::default(),
+                size: vec2(1440.0, 900.0),
+                fullscreen: false,
+                texts: Vec::new(),
+                copied: Vec::new(),
             }
+        }
+
+        /// The middle of a text on screen.
+        fn text(&self, text: &str) -> Option<egui::Pos2> {
+            let found = self.texts.iter().find(|(shown, _)| shown == text);
+            found.map(|(_, rect)| rect.center())
+        }
+
+        /// Click at a point, and return what that asked for.
+        fn click(
+            &mut self,
+            session: &mut crate::session::Session,
+            tools: &crate::tools::ToolsFile,
+            at: egui::Pos2,
+            button: egui::PointerButton,
+        ) -> Vec<Action> {
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            self.events(session, tools, vec![egui::Event::PointerMoved(at)]);
+            self.events(session, tools, vec![button(true)]);
+            let actions = self.events(session, tools, vec![button(false)]);
+            let copied = std::mem::take(&mut self.copied);
+            // What opened is measured in one frame and shown in the next.
+            self.events(session, tools, Vec::new());
+            self.events(session, tools, Vec::new());
+            self.copied = copied;
+            actions
         }
 
         fn frame(
@@ -1180,7 +1381,7 @@ mod tests {
         ) -> Vec<Action> {
             self.time += 0.1;
             let input = egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1440.0, 900.0))),
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), self.size)),
                 time: Some(self.time),
                 events,
                 ..egui::RawInput::default()
@@ -1190,21 +1391,42 @@ mod tests {
             let thumbs = &self.thumbs;
             let runs = &self.runs;
             let remembered = &self.remembered;
-            self.ctx
-                .run_ui(input, |ui| {
-                    let mut frame = Frame {
-                        tools,
-                        runs,
-                        remembered,
-                        ..Frame::test(&mut *session, library, thumbs)
-                    };
-                    crate::views::show(ui, &mut frame);
-                    actions = std::mem::take(&mut frame.actions);
+            let fullscreen = self.fullscreen;
+            let mut output = self.ctx.run_ui(input, |ui| {
+                let mut frame = Frame {
+                    tools,
+                    runs,
+                    remembered,
+                    fullscreen,
+                    ..Frame::test(&mut *session, library, thumbs)
+                };
+                crate::views::show(ui, &mut frame);
+                actions = std::mem::take(&mut frame.actions);
+            });
+            // The frame's texture updates are not drawn; epaint checks they
+            // are handled.
+            output.textures_delta.clear();
+            self.texts = output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(shape) => {
+                        let rect = Rect::from_min_size(shape.pos, shape.galley.size());
+                        let shown = clipped.clip_rect.contains(rect.center());
+                        shown.then(|| (shape.galley.text().to_owned(), rect))
+                    }
+                    _ => None,
                 })
-                // The frame's texture updates are not drawn; epaint checks
-                // they are handled.
-                .textures_delta
-                .clear();
+                .collect();
+            self.copied = output
+                .platform_output
+                .commands
+                .into_iter()
+                .filter_map(|command| match command {
+                    egui::OutputCommand::CopyText(text) => Some(text),
+                    _ => None,
+                })
+                .collect();
             actions
         }
     }
@@ -1240,7 +1462,214 @@ mod tests {
         );
     }
 
-    /// T opens the Tools menu. 1 to 3 open the dialogs of Theia's own
+    fn viewing_one_image() -> (crate::session::Session, PathBuf) {
+        let input = PathBuf::from("shots").join("a.jxr");
+        let mut session = crate::session::Session::new(theia_core::color::Viewing::default());
+        session.files = vec![input.clone()];
+        session.page = Page::Image;
+        (session, input)
+    }
+
+    /// Tools that only have a name and a command.
+    fn named_tools(count: usize) -> crate::tools::ToolsFile {
+        let exe = std::env::current_exe().unwrap();
+        let tool = |index| {
+            format!(
+                "[[tool]]\nname = \"Tool {index}\"\ncommand = '\"{}\" ${{input}}'\n",
+                exe.display()
+            )
+        };
+        crate::tools::ToolsFile::parse(&(1..=count).map(tool).collect::<String>())
+    }
+
+    /// A right-click on the image opens the ⋯ menu at the pointer, in full
+    /// screen too. Its first rows are for the image's file; each closes it,
+    /// as the keys and a click elsewhere do.
+    #[test]
+    fn a_right_click_on_the_image_opens_the_menu() {
+        use egui::PointerButton::{Primary, Secondary};
+
+        let tools = named_tools(2);
+        for fullscreen in [false, true] {
+            let (mut session, input) = viewing_one_image();
+            let mut views = Views::new();
+            views.fullscreen = fullscreen;
+            let image = pos2(500.0, 300.0);
+            views.frame(&mut session, &tools, None);
+            let open = |views: &mut Views, session: &mut crate::session::Session| {
+                assert!(!menu_open(&views.ctx));
+                views.click(session, &tools, image, Secondary);
+                assert!(menu_open(&views.ctx), "in full screen: {fullscreen}");
+                let area = views.ctx.memory(|memory| memory.area_rect(image_menu_id()));
+                assert_eq!(area.expect("the menu").min, image, "at the pointer");
+            };
+
+            open(&mut views, &mut session);
+            let row = views.text(explorer_label()).expect("the row");
+            let actions = views.click(&mut session, &tools, row, Primary);
+            assert_eq!(actions, [Action::ShowInExplorer(vec![input.clone()])]);
+            assert!(!menu_open(&views.ctx));
+
+            open(&mut views, &mut session);
+            let row = views.text("Copy path").expect("the row");
+            assert_eq!(views.click(&mut session, &tools, row, Primary), []);
+            assert_eq!(views.copied, [input.display().to_string()]);
+            assert!(!menu_open(&views.ctx));
+
+            let to_bin = [Action::MoveToBin(vec![input.clone()])];
+            open(&mut views, &mut session);
+            let row = views.text(&recycle::label()).expect("the row");
+            assert_eq!(views.click(&mut session, &tools, row, Primary), to_bin);
+            assert!(!menu_open(&views.ctx));
+
+            open(&mut views, &mut session);
+            assert_eq!(views.frame(&mut session, &tools, Some(Key::Delete)), to_bin);
+            assert!(!menu_open(&views.ctx));
+
+            open(&mut views, &mut session);
+            let actions = views.frame(&mut session, &tools, Some(Key::Num5));
+            assert!(
+                matches!(actions[..], [Action::RunTool { tool: 1, .. }]),
+                "{actions:?}"
+            );
+            assert!(!menu_open(&views.ctx));
+
+            // T and Esc only close it, and so does a click elsewhere.
+            for key in [Key::T, Key::Escape] {
+                open(&mut views, &mut session);
+                assert_eq!(views.frame(&mut session, &tools, Some(key)), []);
+                assert!(!menu_open(&views.ctx), "{key:?}");
+                assert_eq!(session.page, Page::Image);
+            }
+            open(&mut views, &mut session);
+            views.click(&mut session, &tools, pos2(300.0, 200.0), Primary);
+            assert!(!menu_open(&views.ctx));
+            assert!(session.viewport.is_fit());
+
+            // Another right-click moves it.
+            open(&mut views, &mut session);
+            views.click(&mut session, &tools, pos2(200.0, 200.0), Secondary);
+            let area = views
+                .ctx
+                .memory(|memory| memory.area_rect(image_menu_id()))
+                .expect("the menu");
+            assert!(menu_open(&views.ctx));
+            assert_eq!(area.min, pos2(200.0, 200.0));
+        }
+    }
+
+    /// Where the bar has no Details button, in a narrow window and in full
+    /// screen, the ⋯ menu has Details, and I works there too.
+    #[test]
+    fn the_menu_has_details_where_the_bar_has_none() {
+        let tools = named_tools(1);
+        let (mut session, _) = viewing_one_image();
+        let mut views = Views::new();
+        let open = |views: &mut Views, session: &mut crate::session::Session| {
+            views.frame(session, &tools, Some(Key::T));
+            views.frame(session, &tools, None);
+            views.frame(session, &tools, None);
+            assert!(menu_open(&views.ctx));
+        };
+        views.frame(&mut session, &tools, None);
+        open(&mut views, &mut session);
+        assert!(views.text("Details").is_none(), "the bar has its button");
+        views.frame(&mut session, &tools, Some(Key::T));
+        assert!(!menu_open(&views.ctx));
+
+        views.size.x = 919.0;
+        for details_open in [true, false] {
+            open(&mut views, &mut session);
+            // The sidebar has the word too, further to the right.
+            let row = views.text("Details").expect("the row");
+            views.click(&mut session, &tools, row, egui::PointerButton::Primary);
+            assert_eq!(session.details_open, details_open);
+            assert!(!menu_open(&views.ctx));
+        }
+        open(&mut views, &mut session);
+        views.frame(&mut session, &tools, Some(Key::I));
+        assert!(session.details_open);
+        assert!(!menu_open(&views.ctx));
+    }
+
+    /// The ⋯ menu stays inside the window, whichever way it opens. All of it
+    /// shows where there is room. In the smallest window it scrolls, by the
+    /// wheel or its scroll bar, and it opens at its top again.
+    #[test]
+    fn a_short_window_scrolls_the_menu() {
+        use egui::PointerButton::{Primary, Secondary};
+
+        let tools = named_tools(6);
+        let (mut session, _) = viewing_one_image();
+        let mut views = Views::new();
+        views.frame(&mut session, &tools, None);
+        views.frame(&mut session, &tools, Some(Key::T));
+        views.frame(&mut session, &tools, None);
+        for row in [explorer_label(), "Tool 6", "Edit tools…"] {
+            assert!(views.text(row).is_some(), "{row}: {:?}", views.texts);
+        }
+        views.frame(&mut session, &tools, Some(Key::T));
+
+        views.size = vec2(720.0, 480.0);
+        views.frame(&mut session, &tools, None);
+        for by_key in [true, false] {
+            let id = if by_key { menu_id() } else { image_menu_id() };
+            let open = |views: &mut Views, session: &mut crate::session::Session| {
+                if by_key {
+                    views.frame(session, &tools, Some(Key::T));
+                    views.frame(session, &tools, None);
+                    views.frame(session, &tools, None);
+                } else {
+                    views.click(session, &tools, pos2(600.0, 440.0), Secondary);
+                }
+                assert!(Popup::is_id_open(&views.ctx, id));
+                let area = views.ctx.memory(|memory| memory.area_rect(id)).unwrap();
+                // Under its button, which it never covers, or anywhere in
+                // the window from a right-click.
+                let top = if by_key { 56.0 } else { 0.0 };
+                let bottom = if by_key { 472.0 } else { 480.0 };
+                let space = Rect::from_min_max(pos2(0.0, top), pos2(720.0, bottom));
+                assert!(space.contains_rect(area), "{area:?} by key: {by_key}");
+                area
+            };
+            let area = open(&mut views, &mut session);
+            assert!(views.text("Details").is_some(), "its first row shows");
+            assert!(views.text("Edit tools…").is_none(), "its last doesn't");
+
+            // The wheel scrolls it to its end, and nothing zooms.
+            let middle = area.center();
+            views.events(
+                &mut session,
+                &tools,
+                vec![egui::Event::PointerMoved(middle)],
+            );
+            for _ in 0..40 {
+                let wheel = egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta: vec2(0.0, -3.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: Modifiers::NONE,
+                };
+                views.events(&mut session, &tools, vec![wheel]);
+            }
+            assert!(session.viewport.is_fit());
+            assert!(views.text("Details").is_none(), "scrolled");
+            // A click on the scroll bar's end leaves it open.
+            let bar = pos2(area.right() - 16.0, area.bottom() - 16.0);
+            views.click(&mut session, &tools, bar, Primary);
+            assert!(menu_open(&views.ctx), "a click on the scroll bar");
+            assert!(views.text("Edit tools…").is_some(), "its last row");
+
+            // It opens at its top again.
+            views.frame(&mut session, &tools, Some(Key::T));
+            assert!(!menu_open(&views.ctx));
+            open(&mut views, &mut session);
+            assert!(views.text("Details").is_some(), "back at its top");
+            views.frame(&mut session, &tools, Some(Key::T));
+        }
+    }
+
+    /// T opens the ⋯ menu. 1 to 3 open the dialogs of Theia's own
     /// plugins, and the tools follow from 4: a number runs that tool on the
     /// image, or opens its dialog when it asks for settings. A tool with a
     /// problem doesn't run. Esc closes the menu, staying in the image view.
@@ -1444,7 +1873,7 @@ mod tests {
         assert!(session.viewing.sdr_preview);
     }
 
-    /// Write to: each plugin starts where it last wrote, the Tools menu says
+    /// Write to: each plugin starts where it last wrote, the ⋯ menu says
     /// when that is the temporary folder, and the run goes there. A tool
     /// that can't move stays next to the image.
     #[test]

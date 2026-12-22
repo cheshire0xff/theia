@@ -523,6 +523,87 @@
       "w": 1440,
       "x": 9120,
       "y": 19200
+    },
+    "TopBarImage.dc.html": {
+      "expand": "fill",
+      "h": 600,
+      "is_interactive": true,
+      "title": "The image view's bar as it was: 19 pieces and 4 lines in one row, and the file name cut to about 140 points",
+      "w": 1440,
+      "x": 0,
+      "y": 20700
+    },
+    "TopBarCompare.dc.html": {
+      "expand": "fill",
+      "h": 600,
+      "is_interactive": true,
+      "title": "The compare view's bar as it was: six outlined boxes in a row, and no button for SDR preview",
+      "w": 1440,
+      "x": 1520,
+      "y": 20700
+    },
+    "TopBarImageMenu.dc.html": {
+      "expand": "fill",
+      "h": 600,
+      "is_interactive": true,
+      "title": "The image view's bar, approved: ‹ 9 of 312 ›, one zoom button, HDR | SDR in place of the sun, its chip and the output dot, and Move to Recycle Bin and Tools in one ⋯ menu; quieter icons, gaps in place of lines",
+      "w": 1440,
+      "x": 3040,
+      "y": 20700
+    },
+    "TopBarImageMenuOpen.dc.html": {
+      "expand": "fill",
+      "h": 600,
+      "is_interactive": true,
+      "title": "The ⋯ menu (T, or right-click on the image): this file first, then Theia's plugins and the tools file's tools",
+      "w": 1440,
+      "x": 4560,
+      "y": 20700
+    },
+    "TopBarCompareMenu.dc.html": {
+      "expand": "fill",
+      "h": 600,
+      "is_interactive": true,
+      "title": "The compare view's bar, approved: the layouts as icons with Flip among them, one zoom button, and HDR | SDR",
+      "w": 1440,
+      "x": 6080,
+      "y": 20700
+    },
+    "TopBarSdrScreen.dc.html": {
+      "expand": "fill",
+      "h": 640,
+      "is_interactive": true,
+      "title": "Between an HDR and an SDR monitor: the switch stays, so nothing in the bar moves. The third bar is how it was first drawn, and it jumped",
+      "w": 1440,
+      "x": 7600,
+      "y": 20700
+    },
+    "TopBarWidths.dc.html": {
+      "expand": "fill",
+      "h": 480,
+      "is_interactive": true,
+      "title": "Between 1440 and 720 points: pieces go one at a time, by the window's width and nothing else",
+      "w": 1152,
+      "x": 9120,
+      "y": 20700
+    },
+    "TopBarNarrow.dc.html": {
+      "expand": "fill",
+      "h": 480,
+      "is_interactive": true,
+      "title": "720 points: Details joins the ⋯ menu, and the name keeps about 120 points",
+      "w": 720,
+      "x": 10352,
+      "y": 20700
+    },
+    "TopBarNarrowest.dc.html": {
+      "expand": "fill",
+      "h": 480,
+      "is_interactive": true,
+      "title": "720 points: the dot always says whether the screen is in HDR, and compare fits",
+      "w": 720,
+      "x": 11152,
+      "y": 20700
     }
   },
   "createdOnFiles": {
@@ -618,6 +699,13 @@
       "text": "Write to a temporary folder, approved on 2026-12-22: for trying settings, with Keep to move a file next to the image",
       "kind": "title1",
       "maxW": 10560
+    },
+    "calmer": {
+      "x": 0,
+      "y": 20400,
+      "text": "A calmer top bar, approved on 2026-12-22: the image and compare views",
+      "kind": "title1",
+      "maxW": 11872
     }
   },
   "order": [
@@ -678,7 +766,16 @@
     "ImageTrialDone.dc.html",
     "ImageTrialTool.dc.html",
     "SettingsAboutTrial.dc.html",
-    "SettingsAboutTrialKde.dc.html"
+    "SettingsAboutTrialKde.dc.html",
+    "TopBarImage.dc.html",
+    "TopBarCompare.dc.html",
+    "TopBarImageMenu.dc.html",
+    "TopBarImageMenuOpen.dc.html",
+    "TopBarCompareMenu.dc.html",
+    "TopBarSdrScreen.dc.html",
+    "TopBarWidths.dc.html",
+    "TopBarNarrow.dc.html",
+    "TopBarNarrowest.dc.html"
   ],
   "pages": [],
   "title": "Theia UI mockups"

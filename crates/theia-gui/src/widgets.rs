@@ -1,8 +1,8 @@
 //! The design's controls, painted in code as egui widgets.
 
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, EventFilter, Key, Rect, Response, Sense, Stroke,
-    StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, EventFilter, FontId, Galley, Key, Pos2, Rect,
+    Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
 use crate::icons::Icon;
@@ -42,8 +42,45 @@ pub fn scroll<R>(ui: &mut Ui, area: egui::ScrollArea, add: impl FnOnce(&mut Ui) 
     .inner
 }
 
-/// A flat 40 px icon button. A pressed toggle shows an accent icon on the
-/// accent fill.
+/// The width `text` takes on one line.
+pub fn text_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
+    ui.painter()
+        .layout_no_wrap(text.to_owned(), font.clone(), Color32::PLACEHOLDER)
+        .size()
+        .x
+}
+
+/// The most `text` can take when its digits change, so what is sized by it
+/// holds still while a number in it counts: Inter's digits, and Segoe UI
+/// Semibold's, differ in width.
+pub fn number_width(ui: &Ui, text: &str, font: &FontId) -> f32 {
+    ('0'..='9')
+        .map(|digit| {
+            let same = text.replace(|c: char| c.is_ascii_digit(), digit.encode_utf8(&mut [0; 4]));
+            text_width(ui, &same, font)
+        })
+        .fold(0.0, f32::max)
+}
+
+/// The baseline that centers capitals and digits on `middle`. egui centers
+/// a line of text with the room for letters such as "g" below it, which
+/// leaves "HDR" low beside an icon or in a small button. In all the UI's
+/// fonts capitals are about 0.7 as tall as the font's size.
+pub fn baseline(font: &FontId, middle: f32) -> f32 {
+    middle + 0.35 * font.size
+}
+
+/// Where a line of text starts, from `left`, to stand on `baseline`.
+pub fn on_baseline(galley: &Galley, left: f32, baseline: f32) -> Pos2 {
+    let own = galley.rows.first().and_then(|row| {
+        let glyph = row.glyphs.first()?;
+        Some(row.pos.y + glyph.pos.y)
+    });
+    pos2(left, baseline - own.unwrap_or(0.0))
+}
+
+/// A flat 40 px icon button, its icon muted until pointed at. A pressed
+/// toggle shows an accent icon on the accent fill.
 pub fn icon_button(
     ui: &mut Ui,
     accent: Accent,
@@ -51,7 +88,19 @@ pub fn icon_button(
     tooltip: &str,
     pressed: bool,
 ) -> Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+    icon_button_sized(ui, accent, icon, tooltip, pressed, Vec2::splat(40.0))
+}
+
+/// An [`icon_button`] of another size, such as a pager's arrow.
+pub fn icon_button_sized(
+    ui: &mut Ui,
+    accent: Accent,
+    icon: Icon,
+    tooltip: &str,
+    pressed: bool,
+    size: Vec2,
+) -> Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     if ui.is_rect_visible(rect) {
         let fill = if pressed {
             accent.fill
@@ -61,7 +110,13 @@ pub fn icon_button(
             Color32::TRANSPARENT
         };
         ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
-        let tint = if pressed { accent.color } else { tone::TEXT };
+        let tint = if pressed {
+            accent.color
+        } else if response.hovered() {
+            tone::TEXT
+        } else {
+            tone::MUTED
+        };
         icon.paint(
             ui,
             Rect::from_center_size(rect.center(), Vec2::splat(20.0)),
@@ -103,18 +158,13 @@ pub fn paint_mark(
 pub fn mark_button(ui: &mut Ui, accent: Accent, letter: Option<char>) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
     if ui.is_rect_visible(rect) {
+        let mut ring = tone::MUTED;
         if response.hovered() {
             ui.painter()
                 .rect_filled(rect, CornerRadius::same(4), tone::HOVER);
+            ring = tone::TEXT;
         }
-        paint_mark(
-            ui.painter(),
-            rect.center(),
-            10.0,
-            letter,
-            accent,
-            tone::TEXT,
-        );
+        paint_mark(ui.painter(), rect.center(), 10.0, letter, accent, ring);
         focus_ring(ui, response.has_focus(), rect, 4, accent);
     }
     let hint = match letter {
@@ -200,6 +250,120 @@ pub fn segmented_some(
         }
     });
     clicked
+}
+
+/// The height of the top bar's outlined controls.
+const OUTLINED_HEIGHT: f32 = 34.0;
+/// The accent behind what is chosen or on in them.
+const LIT: f32 = 0.18;
+
+/// One of the choices [`joined`] holds.
+pub struct Choice<'a> {
+    pub width: f32,
+    pub tooltip: &'a str,
+    /// Whether it can be picked. When it can't, it is faint, unless it is
+    /// the chosen one.
+    pub usable: bool,
+}
+
+/// The width [`joined`] takes for choices of these widths.
+pub fn joined_width(choices: &[f32]) -> f32 {
+    let gaps = choices.len().saturating_sub(1) as f32;
+    choices.iter().sum::<f32>() + JOINED_GAP * gaps + 2.0 * JOINED_INSET
+}
+
+/// Between a group's choices, and around them.
+const JOINED_GAP: f32 = 2.0;
+const JOINED_INSET: f32 = 2.0;
+
+/// Choices joined in one outline (since 2026-12-22), such as HDR | SDR. The
+/// chosen one is on the accent; `paint` draws each in its rectangle, in the
+/// color given. Returns the choice clicked.
+pub fn joined(
+    ui: &mut Ui,
+    accent: Accent,
+    choices: &[Choice<'_>],
+    chosen: Option<usize>,
+    paint: impl Fn(&Ui, usize, Rect, Color32),
+) -> Option<usize> {
+    let widths: Vec<f32> = choices.iter().map(|choice| choice.width).collect();
+    let size = vec2(joined_width(&widths), OUTLINED_HEIGHT);
+    let (group, group_response) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_stroke(
+        group,
+        CornerRadius::same(6),
+        Stroke::new(1.0, tone::OUTLINE),
+        StrokeKind::Inside,
+    );
+    let mut clicked = None;
+    let mut left = group.left() + JOINED_INSET;
+    for (index, choice) in choices.iter().enumerate() {
+        let rect = Rect::from_min_max(
+            pos2(left, group.top() + JOINED_INSET),
+            pos2(left + choice.width, group.bottom() - JOINED_INSET),
+        );
+        left = rect.right() + JOINED_GAP;
+        let sense = if choice.usable {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
+        let response = ui.interact(rect, group_response.id.with(index), sense);
+        let (fill, color) = if chosen == Some(index) {
+            (accent.with_alpha(LIT), accent.color)
+        } else if !choice.usable {
+            (Color32::TRANSPARENT, tone::MARK)
+        } else if response.hovered() {
+            (tone::HOVER, tone::TEXT)
+        } else {
+            (Color32::TRANSPARENT, tone::MUTED)
+        };
+        ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
+        paint(ui, index, rect, color);
+        focus_ring(ui, response.has_focus(), rect, 4, accent);
+        if response.on_hover_text(choice.tooltip).clicked() {
+            clicked = Some(index);
+        }
+    }
+    clicked
+}
+
+/// An outlined button for the top bar (since 2026-12-22), such as the zoom
+/// button. `on` lights it with the accent, and one that isn't `usable` is
+/// muted and can't be pressed. `paint` draws it in the color given.
+pub fn outlined_button(
+    ui: &mut Ui,
+    accent: Accent,
+    width: f32,
+    on: bool,
+    usable: bool,
+    paint: impl FnOnce(&Ui, Rect, Color32),
+) -> Response {
+    let sense = if usable {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, OUTLINED_HEIGHT), sense);
+    let (fill, color) = if on {
+        (accent.with_alpha(LIT), accent.color)
+    } else if !usable {
+        (Color32::TRANSPARENT, tone::MUTED)
+    } else if response.hovered() {
+        (tone::HOVER, tone::TEXT)
+    } else {
+        (Color32::TRANSPARENT, tone::TEXT)
+    };
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(4),
+        fill,
+        Stroke::new(1.0, tone::OUTLINE),
+        StrokeKind::Inside,
+    );
+    paint(ui, rect, color);
+    focus_ring(ui, response.has_focus(), rect, 4, accent);
+    response
 }
 
 /// The NVIDIA app's switch: a knob larger than its track.
@@ -430,75 +594,44 @@ pub fn solid_button(ui: &mut Ui, accent: Accent, label: &str, icon: Icon, main: 
     response
 }
 
-/// A rounded chip on the accent fill, such as the exposure readout or "SDR
-/// preview" in the top bar. With `closes`, an × follows the text and the
-/// chip is a button.
-pub fn chip(ui: &mut Ui, accent: Accent, label: &str, closes: bool) -> Response {
-    let galley =
-        ui.painter()
-            .layout_no_wrap(label.to_owned(), theme::strong(theme::BODY), accent.color);
-    let (padding_left, padding_right, close_width) = chip_padding(closes);
-    let size = vec2(
-        padding_left + galley.size().x + close_width + padding_right,
-        28.0,
-    );
-    let sense = if closes {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (rect, response) = ui.allocate_exact_size(size, sense);
-    let fill = if closes && response.hovered() {
+/// A rounded chip on the accent fill with an × after its text, such as the
+/// exposure in the top bar: a click takes it away.
+pub fn chip(ui: &mut Ui, accent: Accent, label: &str) -> Response {
+    let font = theme::strong(theme::BODY);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font.clone(), accent.color);
+    let size = vec2(galley.size().x + CHIP_AROUND, 28.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let fill = if response.hovered() {
         accent.with_alpha(0.24)
     } else {
         accent.fill
     };
     ui.painter().rect_filled(rect, CornerRadius::same(14), fill);
-    ui.painter().galley(
-        pos2(
-            rect.left() + padding_left,
-            rect.center().y - galley.size().y / 2.0,
+    let line = baseline(&font, rect.center().y);
+    let at = on_baseline(&galley, rect.left() + 12.0, line);
+    ui.painter().galley(at, galley, accent.color);
+    Icon::Close.paint(
+        ui,
+        Rect::from_center_size(
+            pos2(rect.right() - 15.0, rect.center().y),
+            Vec2::splat(14.0),
         ),
-        galley,
         accent.color,
     );
-    if closes {
-        Icon::Close.paint(
-            ui,
-            Rect::from_center_size(
-                pos2(rect.right() - padding_right - 7.0, rect.center().y),
-                Vec2::splat(14.0),
-            ),
-            accent.color,
-        );
-    }
     focus_ring(ui, response.has_focus(), rect, 14, accent);
     response
 }
 
-/// The width [`chip`] takes for `label`.
-pub fn chip_width(ui: &Ui, label: &str, closes: bool) -> f32 {
-    let text = ui
-        .painter()
-        .layout_no_wrap(
-            label.to_owned(),
-            theme::strong(theme::BODY),
-            Color32::PLACEHOLDER,
-        )
-        .size()
-        .x;
-    let (padding_left, padding_right, close_width) = chip_padding(closes);
-    padding_left + text + close_width + padding_right
+/// The most [`chip`] takes for `label` with any digits in it.
+pub fn chip_width(ui: &Ui, label: &str) -> f32 {
+    number_width(ui, label, &theme::strong(theme::BODY)) + CHIP_AROUND
 }
 
-/// A chip's padding left and right of its text, and its ×'s width.
-fn chip_padding(closes: bool) -> (f32, f32, f32) {
-    if closes {
-        (12.0, 8.0, 20.0)
-    } else {
-        (12.0, 12.0, 0.0)
-    }
-}
+/// What a chip adds to its text's width: 12 points before it, and after it
+/// a gap of 6, the 14 px × and 8.
+const CHIP_AROUND: f32 = 12.0 + 6.0 + 14.0 + 8.0;
 
 /// A small rounded label, such as Tagged or Assumed.
 pub fn badge(ui: &mut Ui, label: &str, fill: Color32, color: Color32) -> Response {

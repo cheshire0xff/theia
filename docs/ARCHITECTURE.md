@@ -163,6 +163,13 @@ the pixels on screen cannot disagree about what an image means.
 * **The plugin dialog:** a plugin's or a tool's settings, over any view,
   with the window dimmed behind it. While it shows, keys go to it alone.
 
+`views/top_bar.rs` draws the bar every view has, with its tabs, and each
+view adds its own controls. The image and compare views share the zoom
+button and HDR | SDR (`views/controls.rs`). Every control says how wide it
+gets before it is drawn, in any state, so a view can choose what fits the
+window's width and then hold still. `views/bar_tests.rs` checks both bars
+at each width, with the fonts of both systems.
+
 ### Threading
 
 Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
@@ -391,11 +398,11 @@ library tile. Anything more complex is a script the command runs.
   `output=<path>` lines; the files named take the place of its output.
   A plugin runs through the same runs, as a function on a thread rather
   than a process, so its notice, Stop and Compare work as a tool's do.
-* `views/tools.rs` draws the Tools menu and the run notices, and
-  `views/settings.rs` the Settings view. The app reads the file again
-  when it changes on disk, looking at most once a second. When a run is
-  done, the app forgets the output's decoded image and thumbnails, so it
-  is read again.
+* `views/tools.rs` draws the run notices and the image view's ⋯ menu,
+  with what to do with the file above the tools, and `views/settings.rs`
+  the Settings view. The app reads the file again when it changes on disk,
+  looking at most once a second. When a run is done, the app forgets the
+  output's decoded image and thumbnails, so it is read again.
 * A finished run's Compare marks the image and its output and splits
   them. When one is a whole multiple of the other's size, such as an
   upscale, the smaller is scaled up to line them up once both are read.
@@ -411,7 +418,7 @@ plugins themselves are in
 `theia-plugins`: each is a settings page, as data, and a function that
 converts one image. [PLUGINS.md](PLUGINS.md) describes them.
 
-* `builtins.rs` lists the plugins in the Tools menu, gives each its page,
+* `builtins.rs` lists the plugins for the menus, gives each its page,
   its output and the work to run, and writes Copy
   command's `theia-cli` line, quoted for PowerShell on Windows and for
   sh elsewhere.
@@ -421,7 +428,7 @@ converts one image. [PLUGINS.md](PLUGINS.md) describes them.
 * `views/dialog.rs` draws the dialog, for a plugin or for a tool that
   asks for settings, and holds the page's keys back while it shows.
 * The Python plugins of steps 8c and 8d were removed on 2026-12-12. Tools
-  file lines that run them are left out of the Tools menu, and
+  file lines that run them are left out of the menus, and
   `${plugins}` still names the folder they were written to.
 
 The config folder (`%APPDATA%\Theia`, `~/.config/theia`) holds
@@ -475,7 +482,8 @@ Windows it moves only files on fixed drives, as Windows deletes files on
 network and removable drives for good. Once a move is done, the session
 steps on and the moved images leave the comparison, the app forgets their
 decodes and thumbnails, and the watcher reads the library's place again.
-`views/recycle.rs` draws the image view's bin and the notice.
+`views/recycle.rs` draws the notice, and the move itself is a row in the
+image view's ⋯ menu and in the library's menu and marking bar.
 
 ### One Window
 

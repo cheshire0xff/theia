@@ -107,10 +107,6 @@ impl Viewport {
         matches!(self, Self::Fit)
     }
 
-    pub fn is_one_to_one(&self, area: Area, image: [u32; 2]) -> bool {
-        self.scale(area, image) == 1.0
-    }
-
     pub fn placement(&self, area: Area, image: [u32; 2]) -> Placement {
         let size = image.map(|side| side as f32);
         let (scale, center) = match self {
@@ -226,7 +222,7 @@ mod tests {
         for _ in 0..4 {
             viewport.zoom_by(WHEEL_STEP, anchor, AREA, IMAGE);
         }
-        assert!(viewport.is_one_to_one(AREA, IMAGE));
+        assert_eq!(viewport.scale(AREA, IMAGE), 1.0);
     }
 
     #[test]

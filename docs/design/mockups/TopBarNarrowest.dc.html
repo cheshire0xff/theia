@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia, B in the smallest window</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 720px; height: 480px; box-sizing: border-box; background: #151515; color: #ffffff; font-family: 'Segoe UI', Inter, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column; justify-content: center; gap: 28px">
+<section aria-label="HDR screen, SDR preview on" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600">HDR screen, SDR preview on</span><span style="color: #c4c4c4">The one button always keeps its green dot, so the bar still says the screen is in HDR</span></div>
+<div style="width: 720px; height: 56px; flex: none; overflow: hidden"><dc-import name="TopBarImage" variant="menu" width="{{ 720 }}" height="{{ 480 }}" hint-size="720px,480px"></dc-import></div>
+</section>
+<section aria-label="SDR screen" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600">SDR screen</span><span style="color: #c4c4c4">The same button with a gray dot. There is nothing to switch, so it can't be pressed</span></div>
+<div style="width: 720px; height: 56px; flex: none; overflow: hidden"><dc-import name="TopBarImage" variant="menu" output="sdr" width="{{ 720 }}" height="{{ 480 }}" hint-size="720px,480px"></dc-import></div>
+</section>
+<section aria-label="Compare" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600">Compare</span><span style="color: #c4c4c4">The switch stays whole. "2 images" goes, as the tab's badge has the count</span></div>
+<div style="width: 720px; height: 56px; flex: none; overflow: hidden"><dc-import name="TopBarCompare" variant="menu" width="{{ 720 }}" height="{{ 480 }}" hint-size="720px,480px"></dc-import></div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":720,"height":480}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -1,7 +1,8 @@
 //! The top bar of every view (docs/design/README.md, Top Bar): the
 //! Library, Image and Compare tabs from its left edge, then what the view
 //! shows, and the view's controls, the output and Settings' gear at its
-//! right end.
+//! right end. The image and compare views' HDR | SDR shows the output
+//! instead.
 
 use egui::{
     Color32, CornerRadius, CursorIcon, Frame as Panel, Margin, Rect, Sense, Stroke, Ui, Vec2, pos2,
@@ -16,9 +17,32 @@ use crate::theme::{self, Accent, tone};
 use crate::widgets;
 
 pub const HEIGHT: f32 = 56.0;
+/// The bar's margins, left and right.
+const MARGINS: [i8; 2] = [8, 12];
 /// Below this width, in points, the tabs show only their icons and the
-/// output only its dot.
+/// output only its dot. It is the bar's, without its margins, so that
+/// happens in a window below 920 points.
 pub const NARROW: f32 = 900.0;
+/// Between the bar's controls, and between its two sides.
+pub const GAP: f32 = 8.0;
+/// An icon button's width.
+pub const BUTTON: f32 = 40.0;
+/// The Compare tab's badge with one digit, and the gap before it. A
+/// comparison has at most 8 images.
+const BADGE: f32 = 20.0;
+const BADGE_GAP: f32 = 8.0;
+
+/// What a view's part of the bar has to go by.
+#[derive(Clone, Copy, Debug)]
+pub struct Bar {
+    /// Whether the tabs show only their icons.
+    pub narrow: bool,
+    /// The points a view has between Go to folder's icon and the gear, for
+    /// what it shows at the left, its controls, and the gaps after each. It
+    /// follows the window's width alone: it leaves room for the Compare
+    /// tab's badge even without marks, so marking moves no controls.
+    pub room: f32,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Tab {
@@ -96,25 +120,47 @@ impl Tabs {
         }
     }
 
+    fn font(&self, tab: Tab) -> egui::FontId {
+        if Some(tab) == self.current {
+            theme::strong(15.0)
+        } else {
+            theme::text(15.0)
+        }
+    }
+
+    /// The width [`Self::show`] takes with a badge on Compare.
+    fn width(&self, ui: &Ui, narrow: bool) -> f32 {
+        let tabs: f32 = Tab::ALL
+            .into_iter()
+            .map(|tab| {
+                let content = if narrow {
+                    20.0
+                } else {
+                    widgets::text_width(ui, tab.label(), &self.font(tab))
+                };
+                2.0 * padding(narrow) + content
+            })
+            .sum();
+        tabs + BADGE_GAP + BADGE
+    }
+
     /// Each tab, full height, the current one white and semibold over a
     /// 3 px accent underline. Returns the tab clicked.
     fn show(&self, ui: &mut Ui, narrow: bool) -> Option<Tab> {
         let mut clicked = None;
         let height = ui.available_height();
-        let pad = if narrow { 12.0 } else { 16.0 };
+        let pad = padding(narrow);
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             for tab in Tab::ALL {
                 let on = Some(tab) == self.current;
                 let usable = self.usable(tab);
-                let font = if on {
-                    theme::strong(15.0)
-                } else {
-                    theme::text(15.0)
-                };
                 let galley = (!narrow).then(|| {
-                    ui.painter()
-                        .layout_no_wrap(tab.label().to_owned(), font, Color32::PLACEHOLDER)
+                    ui.painter().layout_no_wrap(
+                        tab.label().to_owned(),
+                        self.font(tab),
+                        Color32::PLACEHOLDER,
+                    )
                 });
                 let badge = (tab == Tab::Compare && self.compare.marks > 0).then(|| {
                     ui.painter().layout_no_wrap(
@@ -126,7 +172,7 @@ impl Tabs {
                 let content = galley.as_ref().map_or(20.0, |galley| galley.size().x);
                 let badge_width = badge
                     .as_ref()
-                    .map_or(0.0, |badge| 8.0 + (badge.size().x + 12.0).max(20.0));
+                    .map_or(0.0, |badge| BADGE_GAP + (badge.size().x + 12.0).max(BADGE));
                 let size = vec2(pad + content + badge_width + pad, height);
                 let sense = if usable && !on {
                     Sense::click()
@@ -160,9 +206,9 @@ impl Tabs {
                     ),
                 }
                 if let Some(badge) = badge {
-                    let width = (badge.size().x + 12.0).max(20.0);
+                    let width = (badge.size().x + 12.0).max(BADGE);
                     let pill = Rect::from_min_size(
-                        pos2(left + content + 8.0, rect.center().y - 10.0),
+                        pos2(left + content + BADGE_GAP, rect.center().y - 10.0),
                         vec2(width, 20.0),
                     );
                     let fill = if usable {
@@ -207,20 +253,32 @@ impl Tabs {
     }
 }
 
+/// Whether the bar is so narrow that its tabs show only their icons.
+pub fn is_narrow(ctx: &egui::Context) -> bool {
+    let margins: f32 = MARGINS.map(f32::from).iter().sum();
+    ctx.content_rect().width() - margins < NARROW
+}
+
+/// A tab's padding, left and right.
+fn padding(narrow: bool) -> f32 {
+    if narrow { 12.0 } else { 16.0 }
+}
+
 /// The 56 px top bar on the page tone. Go to folder follows the tabs: its
 /// field in the library, its icon elsewhere. `left` adds what follows,
 /// left to right; `right` adds the view's controls right to left, before
-/// the output and the gear. `current` is None in Settings, which has no
-/// controls of its own. `compare` is the Compare tab's state, and `line`
-/// draws a line under the bar, as in the library.
+/// the output and the gear, or before the gear alone in the image and
+/// compare views, whose HDR | SDR shows the output. `current` is None in
+/// Settings, which has no controls of its own. `compare` is the Compare
+/// tab's state, and `line` draws a line under the bar, as in the library.
 pub fn show<L>(
     ui: &mut Ui,
     frame: &mut Frame<'_>,
     current: Option<Tab>,
     compare: Compare,
     line: bool,
-    left: impl FnOnce(&mut Ui, bool) -> L,
-    right: impl FnOnce(&mut Ui, &mut Frame<'_>, bool),
+    left: impl FnOnce(&mut Ui, Bar) -> L,
+    right: impl FnOnce(&mut Ui, &mut Frame<'_>, Bar),
 ) -> L {
     let accent = frame.accent;
     // Out of the library while the bar's two sides both want the frame.
@@ -238,24 +296,33 @@ pub fn show<L>(
         .resizable(false)
         .show_separator_line(false)
         .frame(Panel::NONE.fill(tone::PAGE).inner_margin(Margin {
-            left: 8,
-            right: 12,
+            left: MARGINS[0],
+            right: MARGINS[1],
             top: 0,
             bottom: 0,
         }))
         .show(ui, |ui| {
             if line {
                 let bar = ui.max_rect();
+                let [left, right] = MARGINS.map(f32::from);
                 ui.painter().hline(
-                    (bar.left() - 8.0)..=(bar.right() + 12.0),
+                    (bar.left() - left)..=(bar.right() + right),
                     bar.bottom() - 0.5,
                     Stroke::new(1.0, tone::LINE),
                 );
             }
-            let narrow = ui.available_width() < NARROW;
+            let narrow = is_narrow(ui.ctx());
+            // Go to folder's icon and the gear, and a gap beside each and
+            // between the bar's sides.
+            let fixed = tabs.width(ui, narrow) + 2.0 * BUTTON + 3.0 * GAP;
+            let bar = Bar {
+                narrow,
+                room: ui.available_width() - fixed,
+            };
             // The bar's full height: the tabs reach its bottom line and the
             // rest is centered in it. Sides alone is one control tall.
             let height = ui.available_height();
+            ui.spacing_mut().item_spacing.x = GAP;
             let ((clicked, left), ()) = egui::Sides::new()
                 .height(height)
                 .shrink_left()
@@ -263,24 +330,24 @@ pub fn show<L>(
                 .show(
                     ui,
                     |ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
                         let clicked = tabs.show(ui, narrow);
                         if current == Some(Tab::Library) {
                             go_to::field(ui, accent, &mut go_to);
                         } else {
                             go_to::icon(ui, accent, &mut go_to);
                         }
-                        (clicked, left(ui, narrow))
+                        (clicked, left(ui, bar))
                     },
                     |ui| {
                         // Laid out right to left.
-                        ui.spacing_mut().item_spacing.x = 8.0;
                         settings_button(ui, frame);
-                        output_status(ui, output, sdr_white, narrow);
-                        if current.is_some() {
-                            widgets::bar_separator(ui);
+                        if !matches!(current, Some(Tab::Image | Tab::Compare)) {
+                            output_status(ui, output, sdr_white, narrow);
+                            if current.is_some() {
+                                widgets::bar_separator(ui);
+                            }
                         }
-                        right(ui, frame, narrow);
+                        right(ui, frame, bar);
                     },
                 );
             (clicked, left)
@@ -330,7 +397,6 @@ fn output_status(ui: &mut Ui, output: Output, sdr_white: f32, narrow: bool) {
     };
     let tooltip = format!("{mode} · SDR white {sdr_white:.0} nits");
     ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
         if !narrow {
             widgets::label(ui, label, theme::text(theme::BODY), tone::MUTED)
                 .on_hover_text(&tooltip);

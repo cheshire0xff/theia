@@ -1,7 +1,10 @@
 //! The pages of docs/design/README.md, drawn each frame from the session.
 
+#[cfg(test)]
+mod bar_tests;
 mod compare;
 mod compare_details;
+mod controls;
 mod details;
 pub mod dialog;
 mod go_to;

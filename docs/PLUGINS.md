@@ -46,7 +46,8 @@ services such as Google Photos date an uploaded copy by when the picture
 was taken. hdrshot and the NVIDIA app keep a capture's modified time at
 the capture time.
 
-They come first in the Tools menu (T) and the library's right-click menu.
+They come before the tools in the image view's ⋯ menu (T) and in the
+library's right-click menu.
 The dialog shows a slider and a typed value per setting, the file it
 will write, and Copy command, which copies the `theia-cli` line for the
 same settings. A run shows on a notice as a tool's does, and Compare
@@ -177,7 +178,7 @@ from game-engine renders, were tried too, and left out.
    `Error::Stopped`.
 2. In `theia-gui`, add the plugin to `builtins::Plugin`: its name, its
    section in `plugins.toml`, its `theia-cli` subcommand, its folder and
-   the work it does. The Tools menu, the dialog and the library's menu
+   the work it does. The ⋯ menu, the dialog and the library's menu
    follow `Plugin::ALL`.
 3. In `theia-cli`, add a subcommand whose flags are the page's keys. A
    test fails when a key has no flag.
@@ -225,7 +226,7 @@ note = "How many times wider and taller"   # a line under it, or none
   and on its menu row, and the tool doesn't run.
 * **Remembered** in `plugins.toml`, under the section `tool <name>`.
 
-The Tools menu adds "…" to such a tool's name, and Settings lists what
+The menus add "…" to such a tool's name, and Settings lists what
 it asks for. A tool that needs more than numbers, such as several steps
 or a choice of files, is a script that asks for itself, in a terminal or
 a window of its own.
@@ -247,8 +248,8 @@ Theia wrote them to `plugins` in its config folder at start. It no
 longer does, and leaves the files that are there alone; the folder can
 be deleted. `${plugins}` still names it, so a tools file of that time
 keeps working. A tools file written before step 10b has lines that run
-`sdr_jpeg.py` or `hdrshot_ultra_hdr.py`: Theia leaves those out of the
-Tools menu, as it has them built in, and Settings says so beside them.
+`sdr_jpeg.py` or `hdrshot_ultra_hdr.py`: Theia leaves those out of its
+menus, as it has them built in, and Settings says so beside them.
 They can be deleted.
 
 ## The Result File

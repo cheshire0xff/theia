@@ -24,9 +24,9 @@ prototype; its first phase was done on 2026-12-12, and
   clipped, to see what SDR loses.
 * **Compare view:** up to 8 images, up to 4 at once in a split, side by side
   or a grid, or flipped between in place.
-* **Conversions:** SDR JPEG, Ultra HDR and SDR to HDR, from the Tools
-  menu (T). A dialog asks for their settings, such as SDR white, and each
-  file is named after them, so files at different settings can be
+* **Conversions:** SDR JPEG, Ultra HDR and SDR to HDR, from the image
+  view's ⋯ menu (T). A dialog asks for their settings, such as SDR white,
+  and each file is named after them, so files at different settings can be
   compared. The SDR JPEG has Theia's own SDR look, the one SDR preview
   shows. An Ultra HDR file shows that SDR JPEG in any viewer, and its gain
   map brings back the HDR image where the screen has HDR. SDR to HDR goes
@@ -35,7 +35,7 @@ prototype; its first phase was done on 2026-12-12, and
   its highlights on an HDR screen. `theia-cli` converts whole folders with
   the same settings.
 * **External tools:** command lines in a file, run on an image from the
-  Tools menu, such as hdrshot converting a capture to AVIF, or
+  same menu, such as hdrshot converting a capture to AVIF, or
   `scripts/dlss5_hdr.py` running NVIDIA's DLSS 5 on it with Visual
   Enhancer while keeping it HDR. A tool can ask for numbers in the same
   dialog. A finished conversion's or tool's file opens in the compare view
