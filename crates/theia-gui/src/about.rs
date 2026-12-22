@@ -10,6 +10,7 @@ use theia_core::color::{DEFAULT_SDR_WHITE_NITS, Output};
 use theia_render_wgpu::gfx::swapchain::SurfaceMode;
 
 use crate::gpu::ApiChoice;
+use crate::temp_folder::Usage;
 use crate::{folder, thumbs};
 
 /// The version and `git describe` of the checkout it was built from, such
@@ -200,6 +201,11 @@ pub struct About {
     pub thumbnails_dir: Option<PathBuf>,
     /// The thumbnail cache's size in bytes, once measured.
     pub thumbnails_size: Option<u64>,
+    /// Theia's folder in the system's temporary folder, for files from
+    /// trying settings (since 2026-12-22).
+    pub temp_folder: PathBuf,
+    /// What it holds, once measured.
+    pub temp_usage: Option<Usage>,
 }
 
 #[cfg(test)]
@@ -229,6 +235,11 @@ impl About {
             config_dir: Some(PathBuf::from(r"C:\Users\me\AppData\Roaming\Theia")),
             thumbnails_dir: Some(PathBuf::from(r"C:\Users\me\AppData\Local\Theia\thumbnails")),
             thumbnails_size: Some(386 << 20),
+            temp_folder: PathBuf::from(r"C:\Users\me\AppData\Local\Temp\Theia"),
+            temp_usage: Some(Usage {
+                files: 23,
+                bytes: 118 << 20,
+            }),
         }
     }
 }
@@ -467,7 +478,29 @@ fn folder_rows(about: &About) -> Vec<Row> {
             &about.thumbnails_dir,
             format!("{size}. When it's full, the ones used longest ago go first."),
         ),
+        folder(
+            "Temporary folder",
+            &Some(about.temp_folder.clone()),
+            temp_note(about.temp_usage),
+        ),
     ]
+}
+
+/// What the temporary folder holds, and that it empties itself.
+fn temp_note(usage: Option<Usage>) -> String {
+    const OLDER: &str = "Theia deletes the ones older than a week.";
+    match usage {
+        Some(Usage { files: 0, .. }) => {
+            "Empty. Files from trying settings go here, and Theia deletes them after a week."
+                .to_owned()
+        }
+        Some(Usage { files, bytes }) => format!(
+            "{files} {}, {}, from trying settings. {OLDER}",
+            if files == 1 { "file" } else { "files" },
+            size_text(bytes)
+        ),
+        None => format!("Files from trying settings. {OLDER}"),
+    }
 }
 
 /// The surface, for the output's note.
@@ -645,6 +678,48 @@ mod tests {
              to vulkan to use Vulkan.\n"
         );
         assert!(!text.contains(r"Users\me"));
+    }
+
+    #[test]
+    fn the_temporary_folder_says_what_it_holds() {
+        let row = |usage| {
+            let about = About {
+                temp_usage: usage,
+                ..About::test()
+            };
+            folder_rows(&about).pop().unwrap()
+        };
+        let folder = r"C:\Users\me\AppData\Local\Temp\Theia";
+        let shown = row(Some(Usage {
+            files: 23,
+            bytes: 118 << 20,
+        }));
+        assert_eq!(
+            (shown.name, shown.value.as_str(), shown.note.as_str()),
+            (
+                "Temporary folder",
+                folder,
+                "23 files, 118 MB, from trying settings. Theia deletes the ones older than a \
+                 week."
+            )
+        );
+        assert_eq!(shown.folder, Some(PathBuf::from(folder)));
+        assert_eq!(
+            row(Some(Usage {
+                files: 1,
+                bytes: 5 << 19
+            }))
+            .note,
+            "1 file, 2.5 MB, from trying settings. Theia deletes the ones older than a week."
+        );
+        assert_eq!(
+            row(Some(Usage::default())).note,
+            "Empty. Files from trying settings go here, and Theia deletes them after a week."
+        );
+        assert_eq!(
+            row(None).note,
+            "Files from trying settings. Theia deletes the ones older than a week."
+        );
     }
 
     #[test]

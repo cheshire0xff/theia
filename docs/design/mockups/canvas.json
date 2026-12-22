@@ -460,6 +460,69 @@
       "w": 1440,
       "x": 4560,
       "y": 17700
+    },
+    "ImageTrialNext.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Write to (approved on 2026-12-22): a choice above the file's box, in the style of Highlights in SDR. Next to the image is the dialog as it was. Each plugin and tool remembers its own choice",
+      "w": 1440,
+      "x": 0,
+      "y": 19200
+    },
+    "ImageTrialTemp.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Temporary folder picked: the box shows Temp\\Theia\\, the image's folder's name, then the plugin's folder; the file name's tooltip has the full path. Copy command stays the same",
+      "w": 1440,
+      "x": 1520,
+      "y": 19200
+    },
+    "ImageTrialMenu.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "The Tools menu with SDR JPEG set to the temporary folder: its row says so, so the choice is never a surprise",
+      "w": 1440,
+      "x": 3040,
+      "y": 19200
+    },
+    "ImageTrialDone.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Done, into the temporary folder: Keep (K) moves the file next to the image, into conversions-sdr-jpeg\\, and then reads Kept",
+      "w": 1440,
+      "x": 4560,
+      "y": 19200
+    },
+    "ImageTrialTool.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "Enhance, a tool that names its own files (THEIA_RESULT): Theia can't move them, so the choice is greyed and says why",
+      "w": 1440,
+      "x": 6080,
+      "y": 19200
+    },
+    "SettingsAboutTrial.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "About on Windows: a Temporary folder row in Data locations, with what is in it and when Theia empties it",
+      "w": 1440,
+      "x": 7600,
+      "y": 19200
+    },
+    "SettingsAboutTrialKde.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "About on KDE Plasma: the temporary folder is /tmp/theia",
+      "w": 1440,
+      "x": 9120,
+      "y": 19200
     }
   },
   "createdOnFiles": {
@@ -548,6 +611,13 @@
       "text": "Settings tabs and About, approved on 2026-12-22, and About's Graphics API row the same day",
       "kind": "title1",
       "maxW": 6000
+    },
+    "trial": {
+      "x": 0,
+      "y": 18900,
+      "text": "Write to a temporary folder, approved on 2026-12-22: for trying settings, with Keep to move a file next to the image",
+      "kind": "title1",
+      "maxW": 10560
     }
   },
   "order": [
@@ -601,7 +671,14 @@
     "SettingsTabs.dc.html",
     "SettingsAbout.dc.html",
     "SettingsAboutKde.dc.html",
-    "SettingsAboutBackend.dc.html"
+    "SettingsAboutBackend.dc.html",
+    "ImageTrialNext.dc.html",
+    "ImageTrialTemp.dc.html",
+    "ImageTrialMenu.dc.html",
+    "ImageTrialDone.dc.html",
+    "ImageTrialTool.dc.html",
+    "SettingsAboutTrial.dc.html",
+    "SettingsAboutTrialKde.dc.html"
   ],
   "pages": [],
   "title": "Theia UI mockups"

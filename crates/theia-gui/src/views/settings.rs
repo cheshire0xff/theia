@@ -1123,6 +1123,9 @@ mod tests {
             "Theia asks for DirectX 12 on Windows. Set WGPU_BACKEND to vulkan to use Vulkan.",
             r"C:\Users\me\AppData\Roaming\Theia",
             "386 MB of 1 GB. When it's full, the ones used longest ago go first.",
+            "Temporary folder",
+            r"C:\Users\me\AppData\Local\Temp\Theia",
+            "23 files, 118 MB, from trying settings. Theia deletes the ones older than a week.",
         ] {
             assert_eq!(harness.count(text), 1, "{text}: {:?}", harness.texts());
         }
@@ -1147,19 +1150,23 @@ mod tests {
         let mut harness = Harness::new();
         harness.session.settings_tab = SettingsTab::About;
         harness.run(Vec::new());
-        assert_eq!(harness.count("Open folder"), 2);
+        assert_eq!(harness.count("Open folder"), 3);
         harness.click("Open folder", 1);
         let about = About::test();
         assert_eq!(
             harness.actions,
             [Action::OpenFolder(about.thumbnails_dir.clone().unwrap())]
         );
+        // The temporary folder, since 2026-12-22.
+        harness.actions.clear();
+        harness.click("Open folder", 2);
+        assert_eq!(harness.actions, [Action::OpenFolder(about.temp_folder)]);
         harness.click("Copy path", 0);
         assert_eq!(harness.copied, [r"C:\Users\me\AppData\Roaming\Theia"]);
         harness.run(Vec::new());
         assert_eq!(
             (harness.count("Copied"), harness.count("Copy path")),
-            (1, 1)
+            (1, 2)
         );
         harness.session.leave_settings();
         assert_eq!(harness.session.about_copied, None);

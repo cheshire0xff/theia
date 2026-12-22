@@ -42,7 +42,8 @@ use crate::remembered::{self, Remembered};
 use crate::repaint_loop::{self, RepaintLoop};
 use crate::runs::Runs;
 use crate::scale_change;
-use crate::session::{Page, Session};
+use crate::session::{Page, Session, SettingsTab};
+use crate::temp_folder::{self, WriteTo};
 use crate::theme::{self, Accent, tone};
 use crate::thumbs::{self, Cache, Entry, Facts, Stamp};
 use crate::timings::{self, FrameParts, Timings};
@@ -249,6 +250,8 @@ struct Running {
     about: About,
     /// The thumbnail cache, for its size in About.
     thumb_cache: Arc<Cache>,
+    /// What the temporary folder holds, for About.
+    temp_usage: temp_folder::UsageCheck,
 }
 
 impl ApplicationHandler<AppEvent> for App {
@@ -298,12 +301,17 @@ impl ApplicationHandler<AppEvent> for App {
             _ => DEFAULT_SDR_WHITE_NITS,
         };
         info!(?screen, sdr_white_nits, "display");
+        // Without a cache folder, beside the temporary folder rather than in
+        // it, where files go after a week and About counts them as trials.
         let cache = Arc::new(Cache::new(
             dirs::cache_dir()
-                .unwrap_or_else(|| std::env::temp_dir().join("theia"))
+                .unwrap_or_else(|| std::env::temp_dir().join("theia-cache"))
                 .join("thumbnails"),
         ));
         trim_in_background(Arc::clone(&cache));
+        // Files from trying settings go after a week.
+        let temp_root = temp_folder::root();
+        temp_folder::clean_in_background(temp_root.clone());
         let about = About {
             build: Build::this(),
             reporter: Reporter::this(),
@@ -315,6 +323,8 @@ impl ApplicationHandler<AppEvent> for App {
             config_dir: dirs::config_dir(),
             thumbnails_dir: Some(cache.dir().to_owned()),
             thumbnails_size: None,
+            temp_folder: temp_root,
+            temp_usage: None,
         };
         info!(graphics = ?about.graphics, "graphics card");
         let thumb_cache = Arc::clone(&cache);
@@ -413,6 +423,7 @@ impl ApplicationHandler<AppEvent> for App {
             cli: crate::builtins::cli_program(),
             about,
             thumb_cache,
+            temp_usage: temp_folder::UsageCheck::default(),
         };
         if let Some(path) = self.options.open_at_start.take() {
             running.open(&path);
@@ -1154,6 +1165,10 @@ impl Running {
             .sdr_white_nits
             .filter(|_| self.display.hdr_enabled == Some(true));
         self.about.thumbnails_size = self.thumb_cache.size();
+        // Measured only while About shows it.
+        if self.session.page == Page::Settings && self.session.settings_tab == SettingsTab::About {
+            self.about.temp_usage = self.temp_usage.get(&self.about.temp_folder);
+        }
         let mut view = views::Frame {
             session: &mut self.session,
             library: &mut self.library,
@@ -1419,14 +1434,22 @@ impl Running {
                 tool,
                 input,
                 values,
+                write_to,
             } => {
                 if let Some(tool) = self.tools.tools.get(tool) {
                     if tool.asks() {
                         let values = tools::values_for(tool, &values);
-                        self.remembered
-                            .save_numbers(&remembered::tool_section(&tool.name), &values);
+                        self.remembered.save(
+                            &remembered::tool_section(&tool.name),
+                            &values,
+                            &[(WriteTo::KEY, write_to.text())],
+                        );
                     }
-                    match tools::prepare(tool, &input, &values) {
+                    // Only a tool with a dialog can be sent to the
+                    // temporary folder.
+                    let temp = (write_to == WriteTo::Temp && tool.asks())
+                        .then_some(self.about.temp_folder.as_path());
+                    match tools::prepare(tool, &input, &values, temp) {
                         Ok(prepared) => self.runs.start(prepared),
                         Err(why) => self.runs.not_started(&tool.name, &input, why),
                     }
@@ -1436,7 +1459,8 @@ impl Running {
                 plugin,
                 input,
                 values,
-            } => self.run_plugin(plugin, &input, &values),
+                write_to,
+            } => self.run_plugin(plugin, &input, &values, write_to),
             Action::StopRun(id) => self.runs.stop(id),
             Action::DismissRun(id) => self.runs.dismiss(id),
             Action::CompareRun(id) => {
@@ -1446,6 +1470,7 @@ impl Running {
                     self.request_wanted();
                 }
             }
+            Action::KeepRun(id) => self.runs.keep(id),
             Action::CopyRunOutput(id) => {
                 if let Some(printed) = self.runs.printed(id) {
                     self.egui_state.set_clipboard_text(printed);
@@ -1469,13 +1494,31 @@ impl Running {
     }
 
     /// Run one of Theia's own plugins on `input` (step 10b), remembering
-    /// the values for the next time.
-    fn run_plugin(&mut self, plugin: Plugin, input: &Path, values: &theia_plugins::Values) {
-        if !values.is_empty() {
-            self.remembered.save_numbers(plugin.section(), values);
-        }
-        let output = plugin.output(input, values);
-        if tools::same_file(&output, input) {
+    /// the values and where it writes for the next time. Into the
+    /// temporary folder, the run knows where its file would have gone next
+    /// to the image, for Keep.
+    fn run_plugin(
+        &mut self,
+        plugin: Plugin,
+        input: &Path,
+        values: &theia_plugins::Values,
+        write_to: WriteTo,
+    ) {
+        self.remembered
+            .save(plugin.section(), values, &[(WriteTo::KEY, write_to.text())]);
+        let next = plugin.output(input, values);
+        let (output, keep_to) = match write_to {
+            WriteTo::Next => (next, None),
+            WriteTo::Temp => (
+                temp_folder::redirect(&self.about.temp_folder, &next, input),
+                Some(next),
+            ),
+        };
+        if tools::same_file(&output, input)
+            || keep_to
+                .as_deref()
+                .is_some_and(|to| tools::same_file(to, input))
+        {
             self.runs.not_started(
                 plugin.name(),
                 input,
@@ -1485,7 +1528,8 @@ impl Running {
         }
         info!(plugin = plugin.name(), input = %input.display(), output = %output.display(), ?values, "converting");
         let work = plugin.work(input, &output, values);
-        self.runs.start_built_in(plugin.name(), input, output, work);
+        self.runs
+            .start_built_in(plugin.name(), input, output, keep_to, work);
     }
 
     /// Read the tools file again when it changed on disk, looking at most
@@ -1514,22 +1558,39 @@ impl Running {
     /// so Compare, Open and the library show the new file. Its folder is
     /// often not the library's, whose watch would catch it, and hdrshot
     /// gives the file its input's modified time, which hides the change.
+    ///
+    /// A file Keep moved next to its image is followed there by the
+    /// comparison and the images being stepped through, and both its
+    /// places are read again: the new one may have held an older file of
+    /// the same name.
     fn forget_written(&mut self) {
         let written = self.runs.take_written();
-        if written.is_empty() {
+        let kept = self.runs.take_kept();
+        if written.is_empty() && kept.is_empty() {
             return;
         }
         let mut forgot = false;
         for path in &written {
             info!(path = %path.display(), "a tool wrote it: read it again");
-            self.forget_thumbnail(path);
-            self.loader.forget_stored_thumbnail(path);
-            forgot |= self.images.remove(path).is_some();
-            self.image_used.remove(path);
+            forgot |= self.forget_file(path);
         }
-        if forgot {
+        for (from, to) in &kept {
+            self.session.moved(from, to);
+            forgot |= self.forget_file(from);
+            forgot |= self.forget_file(to);
+        }
+        if forgot || !kept.is_empty() {
             self.request_wanted();
         }
+    }
+
+    /// Forget what was read of a file and its thumbnail. Returns whether
+    /// the image itself was read.
+    fn forget_file(&mut self, path: &Path) -> bool {
+        self.forget_thumbnail(path);
+        self.loader.forget_stored_thumbnail(path);
+        self.image_used.remove(path);
+        self.images.remove(path).is_some()
     }
 
     /// Follow moves to the Recycle Bin: moved images leave the views and

@@ -124,6 +124,8 @@ struct Shooter {
     recycled: Option<Notice>,
     /// What Settings' About tab shows.
     about: About,
+    /// What the plugins' dialogs remember: where each writes.
+    remembered: crate::remembered::Remembered,
 }
 
 impl Shooter {
@@ -218,6 +220,7 @@ impl Shooter {
             runs: Vec::new(),
             recycled: None,
             about: About::test(),
+            remembered: Default::default(),
         })
     }
 
@@ -492,6 +495,7 @@ impl Shooter {
             let runs = &self.runs[..];
             let recycled = self.recycled.as_ref();
             let about = &self.about;
+            let remembered = &self.remembered;
             let (output_kind, peak_nits) = self.display;
             let mut panes = Vec::new();
             let mut thumb_draws = Vec::new();
@@ -532,6 +536,7 @@ impl Shooter {
                     runs,
                     recycled,
                     about,
+                    remembered,
                     ..Frame::test(&mut *session, &mut *library, thumbs)
                 };
                 views::show(ui, &mut frame);
@@ -1098,6 +1103,20 @@ unit = "%"
 note = "How much noise the model takes out; 0 keeps it all"
 
 [[tool]]
+name = "Enhance"
+command = "python enhance.py ${{input}}"
+
+[[tool.setting]]
+key = "strength"
+label = "Strength"
+default = 60
+min = 0
+max = 100
+step = 5
+unit = "%"
+note = "How much the model sharpens and cleans up"
+
+[[tool]]
 name = "SDR JPEG"
 command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
 "#,
@@ -1116,6 +1135,21 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         1.0,
         vec![key(Key::T), hover(1000.0, 140.0)],
     );
+    // SDR JPEG set to the temporary folder says so (approved on
+    // 2026-12-22).
+    shooter.remembered.save(
+        "sdr-jpeg",
+        &Default::default(),
+        &[(crate::temp_folder::WriteTo::KEY, "temp")],
+    );
+    shooter.shoot(
+        "tools-menu-temp",
+        &mut session,
+        size,
+        1.0,
+        vec![key(Key::T), hover(1000.0, 140.0)],
+    );
+    shooter.remembered = Default::default();
 
     // The plugin dialogs (steps 10b and 10c): SDR JPEG, Ultra HDR, SDR to
     // HDR, and a tool that asks.
@@ -1138,17 +1172,37 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         },
         texts: Default::default(),
         copied: false,
+        write_to: crate::temp_folder::WriteTo::Next,
     };
     use crate::builtins::Plugin;
     use crate::session::Target;
+    use crate::temp_folder::WriteTo;
     session.dialog = Some(dialog(Target::Plugin(Plugin::SdrJpeg)));
     shooter.shoot("plugin-sdr-jpeg", &mut session, size, 1.0, Vec::new());
+    // Write to (approved on 2026-12-22): the temporary folder.
+    session.dialog = Some(crate::session::Dialog {
+        write_to: WriteTo::Temp,
+        ..dialog(Target::Plugin(Plugin::SdrJpeg))
+    });
+    shooter.shoot("plugin-sdr-jpeg-temp", &mut session, size, 1.0, Vec::new());
     session.dialog = Some(dialog(Target::Plugin(Plugin::UltraHdr)));
     shooter.shoot("plugin-ultra-hdr", &mut session, size, 1.0, Vec::new());
     session.dialog = Some(dialog(Target::Plugin(Plugin::SdrToHdr)));
     shooter.shoot("plugin-sdr-to-hdr", &mut session, size, 1.0, Vec::new());
     session.dialog = Some(dialog(Target::Tool(upscale)));
     shooter.shoot("plugin-tool", &mut session, size, 1.0, Vec::new());
+    // A tool that names its own files can't go to the temporary folder.
+    let enhance = shooter
+        .tools
+        .tools
+        .iter()
+        .position(|tool| tool.name == "Enhance")
+        .unwrap();
+    session.dialog = Some(crate::session::Dialog {
+        values: shooter.tools.tools[enhance].page().defaults(),
+        ..dialog(Target::Tool(enhance))
+    });
+    shooter.shoot("plugin-tool-own-files", &mut session, size, 1.0, Vec::new());
     shooter.shoot(
         "plugin-tool-narrowest",
         &mut session,
@@ -1174,6 +1228,7 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         printed_any: true,
         end,
         built_in: false,
+        keep: None,
     }
     };
     shooter.runs = vec![
@@ -1207,6 +1262,26 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         ),
     ];
     shooter.shoot("tools-notices", &mut session, size, 1.0, Vec::new());
+    // Into the temporary folder: Keep, then Kept.
+    let trial = folder
+        .join("conversions-sdr-jpeg")
+        .join(format!("{stem} q95 white203 peak800.jpg"));
+    let in_temp = crate::temp_folder::redirect(&shooter.about.temp_folder, &trial, &input);
+    let keep = |state| crate::runs::Keep {
+        to: trial.clone(),
+        state,
+    };
+    shooter.runs = vec![
+        RunView {
+            keep: Some(keep(crate::runs::Keeping::Kept)),
+            ..run(5, "SDR JPEG", Some(trial.clone()), Some(End::Done))
+        },
+        RunView {
+            keep: Some(keep(crate::runs::Keeping::Ready)),
+            ..run(6, "SDR JPEG", Some(in_temp), Some(End::Done))
+        },
+    ];
+    shooter.shoot("tools-notices-temp", &mut session, size, 1.0, Vec::new());
     // In the library, they sit at the window's corner.
     shooter.fill_library();
     let mut library = shooter.library_session(&[]);
@@ -1278,6 +1353,7 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         surface: (SurfaceMode::Pq, wgpu::TextureFormat::Rgb10a2Unorm),
         config_dir: Some(PathBuf::from("/home/me/.config/theia")),
         thumbnails_dir: Some(PathBuf::from("/home/me/.cache/theia/thumbnails")),
+        temp_folder: PathBuf::from("/tmp/theia"),
         ..windows
     };
     shooter.shoot(

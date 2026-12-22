@@ -1,8 +1,10 @@
 //! What the plugins' dialogs remember (step 10b), in `plugins.toml` in the
 //! config folder: a section per plugin, such as `[sdr-jpeg]` with the
 //! values last chosen, and `["tool Upscale"]` for a tool of tools.toml
-//! that asks for settings. Sections Theia no longer reads, such as
-//! `[hdrshot]` with hdrshot's path from before step 10c, stay as they are.
+//! that asks for settings. Since 2026-12-22 a section also says where the
+//! plugin writes, as `write-to = 'temp'` for the temporary folder.
+//! Sections Theia no longer reads, such as `[hdrshot]` with hdrshot's path
+//! from before step 10c, stay as they are.
 //!
 //! The Python plugins of step 8d wrote the same file, the same way, so
 //! the values chosen in them carried over: the whole file is written again
@@ -97,11 +99,24 @@ impl Remembered {
             })
     }
 
-    /// Put `values` into `section`, keeping its other values and the other
-    /// sections, and write the file.
-    pub fn save_numbers(&mut self, section: &str, values: &Values) {
+    /// A text saved in `section`.
+    pub fn text(&self, section: &str, key: &str) -> Option<&str> {
+        self.section(section)?
+            .iter()
+            .find_map(|(name, value)| match value {
+                Value::Text(text) if name == key => Some(text.as_str()),
+                _ => None,
+            })
+    }
+
+    /// Put `values` and the `texts` into `section`, keeping its other
+    /// values and the other sections, and write the file once.
+    pub fn save(&mut self, section: &str, values: &Values, texts: &[(&str, &str)]) {
         for (key, value) in values {
             self.set(section, key, Value::Number(*value));
+        }
+        for (key, text) in texts {
+            self.set(section, key, Value::Text((*text).to_owned()));
         }
         self.write();
     }
@@ -255,10 +270,11 @@ fade = 0.5
         assert_eq!(remembered.number("sdr-jpeg", "look"), None);
         assert!(!remembered.changed());
 
-        remembered.save_numbers("sdr-jpeg", &Values::from([("quality".to_owned(), 90)]));
-        remembered.save_numbers(
+        remembered.save("sdr-jpeg", &Values::from([("quality".to_owned(), 90)]), &[]);
+        remembered.save(
             &tool_section("Upscale 2×"),
             &Values::from([("scale".to_owned(), 3)]),
+            &[],
         );
         let text = std::fs::read_to_string(&path).unwrap();
         assert_eq!(
@@ -278,11 +294,37 @@ fade = 0.5
         std::fs::write(&path, "[sdr-jpeg\n").unwrap();
         let mut broken = Remembered::load(path.clone());
         assert_eq!(broken.number("sdr-jpeg", "quality"), None);
-        broken.save_numbers("sdr-jpeg", &Values::from([("quality".to_owned(), 80)]));
+        broken.save("sdr-jpeg", &Values::from([("quality".to_owned(), 80)]), &[]);
         assert_eq!(
             Remembered::load(path.clone()).number("sdr-jpeg", "quality"),
             Some(80)
         );
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn where_a_plugin_writes_is_kept_beside_its_settings() {
+        let folder = std::env::temp_dir().join(format!("theia write-to {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(FILE_NAME);
+        let mut remembered = Remembered::load(path.clone());
+        remembered.save(
+            "sdr-jpeg",
+            &Values::from([("quality".to_owned(), 90)]),
+            &[("write-to", "temp")],
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            text.ends_with("[sdr-jpeg]\nquality = 90\nwrite-to = 'temp'\n"),
+            "{text}"
+        );
+        let again = Remembered::load(path.clone());
+        assert_eq!(again.text("sdr-jpeg", "write-to"), Some("temp"));
+        assert_eq!(again.number("sdr-jpeg", "quality"), Some(90));
+        // Each kind is read only as itself.
+        assert_eq!(again.number("sdr-jpeg", "write-to"), None);
+        assert_eq!(again.text("sdr-jpeg", "quality"), None);
         let _ = std::fs::remove_dir_all(&folder);
     }
 }

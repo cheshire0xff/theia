@@ -194,6 +194,9 @@ body{margin:0}
           <sc-if value="{{runDone}}" hint-placeholder-val="{{false}}">
             <div style="display: flex; align-items: center; gap: 8px">
               <a href="CompareSplit.dc.html" title="Mark the image and its output, and compare them" style="height: 34px; box-sizing: border-box; padding: 0 16px; border-radius: 4px; background: #40acff; color: #0b0b0b; font-weight: 600; text-decoration: none; display: flex; align-items: center">Compare</a>
+              <sc-if value="{{run.keeps}}" hint-placeholder-val="{{false}}">
+                <button type="button" onClick="{{keepRun}}" aria-disabled="{{run.keptState}}" title="{{run.keepHint}}" style="height: 34px; padding: 0 8px; border: 0; background: transparent; color: {{run.keepColor}}; font: inherit; cursor: {{run.keepCursor}}">{{run.keepLabel}}</button>
+              </sc-if>
               <button type="button" title="Open the output here" style="height: 34px; padding: 0 8px; border: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Open</button>
               <button type="button" title="Show the output in its folder" style="height: 34px; padding: 0 8px; border: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">Show in Explorer</button>
             </div>
@@ -657,9 +660,25 @@ body{margin:0}
           </div>
         </sc-for>
 
+        <sc-if value="{{dialog.choosing}}" hint-placeholder-val="{{false}}">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <div style="display: flex; align-items: center; gap: 12px">
+              <span id="write-to-label" style="flex-grow: 1">Write to</span>
+              <div role="group" aria-labelledby="write-to-label" style="display: flex; gap: 4px">
+                <sc-for list="{{dialog.places}}" as="pl" hint-placeholder-count="2">
+                  <button type="button" aria-pressed="{{pl.pressed}}" aria-disabled="{{pl.disabled}}" onClick="{{pl.pick}}" title="{{pl.hint}}" style="height: 26px; box-sizing: border-box; padding: 0 10px; border-radius: 4px; border: 1px solid {{pl.border}}; background: {{pl.bg}}; color: {{pl.color}}; font: inherit; font-size: 13px; font-weight: {{pl.weight}}; cursor: {{pl.cursor}}">{{pl.label}}</button>
+                </sc-for>
+              </div>
+            </div>
+            <span style="font-size: 13px; color: #c4c4c4; line-height: 18px">{{dialog.placeNote}}</span>
+          </div>
+        </sc-if>
+
         <div style="padding: 10px 12px; border-radius: 4px; background: #151515; display: flex; flex-direction: column; gap: 4px">
-          <span style="font-size: 13px; color: #c4c4c4">{{dialog.writes}}</span>
-          <span title="{{dialog.outputFull}}" style="font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; line-height: 18px; overflow-wrap: anywhere">{{dialog.outputName}}</span>
+          <span style="font-size: 13px; color: #c4c4c4; overflow-wrap: anywhere">{{dialog.writes}}</span>
+          <sc-if value="{{dialog.hasOutput}}" hint-placeholder-val="{{true}}">
+            <span title="{{dialog.outputFull}}" style="font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: 13px; line-height: 18px; overflow-wrap: anywhere">{{dialog.outputName}}</span>
+          </sc-if>
           <sc-if value="{{dialog.exists}}" hint-placeholder-val="{{false}}">
             <span style="font-size: 13px; color: #c4c4c4">Already there, from an earlier run: {{dialog.action}} writes it again.</span>
           </sc-if>
@@ -686,7 +705,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"detailsOpen":{"editor":"boolean","default":false},"marked":{"editor":"int","default":0,"min":0,"max":8},"image":{"editor":"int","default":0,"min":0,"max":3},"tab":{"editor":"enum","options":["Inspect","Image","Viewing"],"default":"Inspect"},"tools":{"editor":"enum","options":["none","menu","running","done","failed","sdr-jpeg","ultra-hdr","no-hdrshot","upscale"],"default":"none"},"builtIns":{"editor":"boolean","default":false},"sdrOn":{"editor":"boolean","default":false},"sdrLook":{"editor":"enum","options":["Tone curve","Clip"],"default":"Tone curve"},"bar":{"editor":"enum","options":["now","calm"],"default":"now"},"trash":{"editor":"enum","options":["off","on","moved"],"default":"on"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"detailsOpen":{"editor":"boolean","default":false},"marked":{"editor":"int","default":0,"min":0,"max":8},"image":{"editor":"int","default":0,"min":0,"max":3},"tab":{"editor":"enum","options":["Inspect","Image","Viewing"],"default":"Inspect"},"tools":{"editor":"enum","options":["none","menu","running","done","failed","sdr-jpeg","ultra-hdr","no-hdrshot","upscale","enhance"],"default":"none"},"builtIns":{"editor":"boolean","default":false},"sdrOn":{"editor":"boolean","default":false},"sdrLook":{"editor":"enum","options":["Tone curve","Clip"],"default":"Tone curve"},"bar":{"editor":"enum","options":["now","calm"],"default":"now"},"trash":{"editor":"enum","options":["off","on","moved"],"default":"on"},"writeTo":{"editor":"enum","options":["none","next","temp"],"default":"none"},"ran":{"editor":"enum","options":["tool","sdr-jpeg"],"default":"tool"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const accent = '#40acff';
@@ -1047,6 +1066,18 @@ class Component extends DCLogic {
     const folder = 'D:\\Pictures\\NVIDIA\\Cyberpunk 2077\\';
     const fileStem = raw.name.replace(/\.[^.]+$/, '');
     const builtIns = this.props.builtIns ?? false;
+    // Write to (approved on 2026-12-22): a plugin writes next to the image, as approved on 2026-12-12, or into a
+    // temporary folder, for trying settings. Each plugin and tool keeps its own choice in plugins.toml. writeTo
+    // sets SDR JPEG's choice here; none is the dialog as approved, without the choice.
+    const writeToMode = this.props.writeTo ?? 'none';
+    const choosing = writeToMode !== 'none';
+    const placeChosen = this.state.place ?? {};
+    const placeOf = (kind) => placeChosen[kind] ?? (kind === 'sdr-jpeg' ? writeToMode : 'next');
+    const inTemp = (kind) => choosing && placeOf(kind) === 'temp';
+    // Theia's folder in the system's temporary folder, then the image's folder's name, so that images of the
+    // same name from folders with different names don't meet. Under it, the same folder as next to the image.
+    const tempDir = 'C:\\Users\\fanta\\AppData\\Local\\Temp\\Theia\\Cyberpunk 2077\\';
+    const tempShown = 'Temp\\Theia\\Cyberpunk 2077\\';
     const tools = [
       { name: 'Ultra HDR to share', dir: 'conversions-ultra-hdr', ext: 'jpg' },
       { name: 'AVIF to keep', dir: 'conversions-avif', ext: 'avif' },
@@ -1068,7 +1099,7 @@ class Component extends DCLogic {
       name: t.name,
       key: String(i + firstKey),
       detached: !!t.detached,
-      where: t.detached ? 'Opens in its own window' : 'Writes to ' + t.dir + '\\',
+      where: t.detached ? 'Opens in its own window' : t.dialog && inTemp(t.dialog) ? 'Writes to the temporary folder' : 'Writes to ' + t.dir + '\\',
       hint: (t.detached ? 'Starts it and leaves it running' : t.dialog ? 'Choose its settings, then run it' : outputOf(t)) + ' (' + (i + firstKey) + ')',
       // The pointer is on the first row.
       bg: i === 0 && !builtIns ? accentFill : 'transparent',
@@ -1080,8 +1111,9 @@ class Component extends DCLogic {
     ].map((p, i) => ({
       name: p.name,
       key: String(i + 1),
-      where: 'Writes to ' + p.dir + '\\',
-      hint: 'Choose its settings, then convert (' + (i + 1) + ')',
+      // A plugin set to the temporary folder says so here, so the choice is never a surprise.
+      where: inTemp(p.dialog) ? 'Writes to the temporary folder' : 'Writes to ' + p.dir + '\\',
+      hint: 'Choose its settings, then convert' + (inTemp(p.dialog) ? ' into the temporary folder' : '') + ' (' + (i + 1) + ')',
       bg: i === 0 ? accentFill : 'transparent',
       run: () => this.setState({ tools: p.dialog })
     }));
@@ -1128,6 +1160,15 @@ class Component extends DCLogic {
           { key: 'denoise', flag: '--denoise', label: 'Denoise', unit: '%', min: 0, max: 100, step: 5, start: 50, note: 'How much noise the model takes out; 0 keeps it all' }
         ],
         label: (v) => 'x' + v.scale
+      },
+      // A tools.toml tool with a setting and no output: it names the files it writes in its result file
+      // (THEIA_RESULT), so they go where its command puts them, and Theia can't send them elsewhere.
+      enhance: {
+        title: 'Enhance', action: 'Run', dir: 'enhanced', ext: 'png', tool: true, ownFiles: true, line: 'pass 2 of 3',
+        fields: [
+          { key: 'strength', flag: '--strength', label: 'Strength', unit: '%', min: 0, max: 100, step: 5, start: 60, note: 'How much the model sharpens and cleans up' }
+        ],
+        label: () => ''
       }
     };
     const dialogKind = plugins[toolsState] ? toolsState : null;
@@ -1173,7 +1214,32 @@ class Component extends DCLogic {
         }
       };
     }) : [];
-    const outName = def ? fileStem + ' ' + def.label(values) + '.' + def.ext : '';
+    const outName = def && !def.ownFiles ? fileStem + ' ' + def.label(values) + '.' + def.ext : '';
+    // Write to: two buttons in the style of Highlights in SDR (Viewing tab), and a note under them that says
+    // what each is for. A tool that names its own files can't be moved, so its buttons are greyed, with why.
+    const placeBlocked = !!def?.ownFiles;
+    const places = def ? [
+      ['next', 'Next to the image', 'Into ' + (def.dir ?? 'its folder') + '\\, next to the image'],
+      ['temp', 'Temporary folder', 'Into Temp\\Theia\\, for trying settings']
+    ].map(([key, label, hint]) => {
+      const on = !placeBlocked && placeOf(dialogKind) === key;
+      return {
+        label,
+        hint: placeBlocked ? def.title + ' writes its files where its command puts them' : hint,
+        pressed: on ? 'true' : 'false',
+        disabled: placeBlocked ? 'true' : 'false',
+        border: on ? accent : '#2b2b2b',
+        bg: on ? accentFill : 'transparent',
+        color: placeBlocked ? '#6a6a6a' : on ? accent : '#ffffff',
+        weight: on ? 600 : 400,
+        cursor: placeBlocked ? 'default' : 'pointer',
+        pick: () => { if (!placeBlocked) this.setState({ place: { ...placeChosen, [dialogKind]: key } }); }
+      };
+    }) : [];
+    const placeNote = !def ? ''
+      : placeBlocked ? def.title + ' names its own files, so they go where its command puts them.'
+      : placeOf(dialogKind) === 'temp' ? "For trying settings: Theia deletes files here after a week. Keep, on the notice when it's done, moves one next to the image."
+      : 'For files to keep: a folder of its own, next to the image.';
     const missing = def?.program === 'missing';
     const copyCommand = def?.cli
       ? ['theia-cli', def.cli, ...def.fields.map((f) => f.flag + ' ' + values[f.key]), '"' + folder + raw.name + '"'].join(' ')
@@ -1190,10 +1256,15 @@ class Component extends DCLogic {
         ? "hdrshot-cli isn't on PATH. Give its full path, or put it on PATH; Theia keeps it for every plugin that runs hdrshot."
         : 'Found on PATH. This hdrshot has gain map settings, so they are below.',
       fields: fieldRows,
-      writes: 'Writes to ' + def.dir + '\\',
+      writes: def.ownFiles ? 'Runs on the image; it names no output.' : 'Writes to ' + (inTemp(dialogKind) ? tempShown : '') + def.dir + '\\',
+      hasOutput: !def.ownFiles,
       outputName: outName,
-      outputFull: folder + def.dir + '\\' + outName,
-      exists: !!def.exists && def.exists(values),
+      outputFull: (inTemp(dialogKind) ? tempDir : folder) + def.dir + '\\' + outName,
+      // The temporary folder holds no file from an earlier run at these settings.
+      exists: !!def.exists && def.exists(values) && !inTemp(dialogKind),
+      choosing,
+      places,
+      placeNote,
       isTool: !!def.tool,
       adds: def.fields.map((f) => f.flag + ' ' + values[f.key]).join(' '),
       copies: !!def.cli,
@@ -1208,18 +1279,39 @@ class Component extends DCLogic {
       actionHint: missing ? "Give hdrshot's path first" : def.action + ' (Enter)'
     } : {};
 
-    const runPlugin = this.state.runPlugin ? plugins[this.state.runPlugin] : null;
+    // ran shows a plugin's run on the notice, as if it had just been converted, rather than a tool's.
+    const runKind = this.state.runPlugin
+      ?? (this.state.runTool === undefined && (this.props.ran ?? 'tool') === 'sdr-jpeg' ? 'sdr-jpeg' : undefined);
+    const runPlugin = runKind ? plugins[runKind] : null;
     const runName = runPlugin ? runPlugin.title : runT.name;
-    const runOut = runPlugin
-      ? runPlugin.dir + '\\' + fileStem + ' ' + runPlugin.label(valuesOf(this.state.runPlugin)) + '.' + runPlugin.ext
-      : runT.dir + '\\' + fileStem + '.' + runT.ext;
+    // A tool that names its own files (Enhance) has no settings in its file names: it wrote the one it named.
+    const runFile = runPlugin
+      ? [fileStem, runPlugin.label(valuesOf(runKind))].filter(Boolean).join(' ') + '.' + runPlugin.ext
+      : fileStem + '.' + runT.ext;
+    const runOut = (runPlugin ? runPlugin.dir : runT.dir) + '\\' + runFile;
+    // A plugin's file in the temporary folder: Keep moves it next to the image, under the same name, and then
+    // Compare, Open and Show in Explorer follow it there.
+    const runInTemp = !!runPlugin && (this.state.runTemp ?? inTemp(runKind));
+    const kept = runInTemp && (this.state.kept ?? false);
+    const runTemp = runInTemp && !kept;
     const pythonPath = (folder + raw.name).replace(/\\/g, '\\\\');
     const run = {
       title: toolsState === 'done' ? runName + ': done in 2.4 s'
         : toolsState === 'failed' ? runName + ' failed with exit code 1'
         : runName,
-      detail: toolsState === 'done' ? runOut : raw.name,
-      full: toolsState === 'done' ? folder + runOut : folder + raw.name,
+      detail: toolsState !== 'done' ? raw.name
+        : runTemp ? 'In the temporary folder: ' + runFile
+        : kept ? 'Kept next to the image: ' + runOut
+        : runOut,
+      full: toolsState === 'done' ? (runTemp ? tempDir : folder) + runOut : folder + raw.name,
+      // Keep stays where it was once pressed, as Kept, so the buttons beside it don't move.
+      keeps: toolsState === 'done' && runInTemp,
+      keepLabel: kept ? 'Kept' : 'Keep',
+      keptState: kept ? 'true' : 'false',
+      keepColor: kept ? '#c4c4c4' : accent,
+      keepCursor: kept ? 'default' : 'pointer',
+      keepHint: kept ? 'Moved next to the image, into ' + runPlugin.dir + '\\'
+        : runInTemp ? 'Move it next to the image, into ' + runPlugin.dir + '\\ (K)' : '',
       time: '0:12',
       line: runPlugin ? runPlugin.line : 'tile 14 of 40',
       errors: 'Traceback (most recent call last):\n  File "C:\\Scripts\\upscale.py", line 18, in <module>\n    image = Image.open(sys.argv[1])\n'
@@ -1349,8 +1441,9 @@ class Component extends DCLogic {
       },
       runDialog: () => {
         if (missing) return;
-        this.setState({ tools: 'running', runPlugin: dialogKind === 'no-hdrshot' ? 'ultra-hdr' : dialogKind, copied: false, texts: {} });
+        this.setState({ tools: 'running', runPlugin: dialogKind === 'no-hdrshot' ? 'ultra-hdr' : dialogKind, runTemp: inTemp(dialogKind), kept: false, copied: false, texts: {} });
       },
+      keepRun: () => { if (runInTemp) this.setState({ kept: true }); },
       menuOpen,
       toggleTools: () => this.setState({ tools: menuOpen ? 'none' : 'menu' }),
       toolsPressed: menuOpen ? 'true' : 'false',

@@ -28,6 +28,7 @@ mod scale_change;
 #[cfg(test)]
 mod screenshots;
 mod session;
+mod temp_folder;
 mod theme;
 mod thumbs;
 mod timings;

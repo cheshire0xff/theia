@@ -21,6 +21,10 @@
 //! their own rather than a program: their stages show as the last line,
 //! Stop ends them at their next check, and they end Done once their file
 //! is written.
+//!
+//! A run that wrote into the temporary folder (since 2026-12-22) knows
+//! where its file would have gone next to the image, and Keep moves it
+//! there, on a thread of its own; then the run's output is that file.
 
 use std::collections::VecDeque;
 use std::io::Read;
@@ -93,6 +97,31 @@ pub struct RunView {
     pub end: Option<End>,
     /// Theia's own plugin, not a program.
     pub built_in: bool,
+    /// For a run that writes into the temporary folder: what Keep does.
+    pub keep: Option<Keep>,
+}
+
+/// What Keep does for a run that wrote into the temporary folder.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Keep {
+    /// Next to the image, where its file would have gone, and where Keep
+    /// moves it.
+    pub to: PathBuf,
+    pub state: Keeping,
+}
+
+/// How far Keep got.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Keeping {
+    /// Not pressed yet.
+    #[default]
+    Ready,
+    /// The file is being moved.
+    Moving,
+    /// Moved next to the image: the run's output is there now.
+    Kept,
+    /// The move failed, and why. Keep can be pressed again.
+    Failed(String),
 }
 
 #[derive(Default)]
@@ -112,6 +141,8 @@ struct Shared {
     dirty: bool,
     /// The streams still being read.
     reading: usize,
+    /// Keep's move of the output, for a run in the temporary folder.
+    keeping: Keeping,
 }
 
 impl Shared {
@@ -138,21 +169,41 @@ struct Run {
     told: bool,
     /// A built-in plugin's stop: its work checks it as it goes.
     stop: Option<Arc<AtomicBool>>,
+    /// Where Keep moves an output in the temporary folder.
+    keep_to: Option<PathBuf>,
 }
 
 impl Run {
-    /// The files the tool said it wrote, or else its output. Takes the
-    /// run's state already locked, so it matches the end read with it.
+    /// The files the tool said it wrote, or else its output; once kept,
+    /// where Keep moved it. Takes the run's state already locked, so it
+    /// matches the end read with it.
     fn outputs(&self, state: &Shared) -> Vec<PathBuf> {
+        if state.keeping == Keeping::Kept
+            && let Some(kept) = &self.keep_to
+        {
+            return vec![kept.clone()];
+        }
         if state.reported.is_empty() {
             self.output.iter().cloned().collect()
         } else {
             state.reported.clone()
         }
     }
+
+    /// What Keep moves: its output in the temporary folder, and where to.
+    /// Not when the tool said it wrote other files, which Keep wouldn't
+    /// move.
+    fn keeps(&self, state: &Shared) -> Option<(&Path, &Path)> {
+        let (output, to) = (self.output.as_deref()?, self.keep_to.as_deref()?);
+        state
+            .reported
+            .iter()
+            .all(|reported| reported == output)
+            .then_some((output, to))
+    }
 }
 
-fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
     shared
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -165,6 +216,11 @@ pub struct Runs {
     runs: Vec<Run>,
     next_id: u64,
     wake: Wake,
+    /// The files Keep moved that the app hasn't followed yet: from the
+    /// temporary folder, and to their place next to the image. They wait
+    /// here rather than on their run, so closing a notice while its file
+    /// moves doesn't lose the move.
+    kept: Arc<Mutex<Vec<(PathBuf, PathBuf)>>>,
 }
 
 impl Runs {
@@ -174,6 +230,7 @@ impl Runs {
             runs: Vec::new(),
             next_id: 1,
             wake,
+            kept: Arc::default(),
         }
     }
 
@@ -198,6 +255,7 @@ impl Runs {
             shared: Arc::clone(&shared),
             told: false,
             stop: None,
+            keep_to: prepared.keep_to.clone(),
         };
         if let Err(error) = start_run(&prepared, run.started, shared, Arc::clone(&self.wake)) {
             let mut state = lock(&run.shared);
@@ -226,12 +284,21 @@ impl Runs {
             shared: Arc::new(Mutex::new(shared)),
             told: true,
             stop: None,
+            keep_to: None,
         });
     }
 
     /// Run a built-in plugin's `work` on `input`, which writes `output`.
-    /// Its notice follows it as a tool's does.
-    pub fn start_built_in(&mut self, name: &str, input: &Path, output: PathBuf, work: Work) {
+    /// Its notice follows it as a tool's does. `keep_to` is where Keep
+    /// moves an output in the temporary folder.
+    pub fn start_built_in(
+        &mut self,
+        name: &str,
+        input: &Path,
+        output: PathBuf,
+        keep_to: Option<PathBuf>,
+        work: Work,
+    ) {
         let id = self.next_id;
         self.next_id += 1;
         let shared = Arc::new(Mutex::new(Shared::default()));
@@ -245,6 +312,7 @@ impl Runs {
             shared: Arc::clone(&shared),
             told: false,
             stop: Some(Arc::clone(&stop)),
+            keep_to,
         };
         let started = run.started;
         let wake = Arc::clone(&self.wake);
@@ -343,6 +411,62 @@ impl Runs {
         Some((run.input.clone(), output))
     }
 
+    /// Keep: move the run's file from the temporary folder to where it
+    /// would have gone next to the image, on a thread of its own. Only once
+    /// the run is done, and not while it moves or once it has moved.
+    pub fn keep(&mut self, id: u64) {
+        let Some(run) = self.runs.iter().find(|run| run.id == id) else {
+            return;
+        };
+        let mut state = lock(&run.shared);
+        let Some((from, to)) = run
+            .keeps(&state)
+            .map(|(from, to)| (from.to_owned(), to.to_owned()))
+        else {
+            return;
+        };
+        if state.end != Some(End::Done) || matches!(state.keeping, Keeping::Moving | Keeping::Kept)
+        {
+            return;
+        }
+        state.keeping = Keeping::Moving;
+        drop(state);
+        let shared = Arc::clone(&run.shared);
+        let kept = Arc::clone(&self.kept);
+        let wake = Arc::clone(&self.wake);
+        let thread = std::thread::Builder::new()
+            .name("theia-keep".to_owned())
+            .spawn(move || {
+                let keeping = match crate::temp_folder::move_file(&from, &to) {
+                    Ok(()) => {
+                        info!(from = %from.display(), to = %to.display(), "kept");
+                        // Before the run says Kept, so the move is there for
+                        // whoever sees it kept.
+                        lock(&kept).push((from, to));
+                        Keeping::Kept
+                    }
+                    Err(error) => {
+                        warn!(from = %from.display(), to = %to.display(), %error, "couldn't keep it");
+                        Keeping::Failed(error.to_string())
+                    }
+                };
+                lock(&shared).keeping = keeping;
+                wake();
+            });
+        if let Err(error) = thread {
+            lock(&run.shared).keeping =
+                Keeping::Failed(format!("Couldn't start moving it: {error}"));
+        }
+    }
+
+    /// The files Keep moved since last asked, each once, from the
+    /// temporary folder and to their place next to the image, so the views
+    /// and the caches follow them. Moves whose notice was closed meanwhile
+    /// count too.
+    pub fn take_kept(&self) -> Vec<(PathBuf, PathBuf)> {
+        std::mem::take(&mut *lock(&self.kept))
+    }
+
     pub fn views(&self) -> Vec<RunView> {
         self.runs
             .iter()
@@ -360,6 +484,10 @@ impl Runs {
                     printed_any: !state.printed.is_empty(),
                     end: state.end.clone(),
                     built_in: run.stop.is_some(),
+                    keep: run.keeps(&state).map(|(_, to)| Keep {
+                        to: to.to_owned(),
+                        state: state.keeping.clone(),
+                    }),
                 }
             })
             .collect()
@@ -1076,6 +1204,7 @@ mod tests {
             args: vec![OsString::from(flag), OsString::from(script)],
             input: std::env::temp_dir().join("theia-tests-input.png"),
             output,
+            keep_to: None,
             detached: false,
         }
     }
@@ -1128,6 +1257,7 @@ mod tests {
             "SDR JPEG",
             &input,
             output.clone(),
+            None,
             Box::new(move |job| {
                 job.say("Tone mapping");
                 std::fs::write(&written, b"jpeg").unwrap();
@@ -1147,6 +1277,7 @@ mod tests {
             "SDR JPEG",
             &input,
             output.clone(),
+            None,
             Box::new(|job| {
                 loop {
                     job.check()?;
@@ -1163,6 +1294,7 @@ mod tests {
             "Ultra HDR",
             &input,
             output.clone(),
+            None,
             Box::new(|_| {
                 Err(theia_plugins::Error::Write(
                     "Couldn't write the file: no space left".to_owned(),
@@ -1181,6 +1313,7 @@ mod tests {
             "SDR JPEG",
             &input,
             output.clone(),
+            None,
             Box::new(|_| Err(theia_plugins::Error::NotHdr)),
         );
         let id = runs.views().last().unwrap().id;
@@ -1194,6 +1327,7 @@ mod tests {
             "SDR to HDR",
             &input,
             output.clone(),
+            None,
             Box::new(|_| Err(theia_plugins::Error::NotSdr)),
         );
         let id = runs.views().last().unwrap().id;
@@ -1204,6 +1338,149 @@ mod tests {
             ))
         );
         assert!(runs.take_written().is_empty());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Wait until Keep has ended for run `id`, moved or not.
+    fn keep_of(runs: &Runs, id: u64) -> Keep {
+        let started = Instant::now();
+        loop {
+            let view = runs.views().into_iter().find(|view| view.id == id).unwrap();
+            let keep = view.keep.unwrap();
+            if keep.state != Keeping::Moving {
+                return keep;
+            }
+            assert!(started.elapsed() < Duration::from_secs(20), "it moved");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// A run in the temporary folder: Keep moves its file next to the
+    /// image, and then the run's output is there.
+    #[test]
+    fn keep_moves_a_runs_file_next_to_the_image() {
+        let folder = std::env::temp_dir().join(format!("theia keep {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let input = folder.join("Game").join("a.jxr");
+        let trial = folder
+            .join("temp")
+            .join("Game")
+            .join("conversions-sdr-jpeg")
+            .join("a q95.jpg");
+        let kept = folder
+            .join("Game")
+            .join("conversions-sdr-jpeg")
+            .join("a q95.jpg");
+        let mut runs = runs();
+        let written = trial.clone();
+        runs.start_built_in(
+            "SDR JPEG",
+            &input,
+            trial.clone(),
+            Some(kept.clone()),
+            Box::new(move |_| {
+                std::fs::create_dir_all(written.parent().unwrap()).unwrap();
+                std::fs::write(&written, b"jpeg").unwrap();
+                Ok(())
+            }),
+        );
+        let id = runs.views().last().unwrap().id;
+        let view = end_of(&runs, id);
+        assert_eq!(
+            view.keep,
+            Some(Keep {
+                to: kept.clone(),
+                state: Keeping::Ready
+            })
+        );
+        assert_eq!(view.output.as_deref(), Some(trial.as_path()));
+        assert!(runs.take_kept().is_empty());
+
+        runs.keep(id);
+        assert_eq!(keep_of(&runs, id).state, Keeping::Kept);
+        let view = runs.views().pop().unwrap();
+        assert_eq!(view.output.as_deref(), Some(kept.as_path()));
+        assert_eq!(runs.paths(id), Some((input.clone(), Some(kept.clone()))));
+        assert!(!trial.exists());
+        assert_eq!(std::fs::read(&kept).unwrap(), b"jpeg");
+        assert_eq!(runs.take_kept(), [(trial.clone(), kept.clone())]);
+        assert!(runs.take_kept().is_empty(), "each move once");
+        // Kept stays kept.
+        runs.keep(id);
+        assert_eq!(keep_of(&runs, id).state, Keeping::Kept);
+
+        // A file that has gone can't be kept: the notice says why, and Keep
+        // can be pressed again.
+        runs.start_built_in(
+            "SDR JPEG",
+            &input,
+            trial.clone(),
+            Some(kept.clone()),
+            Box::new(|_| Ok(())),
+        );
+        let id = runs.views().last().unwrap().id;
+        end_of(&runs, id);
+        runs.keep(id);
+        assert!(matches!(keep_of(&runs, id).state, Keeping::Failed(_)));
+        assert!(runs.take_kept().is_empty());
+
+        // A run next to the image has no Keep.
+        runs.start_built_in("SDR JPEG", &input, kept.clone(), None, Box::new(|_| Ok(())));
+        let id = runs.views().last().unwrap().id;
+        assert_eq!(end_of(&runs, id).keep, None);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Closing a notice while Keep moves its file doesn't lose the move:
+    /// the app still follows it.
+    #[test]
+    fn a_move_is_followed_after_its_notice_is_closed() {
+        let folder = std::env::temp_dir().join(format!("theia keep closed {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let input = folder.join("Game").join("a.jxr");
+        let trial = folder
+            .join("temp")
+            .join("Game")
+            .join("conversions-sdr-jpeg")
+            .join("a q95.jpg");
+        let kept = folder
+            .join("Game")
+            .join("conversions-sdr-jpeg")
+            .join("a q95.jpg");
+        let mut runs = runs();
+        let written = trial.clone();
+        runs.start_built_in(
+            "SDR JPEG",
+            &input,
+            trial.clone(),
+            Some(kept.clone()),
+            Box::new(move |_| {
+                std::fs::create_dir_all(written.parent().unwrap()).unwrap();
+                std::fs::write(&written, b"jpeg").unwrap();
+                Ok(())
+            }),
+        );
+        let id = runs.views().last().unwrap().id;
+        end_of(&runs, id);
+        runs.keep(id);
+        runs.dismiss(id);
+        assert!(runs.views().is_empty());
+        let started = Instant::now();
+        let moved = loop {
+            let moved = runs.take_kept();
+            if !moved.is_empty() {
+                break moved;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "the move is told"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(moved, [(trial.clone(), kept.clone())]);
+        assert!(runs.take_kept().is_empty(), "each move once");
+        assert!(!trial.exists());
+        assert_eq!(std::fs::read(&kept).unwrap(), b"jpeg");
         let _ = std::fs::remove_dir_all(&folder);
     }
 

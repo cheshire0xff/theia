@@ -166,18 +166,21 @@ pub enum Action {
     /// Show files or folders in the file manager, selected.
     ShowInExplorer(Vec<PathBuf>),
     /// Run a tool, by its place in the tools file, on an image, at the
-    /// values of its settings (none for a tool that asks for none).
+    /// values of its settings (none for a tool that asks for none), next to
+    /// the image or into the temporary folder.
     RunTool {
         tool: usize,
         input: PathBuf,
         values: theia_plugins::Values,
+        write_to: crate::temp_folder::WriteTo,
     },
     /// Run one of Theia's own plugins on an image, at these values (step
-    /// 10b).
+    /// 10b), next to the image or into the temporary folder.
     RunPlugin {
         plugin: crate::builtins::Plugin,
         input: PathBuf,
         values: theia_plugins::Values,
+        write_to: crate::temp_folder::WriteTo,
     },
     /// End a run's tool.
     StopRun(u64),
@@ -185,6 +188,8 @@ pub enum Action {
     DismissRun(u64),
     /// Compare a run's image with its output.
     CompareRun(u64),
+    /// Keep: move a run's file from the temporary folder next to its image.
+    KeepRun(u64),
     /// Copy all a run's tool printed.
     CopyRunOutput(u64),
     /// Open an image in the image view, such as a tool's output.
