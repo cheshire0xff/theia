@@ -316,9 +316,6 @@ Left from phase 1 (2026-12-12). None blocked it.
 * **The window icon on Wayland.** winit 0.30 ignores it there. winit 0.31
   sends it through `xdg-toplevel-icon-v1` (winit PR 4288), so this also
   waits for egui to move to winit 0.31.
-* **The image view's top bar in narrow windows.** It overlaps below 820
-  points and again from 920 to about 950, where the tabs get their words
-  back. What a narrow bar leaves out needs a mockup.
 * **HDR on other Linux setups.** Only KWin with NVIDIA's driver was
   tried. Other compositors' handling of the PQ reference white, and
   Mesa's drivers, are untried.
@@ -359,8 +356,8 @@ Opened since:
   2026-12-22).** Write to is in the dialog, and a tool that runs at once
   has none. Nor can a tool with no `output`, a detached one, or one
   whose command doesn't use `${output}`: Theia can't move what they
-  write. A switch for the whole Tools menu would cover the first kind;
-  it needs a mockup.
+  write. A switch for all the tools in the ⋯ menu would cover the first
+  kind; it needs a mockup.
 * **The temporary folder on Linux is in `/tmp` (FR-7.6).** Many
   distributions put `/tmp` on tmpfs, so files tried there take memory
   until Theia deletes them or the machine restarts. And every account

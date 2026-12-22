@@ -1,5 +1,5 @@
 //! Theia's own plugins in the viewer (FR-7.5, step 10b): SDR JPEG, Ultra
-//! HDR and SDR to HDR, first in the Tools menu. Each asks for its
+//! HDR and SDR to HDR, above the tools in the menus. Each asks for its
 //! settings in a dialog (views/dialog.rs) and runs on a worker thread
 //! (runs.rs); the work itself is `theia-plugins`', which `theia-cli` runs
 //! too. This holds what the dialog needs from outside the window: the
@@ -22,7 +22,7 @@ pub enum Plugin {
 }
 
 impl Plugin {
-    /// In the Tools menu's order, numbered 1 to 3.
+    /// In the menus' order, numbered 1 to 3.
     pub const ALL: [Self; 3] = [Self::SdrJpeg, Self::UltraHdr, Self::SdrToHdr];
 
     pub const fn name(self) -> &'static str {

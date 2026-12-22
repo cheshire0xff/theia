@@ -126,6 +126,8 @@ struct Shooter {
     about: About,
     /// What the plugins' dialogs remember: where each writes.
     remembered: crate::remembered::Remembered,
+    /// Inter in place of Segoe UI, as on Linux.
+    inter: bool,
 }
 
 impl Shooter {
@@ -221,6 +223,7 @@ impl Shooter {
             recycled: None,
             about: About::test(),
             remembered: Default::default(),
+            inter: false,
         })
     }
 
@@ -435,6 +438,9 @@ impl Shooter {
         egui_extras::install_image_loaders(&ctx);
         let accent = Accent::from_rgb([0x00, 0x78, 0xd4]);
         theme::install(&ctx, accent);
+        if self.inter {
+            theme::use_inter(&ctx);
+        }
         let pixels = [(size[0] * scale) as u32, (size[1] * scale) as u32];
         self.renderer.resize(&self.device, pixels);
         let target = self.device.create_texture(&wgpu::TextureDescriptor {
@@ -938,19 +944,6 @@ fn screenshots() {
         1.0,
         Vec::new(),
     );
-    // SDR preview clipped, with exposure: the longest chips, in a window
-    // just wide enough for them.
-    let mut chips = shooter.session(Page::Image, 3);
-    chips.viewing.sdr_preview = true;
-    chips.viewing.sdr_highlights = SdrHighlights::Clip;
-    chips.viewing.exposure_stops = 0.5;
-    shooter.shoot(
-        "image-sdr-clipped",
-        &mut chips,
-        [1440.0, 560.0],
-        1.0,
-        Vec::new(),
-    );
     let mut narrow = shooter.session(Page::Compare, 3);
     shooter.shoot(
         "compare-narrowest",
@@ -1057,7 +1050,72 @@ fn screenshots() {
     shooter.shoot("compare-viewing", &mut session, size, 1.0, Vec::new());
 }
 
-/// External tools: the Tools menu, the runs' notices, Settings and the
+/// The top bar (approved on 2026-12-22) as its window gets narrower: with an
+/// HDR image, with all the image bar can show, on an SDR screen, and with
+/// Inter, the font on Linux. Then the ⋯ menu from a right-click.
+#[test]
+#[ignore = "writes screenshots for checking the layout by eye"]
+fn bar_screenshots() {
+    let Some(mut shooter) = Shooter::in_folder(r"D:\Captures\Cyberpunk 2077\") else {
+        eprintln!("no GPU adapter: no screenshots");
+        return;
+    };
+    let hdr_screen = (Output::ScRgb, Some(993.5));
+    let sdr_screen = shooter.display;
+    let plain = |shooter: &Shooter| shooter.session(Page::Image, 0);
+    let all = |shooter: &Shooter| {
+        let mut session = shooter.session(Page::Image, 3);
+        session.viewing.sdr_preview = true;
+        session.viewing.sdr_highlights = SdrHighlights::Clip;
+        session.viewing.exposure_stops = 0.5;
+        session
+    };
+    let compare = |shooter: &Shooter| shooter.session(Page::Compare, 4);
+    type New<'a> = &'a dyn Fn(&Shooter) -> Session;
+    let states = [
+        ("image-hdr", hdr_screen, false, &plain as New),
+        ("image-all", hdr_screen, false, &all),
+        ("image-sdr-screen", sdr_screen, false, &all),
+        ("image-inter", hdr_screen, true, &all),
+        ("compare-hdr", hdr_screen, false, &compare),
+        ("compare-sdr-screen", sdr_screen, false, &compare),
+        ("compare-inter", hdr_screen, true, &compare),
+    ];
+    for (name, display, inter, new) in states {
+        shooter.display = display;
+        shooter.inter = inter;
+        for width in [1440, 1200, 1100, 960, 900, 720] {
+            let mut session = new(&shooter);
+            shooter.shoot(
+                &format!("bar-{name}-{width}"),
+                &mut session,
+                [width as f32, 480.0],
+                1.0,
+                Vec::new(),
+            );
+        }
+    }
+    shooter.display = hdr_screen;
+    shooter.inter = false;
+    let mut session = plain(&shooter);
+    shooter.shoot(
+        "bar-menu-right-click",
+        &mut session,
+        [1440.0, 900.0],
+        1.0,
+        click_with(620.0, 300.0, PointerButton::Secondary),
+    );
+    // The narrowest window: the menu has Details, and scrolls.
+    shooter.shoot(
+        "bar-menu-narrowest",
+        &mut session,
+        [720.0, 480.0],
+        1.0,
+        vec![key(Key::T), hover(400.0, 130.0), Vec::new()],
+    );
+}
+
+/// External tools: the ⋯ menu, the runs' notices, Settings and the
 /// library's tile menu.
 #[test]
 #[ignore = "writes screenshots for checking the layout by eye"]
@@ -1126,7 +1184,7 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         r"C:\Users\you\AppData\Roaming\Theia\tools.toml",
     ));
 
-    // The Tools menu, opened by T.
+    // The ⋯ menu, opened by T.
     let mut session = shooter.session(Page::Image, 0);
     shooter.shoot(
         "tools-menu",
@@ -1379,7 +1437,7 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
     shooter.display = display;
     session.settings_tab = SettingsTab::Tools;
 
-    // A file TOML can't read: Settings and the Tools menu say why.
+    // A file TOML can't read: Settings and the ⋯ menu say why.
     let path = shooter.tools.path.clone();
     shooter.tools = ToolsFile::parse(
         "[[tool]]\nname = \"Upscale\"\ncommand = \"C:\\Tools\\upscale.exe ${input}\"\n",
@@ -1396,8 +1454,8 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
     );
 }
 
-/// Move to Recycle Bin: the bin in the image view's top bar and the notice,
-/// a move that failed, and the library's menu and marking bar.
+/// Move to Recycle Bin: the notice, a move that failed, and the library's
+/// menu and marking bar.
 #[test]
 #[ignore = "writes screenshots for checking the layout by eye"]
 fn recycle_screenshots() {

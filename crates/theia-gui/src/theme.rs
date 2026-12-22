@@ -179,7 +179,7 @@ pub const SMALL: f32 = 13.0;
 
 /// Fonts, colors and spacing for the whole UI.
 pub fn install(ctx: &egui::Context, accent: Accent) {
-    ctx.set_fonts(fonts());
+    ctx.set_fonts(fonts(system_ui_fonts().unwrap_or_else(inter)));
     ctx.all_styles_mut(|style| {
         style.text_styles = [
             (TextStyle::Small, text(SMALL)),
@@ -262,17 +262,27 @@ fn scroll_style() -> egui::style::ScrollStyle {
     }
 }
 
-/// Segoe UI from the system on Windows; its license forbids bundling it.
-/// Inter, bundled, elsewhere or if Segoe UI is missing. Cascadia Mono for
-/// numbers. egui's own fonts stay as fallbacks for other scripts.
-fn fonts() -> FontDefinitions {
+/// Inter in place of the system's font, as on Linux: its letters are wider
+/// than Segoe UI's, so what fits is checked with both.
+#[cfg(test)]
+pub fn use_inter(ctx: &egui::Context) {
+    ctx.set_fonts(fonts(inter()));
+}
+
+/// Inter, bundled, regular and semibold.
+fn inter() -> (FontData, FontData) {
+    (
+        FontData::from_static(include_bytes!("../assets/fonts/Inter-Regular.ttf")),
+        FontData::from_static(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")),
+    )
+}
+
+/// The UI's font, regular and bold: Segoe UI from the system on Windows, as
+/// its license forbids bundling it, and Inter elsewhere or if it is
+/// missing. Cascadia Mono for numbers. egui's own fonts stay as fallbacks
+/// for other scripts.
+fn fonts((regular, bold): (FontData, FontData)) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
-    let (regular, bold) = system_ui_fonts().unwrap_or_else(|| {
-        (
-            FontData::from_static(include_bytes!("../assets/fonts/Inter-Regular.ttf")),
-            FontData::from_static(include_bytes!("../assets/fonts/Inter-SemiBold.ttf")),
-        )
-    });
     fonts.font_data.insert("ui".into(), regular.into());
     fonts.font_data.insert("ui-semibold".into(), bold.into());
     fonts.font_data.insert(

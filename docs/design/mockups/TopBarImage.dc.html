@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia, the image view and its top bar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: {{w}}px; height: {{h}}px; overflow: hidden; background: #0b0b0b; color: #ffffff; font-family: 'Segoe UI', Inter, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column">
+<header style="position: relative; height: 56px; flex: none; background: #0b0b0b">
+<div style="position: absolute; left: 8px; top: 0; height: 56px; display: flex; align-items: center; gap: 8px">
+<nav aria-label="Views" style="height: 56px; display: flex">
+<sc-if value="{{wide}}" hint-placeholder-val="{{true}}">
+<button type="button" title="Library: the folders and their images" style="height: 56px; padding: 0 16px; border: 0; background: transparent; color: #c4c4c4; font: inherit; font-size: 15px; cursor: pointer">Library</button>
+<button type="button" aria-current="page" title="Image: the one you were viewing" style="position: relative; height: 56px; padding: 0 16px; border: 0; background: transparent; color: #ffffff; font: inherit; font-size: 15px; font-weight: 600; cursor: default">Image<span aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 2px; background: #40acff"></span></button>
+<button type="button" title="Compare the marked images (C)" style="height: 56px; padding: 0 16px; border: 0; background: transparent; color: #c4c4c4; font: inherit; font-size: 15px; display: flex; align-items: center; gap: 8px; cursor: pointer">Compare<span style="min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 6px; border-radius: 10px; background: #40acff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{marks}}</span></button>
+</sc-if>
+<sc-if value="{{narrow}}" hint-placeholder-val="{{false}}">
+<button type="button" aria-label="Library" title="Library: the folders and their images" style="width: 44px; height: 56px; padding: 0; border: 0; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 11-1.296-1.296a2.4 2.4 0 0 0-3.408 0L11 16"></path><path d="M4 8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2"></path><circle cx="13" cy="7" r="1" fill="currentColor"></circle><rect x="8" y="2" width="14" height="14" rx="2"></rect></svg></button>
+<button type="button" aria-label="Image" aria-current="page" title="Image: the one you were viewing" style="position: relative; width: 44px; height: 56px; padding: 0; border: 0; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: default"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></svg><span aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 2px; background: #40acff"></span></button>
+<button type="button" aria-label="Compare" title="Compare the marked images (C)" style="height: 56px; padding: 0 12px; border: 0; background: transparent; color: #c4c4c4; display: flex; align-items: center; gap: 8px; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M12 3v18"></path></svg><span style="min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 6px; border-radius: 10px; background: #40acff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{marks}}</span></button>
+</sc-if>
+</nav>
+<button type="button" aria-label="Go to folder (Ctrl+P)" title="Go to folder (Ctrl+P)" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: {{icon}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1"></path><path d="m21 21-1.9-1.9"></path><circle cx="17" cy="17" r="3"></circle></svg></button>
+<span title="{{path}}" style="max-width: {{nameMax}}px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600">{{name}}</span>
+<sc-if value="{{showSummary}}" hint-placeholder-val="{{true}}">
+<span style="flex: none; color: #c4c4c4; font-size: 13px; white-space: nowrap">{{summary}}</span>
+</sc-if>
+</div>
+
+<sc-if value="{{isNow}}" hint-placeholder-val="{{true}}">
+<div style="position: absolute; right: 12px; top: 0; height: 56px; display: flex; align-items: center; gap: 8px">
+<sc-if value="{{nowExposureChip}}" hint-placeholder-val="{{true}}">
+<button type="button" onClick="{{resetExposure}}" title="Reset exposure (E)" style="height: 28px; flex: none; box-sizing: border-box; padding: 0 8px 0 12px; border: 0; border-radius: 14px; background: rgba(64, 172, 255, 0.14); color: #40acff; font: inherit; font-weight: 600; display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap">+0.5 EV<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+</sc-if>
+<sc-if value="{{nowSdrChip}}" hint-placeholder-val="{{true}}">
+<span style="height: 28px; flex: none; box-sizing: border-box; padding: 0 12px; border-radius: 14px; background: rgba(64, 172, 255, 0.14); color: #40acff; font-weight: 600; display: flex; align-items: center; white-space: nowrap">{{previewChip}}</span>
+</sc-if>
+<sc-if value="{{nowChips}}" hint-placeholder-val="{{true}}">
+<span aria-hidden="true" style="width: 1px; height: 24px; flex: none; margin: 0 4px; background: #2b2b2b"></span>
+</sc-if>
+<button type="button" onClick="{{prev}}" aria-label="Previous image (Left)" title="Previous image (Left)" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
+<button type="button" onClick="{{next}}" aria-label="Next image (Right)" title="Next image (Right)" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></button>
+<span aria-hidden="true" style="width: 1px; height: 24px; flex: none; margin: 0 4px; background: #2b2b2b"></span>
+<div role="group" aria-label="Zoom" style="display: flex; gap: 6px; flex: none">
+<button type="button" onClick="{{pickFit}}" aria-pressed="{{fitOn}}" title="Fit to window (F)" style="height: 34px; box-sizing: border-box; padding: 0 12px; border-radius: 4px; border: 1px solid {{fitBorder}}; background: {{fitBg}}; color: {{fitColor}}; font: inherit; font-weight: {{fitWeight}}; cursor: pointer">Fit</button>
+<button type="button" onClick="{{pickOne}}" aria-pressed="{{oneOn}}" title="Actual pixels (1)" style="height: 34px; box-sizing: border-box; padding: 0 12px; border-radius: 4px; border: 1px solid {{oneBorder}}; background: {{oneBg}}; color: {{oneColor}}; font: inherit; font-weight: {{oneWeight}}; cursor: pointer">1:1</button>
+</div>
+<span style="width: 48px; flex: none; text-align: right; color: #c4c4c4; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px">{{percent}}</span>
+<span aria-hidden="true" style="width: 1px; height: 24px; flex: none; margin: 0 4px; background: #2b2b2b"></span>
+<button type="button" onClick="{{toggleSdr}}" aria-pressed="{{sdr}}" aria-label="{{previewHint}}" title="{{previewHint}}" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: {{sdrBg}}; color: {{sdrColor}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 4h.01"></path><path d="M20 12h.01"></path><path d="M12 20h.01"></path><path d="M4 12h.01"></path><path d="M17.657 6.343h.01"></path><path d="M17.657 17.657h.01"></path><path d="M6.343 17.657h.01"></path><path d="M6.343 6.343h.01"></path></svg></button>
+<button type="button" onClick="{{toggleMark}}" aria-pressed="{{marked}}" aria-label="{{markHint}}" title="{{markHint}}" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><span style="width: 20px; height: 20px; box-sizing: border-box; border-radius: 10px; border: 2px solid {{markRing}}; background: {{markDisc}}; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{markLetter}}</span></button>
+<button type="button" aria-label="Move to Recycle Bin (Del)" title="Move to Recycle Bin (Del)" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+<button type="button" aria-label="Tools (T)" title="Tools (T)" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg></button>
+<button type="button" onClick="{{toggleDetails}}" aria-pressed="{{details}}" aria-label="Details (I)" title="Details (I)" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: {{detailsBg}}; color: {{detailsColor}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M15 3v18"></path></svg></button>
+<span aria-hidden="true" style="width: 1px; height: 24px; flex: none; margin: 0 4px; background: #2b2b2b"></span>
+<span title="{{outTitle}}" style="flex: none; display: flex; align-items: center; gap: 8px; color: #c4c4c4; white-space: nowrap"><span style="width: 8px; height: 8px; border-radius: 4px; background: {{outDot}}"></span><sc-if value="{{wide}}" hint-placeholder-val="{{true}}">{{outMode}}</sc-if></span>
+<button type="button" aria-label="Settings" title="Settings" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+</div>
+</sc-if>
+
+<sc-if value="{{notNow}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; right: 12px; top: 0; height: 56px; display: flex; align-items: center; gap: {{groupGap}}px">
+<sc-if value="{{chipsRow}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; align-items: center; gap: 8px; flex: none">
+<sc-if value="{{showExposure}}" hint-placeholder-val="{{true}}">
+<button type="button" onClick="{{resetExposure}}" title="Exposure +0.5 EV: reset it (E)" style="height: 28px; flex: none; box-sizing: border-box; padding: 0 8px 0 12px; border: 0; border-radius: 14px; background: rgba(64, 172, 255, 0.14); color: #40acff; font: inherit; font-weight: 600; display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap">+0.5 EV<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+</sc-if>
+<sc-if value="{{floatSdrChip}}" hint-placeholder-val="{{false}}">
+<span style="height: 28px; flex: none; box-sizing: border-box; padding: 0 12px; border-radius: 14px; background: rgba(64, 172, 255, 0.14); color: #40acff; font-weight: 600; display: flex; align-items: center; white-space: nowrap">{{previewChip}}</span>
+</sc-if>
+</div>
+</sc-if>
+<sc-if value="{{barControls}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; align-items: center; flex: none">
+<button type="button" onClick="{{prev}}" aria-label="Previous image (Left)" title="Previous image (Left)" style="width: 36px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
+<sc-if value="{{pagerWords}}" hint-placeholder-val="{{true}}">
+<span title="The image's place in its folder" style="min-width: 76px; text-align: center; color: #c4c4c4; font-variant-numeric: tabular-nums; white-space: nowrap">{{position}}</span>
+</sc-if>
+<button type="button" onClick="{{next}}" aria-label="Next image (Right)" title="Next image (Right)" style="width: 36px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></button>
+</div>
+<button type="button" onClick="{{toggleZoom}}" title="{{zoomHint}}" style="height: 34px; min-width: {{zoomMin}}px; flex: none; box-sizing: border-box; padding: 0 11px; border: 1px solid {{zoomEdge}}; border-radius: 4px; background: {{zoomBg}}; color: #ffffff; font: inherit; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; white-space: nowrap">{{zoomMode}}<sc-if value="{{zoomShowPercent}}" hint-placeholder-val="{{true}}"><span style="color: #c4c4c4; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px">{{percent}}</span></sc-if></button>
+<sc-if value="{{showSwitch}}" hint-placeholder-val="{{true}}">
+<div role="group" aria-label="What the screen shows" style="display: flex; gap: 2px; padding: 1px; flex: none; border: 1px solid {{capEdge}}; border-radius: 6px; background: {{capBg}}">
+<button type="button" onClick="{{pickHdr}}" disabled="{{hdrOff}}" aria-pressed="{{hdrOn}}" title="{{hdrHint}}" style="height: 30px; min-width: 70px; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 4px; background: {{hdrBg}}; color: {{hdrColor}}; font: inherit; font-weight: {{hdrWeight}}; display: flex; align-items: center; gap: 8px; cursor: {{hdrCursor}}; white-space: nowrap"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 4px; background: {{outDot}}"></span>HDR</button>
+<button type="button" onClick="{{pickSdr}}" aria-pressed="{{sdrSeen}}" title="{{sdrHint}}" style="height: 30px; min-width: {{sdrMin}}px; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 4px; background: {{sdrSegBg}}; color: {{sdrSegColor}}; font: inherit; font-weight: {{sdrSegWeight}}; cursor: {{hdrCursor}}; white-space: nowrap">{{sdrLabel}}</button>
+</div>
+</sc-if>
+<sc-if value="{{showToggle}}" hint-placeholder-val="{{false}}">
+<button type="button" onClick="{{toggleSdr}}" disabled="{{hdrOff}}" aria-pressed="{{toggleOn}}" title="{{toggleHint}}" style="height: 34px; min-width: 70px; flex: none; box-sizing: border-box; padding: 0 11px; border: 1px solid {{compactEdge}}; border-radius: 4px; background: {{compactBg}}; color: {{compactColor}}; font: inherit; font-weight: {{compactWeight}}; display: flex; align-items: center; gap: 8px; cursor: {{hdrCursor}}; white-space: nowrap"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 4px; background: {{outDot}}"></span>{{compactLabel}}</button>
+</sc-if>
+<sc-if value="{{showStatus}}" hint-placeholder-val="{{false}}">
+<span title="{{statusHint}}" style="flex: none; display: flex; align-items: center; gap: 8px; color: #c4c4c4; white-space: nowrap"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 4px; background: #6a6a6a"></span>{{statusLabel}}</span>
+</sc-if>
+</sc-if>
+<div style="display: flex; align-items: center; gap: 8px; flex: none">
+<button type="button" onClick="{{toggleMark}}" aria-pressed="{{marked}}" aria-label="{{markHint}}" title="{{markHint}}" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><span style="width: 20px; height: 20px; box-sizing: border-box; border-radius: 10px; border: 2px solid {{markRing}}; background: {{markDisc}}; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{markLetter}}</span></button>
+<sc-if value="{{binTools}}" hint-placeholder-val="{{false}}">
+<button type="button" aria-label="Move to Recycle Bin (Del)" title="Move to Recycle Bin (Del)" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+<button type="button" aria-label="Tools (T)" title="Tools (T)" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg></button>
+</sc-if>
+<sc-if value="{{hasMenu}}" hint-placeholder-val="{{true}}">
+<div style="position: relative; flex: none">
+<button type="button" onClick="{{toggleMenu}}" aria-pressed="{{menuOpen}}" aria-haspopup="menu" aria-label="More: this file and the tools (T)" title="More: this file and the tools (T). Right-click on the image opens it too" style="width: 40px; height: 40px; padding: 0; border: 0; border-radius: 4px; background: {{menuBg}}; color: {{menuColor}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle></svg></button>
+<sc-if value="{{menuOpen}}" hint-placeholder-val="{{false}}">
+<div role="menu" aria-label="This file and the tools" style="position: absolute; top: 48px; right: 0; z-index: 10; width: 400px; box-sizing: border-box; padding: 6px; border: 1px solid #2b2b2b; border-radius: 8px; background: #1c1c1c; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); display: flex; flex-direction: column">
+<sc-if value="{{narrow}}" hint-placeholder-val="{{false}}">
+<button type="button" role="menuitem" onClick="{{toggleDetails}}" style="height: 40px; flex: none; box-sizing: border-box; padding: 0 10px 0 12px; border: 0; border-radius: 4px; background: transparent; color: #ffffff; font: inherit; text-align: left; display: flex; align-items: center; gap: 12px; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M15 3v18"></path></svg><span style="flex-grow: 1">Details</span><span aria-hidden="true" style="min-width: 22px; height: 22px; box-sizing: border-box; padding: 0 6px; border: 1px solid #2b2b2b; border-radius: 4px; color: #c4c4c4; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; display: flex; align-items: center; justify-content: center">I</span></button>
+<span style="height: 1px; flex: none; margin: 6px 0; background: #2b2b2b"></span>
+</sc-if>
+<button type="button" role="menuitem" title="Show the image in its folder" style="height: 40px; flex: none; box-sizing: border-box; padding: 0 10px 0 12px; border: 0; border-radius: 4px; background: #262626; color: #ffffff; font: inherit; text-align: left; display: flex; align-items: center; gap: 12px; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"></path></svg><span style="flex-grow: 1">Show in Explorer</span></button>
+<button type="button" role="menuitem" title="Copy the image's full path" style="height: 40px; flex: none; box-sizing: border-box; padding: 0 10px 0 12px; border: 0; border-radius: 4px; background: transparent; color: #ffffff; font: inherit; text-align: left; display: flex; align-items: center; gap: 12px; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg><span style="flex-grow: 1">Copy path</span></button>
+<button type="button" role="menuitem" title="Move the image to the Recycle Bin, with Undo" style="height: 40px; flex: none; box-sizing: border-box; padding: 0 10px 0 12px; border: 0; border-radius: 4px; background: transparent; color: #ffffff; font: inherit; text-align: left; display: flex; align-items: center; gap: 12px; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M3 6h18"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg><span style="flex-grow: 1">Move to Recycle Bin</span><span aria-hidden="true" style="min-width: 22px; height: 22px; box-sizing: border-box; padding: 0 6px; border: 1px solid #2b2b2b; border-radius: 4px; color: #c4c4c4; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; display: flex; align-items: center; justify-content: center">Del</span></button>
+<span style="height: 1px; flex: none; margin: 6px 0; background: #2b2b2b"></span>
+<sc-for list="{{plugins}}" as="t" hint-placeholder-count="3">
+<button type="button" role="menuitem" title="{{t.path}}" style="height: 52px; flex: none; box-sizing: border-box; padding: 0 10px 0 12px; border: 0; border-radius: 4px; background: transparent; color: #ffffff; font: inherit; text-align: left; display: flex; align-items: center; gap: 12px; cursor: pointer"><span style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span>{{t.name}}</span><span style="font-size: 13px; color: #c4c4c4">{{t.where}}</span></span><sc-if value="{{t.detached}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6"></path><path d="m21 3-9 9"></path><path d="M15 3h6v6"></path></svg></sc-if><span aria-hidden="true" style="min-width: 22px; height: 22px; box-sizing: border-box; padding: 0 6px; border: 1px solid #2b2b2b; border-radius: 4px; color: #c4c4c4; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; display: flex; align-items: center; justify-content: center">{{t.key}}</span></button>
+</sc-for>
+<span style="height: 1px; flex: none; margin: 6px 0; background: #2b2b2b"></span>
+<sc-for list="{{tools}}" as="t" hint-placeholder-count="3">
+<button type="button" role="menuitem" title="{{t.path}}" style="height: 52px; flex: none; box-sizing: border-box; padding: 0 10px 0 12px; border: 0; border-radius: 4px; background: transparent; color: #ffffff; font: inherit; text-align: left; display: flex; align-items: center; gap: 12px; cursor: pointer"><span style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><span>{{t.name}}</span><span style="font-size: 13px; color: #c4c4c4">{{t.where}}</span></span><sc-if value="{{t.detached}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6"></path><path d="m21 3-9 9"></path><path d="M15 3h6v6"></path></svg></sc-if><span aria-hidden="true" style="min-width: 22px; height: 22px; box-sizing: border-box; padding: 0 6px; border: 1px solid #2b2b2b; border-radius: 4px; color: #c4c4c4; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; display: flex; align-items: center; justify-content: center">{{t.key}}</span></button>
+</sc-for>
+<span style="height: 1px; flex: none; margin: 6px 0; background: #2b2b2b"></span>
+<button type="button" role="menuitem" title="The tools file, in Settings" style="height: 40px; flex: none; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 4px; background: transparent; color: #ffffff; font: inherit; text-align: left; display: flex; align-items: center; gap: 12px; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg>Edit tools…</button>
+</div>
+</sc-if>
+</div>
+</sc-if>
+<sc-if value="{{detailsInBar}}" hint-placeholder-val="{{true}}">
+<button type="button" onClick="{{toggleDetails}}" aria-pressed="{{details}}" aria-label="Details (I)" title="Details (I)" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: {{detailsBg}}; color: {{detailsColor}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M15 3v18"></path></svg></button>
+</sc-if>
+</div>
+<button type="button" aria-label="Settings" title="Settings" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+</div>
+</sc-if>
+</header>
+
+<main style="position: relative; flex-grow: 1; min-height: 0; background: #151515; display: flex; align-items: center; justify-content: center; overflow: hidden">
+<div role="img" aria-label="A capture: a sunset over mountains and a lake" style="position: relative; width: {{sceneW}}px; height: {{sceneH}}px; flex: none; overflow: hidden; filter: {{sceneFilter}}">
+<div style="position: absolute; inset: 0; background: radial-gradient(circle at 62% 66%, #fffaf0 0 1.6%, rgba(255, 226, 160, 0.9) 2.6%, rgba(255, 170, 90, 0.45) 9%, transparent 26%), linear-gradient(180deg, #0d1838 0%, #27346e 28%, #8c4f86 50%, #e07f6a 62%, #f7b267 68%, #ffd896 72%)"></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 22%; background: linear-gradient(180deg, #6a4f86 0%, #3d3260 100%); clip-path: polygon(0 70%, 8% 40%, 15% 55%, 24% 20%, 33% 50%, 41% 35%, 50% 60%, 58% 30%, 66% 52%, 75% 18%, 84% 45%, 92% 32%, 100% 50%, 100% 100%, 0 100%)"></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 14%; background: #231a36; clip-path: polygon(0 40%, 10% 70%, 20% 30%, 30% 65%, 38% 50%, 48% 80%, 60% 45%, 70% 75%, 80% 35%, 90% 60%, 100% 25%, 100% 100%, 0 100%)"></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; height: 28%; background: radial-gradient(ellipse 7% 70% at 62% 0%, rgba(255, 226, 160, 0.85) 0 20%, rgba(255, 170, 90, 0.35) 50%, transparent 100%), linear-gradient(180deg, #e9906a 0%, #8a4e74 30%, #2b2140 70%, #120e1f 100%)"></div>
+<div style="position: absolute; left: 0; bottom: 0; width: 30%; height: 50%; background: #07060c; clip-path: polygon(0 0, 6% 18%, 4% 18%, 10% 34%, 7% 34%, 14% 50%, 18% 38%, 16% 38%, 22% 54%, 20% 54%, 28% 72%, 40% 80%, 60% 88%, 100% 100%, 0 100%)"></div>
+<div style="position: absolute; right: 0; bottom: 0; width: 22%; height: 34%; background: #07060c; clip-path: polygon(100% 0, 88% 24%, 91% 24%, 80% 46%, 84% 46%, 70% 70%, 40% 86%, 0 100%, 100% 100%)"></div>
+</div>
+
+<sc-if value="{{isFloat}}" hint-placeholder-val="{{false}}">
+<div role="toolbar" aria-label="The image's controls" style="position: absolute; left: 50%; bottom: 20px; z-index: 4; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 6px 8px 6px 4px; border: 1px solid #2b2b2b; border-radius: 8px; background: #1c1c1c; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); white-space: nowrap">
+<div style="display: flex; align-items: center; flex: none">
+<button type="button" onClick="{{prev}}" aria-label="Previous image (Left)" title="Previous image (Left)" style="width: 36px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
+<span title="The image's place in its folder" style="min-width: 76px; text-align: center; color: #c4c4c4; font-variant-numeric: tabular-nums">{{position}}</span>
+<button type="button" onClick="{{next}}" aria-label="Next image (Right)" title="Next image (Right)" style="width: 36px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></button>
+</div>
+<span aria-hidden="true" style="width: 1px; height: 24px; flex: none; background: #2b2b2b"></span>
+<button type="button" onClick="{{toggleZoom}}" title="{{zoomHint}}" style="height: 34px; min-width: 92px; flex: none; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 4px; background: #262626; color: #ffffff; font: inherit; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer">{{zoomMode}}<sc-if value="{{fitOn}}" hint-placeholder-val="{{true}}"><span style="color: #c4c4c4; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px">{{percent}}</span></sc-if></button>
+<div role="group" aria-label="What the screen shows" style="display: flex; gap: 2px; padding: 2px; flex: none; border-radius: 6px; background: #262626">
+<button type="button" onClick="{{pickHdr}}" disabled="{{hdrOff}}" aria-pressed="{{hdrOn}}" title="{{hdrHint}}" style="height: 30px; min-width: 70px; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 4px; background: {{hdrBg}}; color: {{hdrColor}}; font: inherit; font-weight: {{hdrWeight}}; display: flex; align-items: center; gap: 8px; cursor: {{hdrCursor}}"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 4px; background: {{outDot}}"></span>HDR</button>
+<button type="button" onClick="{{pickSdr}}" aria-pressed="{{sdrSeen}}" title="{{sdrHint}}" style="height: 30px; min-width: {{sdrMin}}px; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 4px; background: {{sdrSegBg}}; color: {{sdrSegColor}}; font: inherit; font-weight: {{sdrSegWeight}}; cursor: {{hdrCursor}}">{{sdrLabel}}</button>
+</div>
+</div>
+</sc-if>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"variant":{"editor":"enum","options":["now","tidy","menu","float"],"default":"now"},"width":{"editor":"int","default":1440,"min":720,"max":1920},"height":{"editor":"int","default":600,"min":400,"max":1080},"menuOpen":{"editor":"boolean","default":false},"sdrOn":{"editor":"boolean","default":true},"output":{"editor":"enum","options":["hdr","sdr"],"default":"hdr"},"onSdr":{"editor":"enum","options":["switch","label"],"default":"switch"},"clipped":{"editor":"boolean","default":true},"exposureOn":{"editor":"boolean","default":true},"fill":{"editor":"enum","options":["gray","flat","outlined"],"default":"outlined"},"$preview":{"width":1440,"height":600}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {};
+    const p = this.props || {};
+    const set = (patch) => this.setState(patch);
+    const w = p.width ?? 1440;
+    const h = p.height ?? 600;
+    const variant = p.variant ?? 'now';
+    const narrow = w < 900;
+    const wide = !narrow;
+    const isNow = variant === 'now';
+    const isTidy = variant === 'tidy';
+    const isMenu = variant === 'menu';
+    const isFloat = variant === 'float';
+    const icon = isNow ? '#ffffff' : '#c4c4c4';
+
+    const sdr = s.sdr ?? (p.sdrOn ?? true);
+    const exposure = s.exposure ?? ((p.exposureOn ?? true) ? 0.5 : 0);
+    const hdrScreen = (p.output ?? 'hdr') === 'hdr';
+    const clipped = p.clipped ?? true;
+    // On an SDR screen B keeps the switch, with HDR dimmed, so the bar
+    // stays put when the window moves between screens. 'label' is how it
+    // was first drawn: "● SDR" alone in the switch's place.
+    const switchShown = hdrScreen || (p.onSdr ?? 'switch') === 'switch';
+    const sdrSeen = sdr || !hdrScreen;
+    const previewing = sdr && hdrScreen;
+    const showExposure = exposure !== 0;
+    const zoom = s.zoom ?? 'fit';
+    const total = 312;
+    const index = s.index ?? 9;
+    const marked = s.marked ?? true;
+    const menuOpen = s.menu ?? (p.menuOpen ?? false);
+    const details = s.details ?? false;
+
+    const areaW = w;
+    const areaH = h - 56;
+    const sceneW = Math.round(Math.min(areaW, areaH * 16 / 9));
+    const sceneH = Math.round(sceneW * 9 / 16);
+    const fitScale = Math.min(areaW / 3840, areaH / 2160);
+    const fitOn = zoom === 'fit';
+    const percent = fitOn ? Math.round(fitScale * 100) + '%' : '100%';
+    const position = index + ' of ' + total;
+    const name = 'Cyberpunk 2077 Screenshot 2026.12.18 - 20.56.23.31.jxr';
+    const format = 'JPEG XR · 3840 × 2160';
+    const summary = (isNow || isFloat) ? format + ' · ' + position : format;
+
+    const folder = 'D:\\Videos\\NVIDIA\\Cyberpunk 2077\\';
+    const row = (label, dir, key) => ({ name: label, where: 'Writes to ' + dir + '\\', path: folder + dir + '\\', key: String(key), detached: false });
+    const plugins = [row('SDR JPEG…', 'conversions-sdr-jpeg', 1), row('Ultra HDR…', 'conversions-ultra-hdr', 2), row('SDR to HDR…', 'conversions-sdr-to-hdr', 3)];
+    const tools = [row('DLSS 5, keeping HDR', 'dlss5', 4), row('AVIF to keep', 'conversions-avif', 5), { name: 'Open in Krita', where: 'Opens in its own window', path: 'Krita opens the image in its own window', key: '6', detached: true }];
+    // How the zoom button and the switches are drawn: gray fills them with
+    // the field tone, flat leaves them bare as icon buttons are, outlined
+    // draws a thin line. The 1 px border is always there, clear unless
+    // outlined, and takes 1 px of the padding, so all three keep one size.
+    // Outlined, picked on 2026-12-22, is the default.
+    const fill = p.fill ?? 'outlined';
+    const fieldBg = fill === 'gray' ? '#1c1c1c' : 'transparent';
+    const edge = fill === 'outlined' ? '#2b2b2b' : 'transparent';
+    const lit = 'rgba(64, 172, 255, 0.14)';
+    const segLit = 'rgba(64, 172, 255, 0.18)';
+    const accent = '#40acff';
+    const look = clipped ? 'clipped' : 'tone curve';
+
+    // What each variant puts on the bar.
+    const notNow = !isNow;
+    const barControls = isTidy || isMenu;
+    const binTools = isTidy;
+    const hasMenu = isMenu || isFloat;
+    const detailsInBar = !(isMenu && narrow);
+    const nowChips = isNow && wide && w >= 1400 && (showExposure || sdr);
+    const floatSdrChip = isFloat && sdr;
+
+    // Rough widths, to cut the file name as the bar does.
+    const nameW = name.length * 15 * 0.55;
+    const summaryW = summary.length * 13 * 0.5;
+    const leftFixed = 8 + (narrow ? 160 : 272) + 8 + 40 + 8;
+
+    // B drops pieces one by one as the window narrows, to keep 120 points
+    // for the name. Step 1: closer groups, and the zoom's percent and the
+    // word "clipped" go. Step 2: "9 of 312" goes. Step 3: the switch
+    // becomes one button. The steps always leave room for the exposure
+    // chip and the longest label, so they follow the window's width and
+    // nothing else: another screen, SDR preview or an exposure never
+    // changes them. The chip hides where the name would get less than 100.
+    // Widths as measured in Segoe UI.
+    const barWidth = (n, chip, clip) => {
+      const output = switchShown ? (n >= 3 ? 70 : clip && n < 1 ? 181 : 127) : (clip && n < 1 ? 94 : 43);
+      const parts = [n >= 2 ? 72 : 148, n >= 1 ? 56 : 92, output, narrow ? 88 : 136, 40];
+      if (chip) {
+        parts.push(89);
+      }
+      return parts.reduce((a, b) => a + b, 0) + (n >= 1 ? 8 : 16) * (parts.length - 1);
+    };
+    const roomBeside = (bar) => w - 12 - bar - leftFixed - 8;
+    const fitStep = [0, 1, 2].find((n) => roomBeside(barWidth(n, true, true)) >= 120) ?? 3;
+    const step = isMenu ? fitStep : narrow ? 3 : 0;
+    const chipFits = showExposure && roomBeside(barWidth(step, true, clipped)) >= 100;
+    const chipsRow = isMenu ? chipFits : wide && ((barControls && showExposure) || (isFloat && (showExposure || sdr)));
+    const groupGap = step >= 1 ? 8 : 16;
+    let right;
+    if (isNow) {
+      right = narrow ? 599 : 637;
+      if (nowChips) {
+        right += (showExposure ? 103 : 0) + (sdr ? 189 : 0) + 17;
+      }
+    } else if (isMenu) {
+      right = barWidth(step, chipFits, clipped);
+    } else {
+      const parts = [];
+      if (chipsRow) {
+        parts.push(isFloat ? (showExposure ? 95 : 0) + (sdr ? 181 : 0) + (showExposure && sdr ? 8 : 0) : 95);
+      }
+      if (barControls) {
+        parts.push(narrow ? 72 : 148);
+        parts.push(narrow ? 56 : 92);
+        parts.push(narrow ? 70 : (clipped ? 181 : 127));
+      }
+      parts.push(40 + (binTools ? 96 : 0) + (hasMenu ? 48 : 0) + (detailsInBar ? 48 : 0));
+      parts.push(40);
+      right = parts.reduce((a, b) => a + b, 0) + groupGap * (parts.length - 1);
+    }
+    const room = w - 12 - right - leftFixed - 8;
+    const showSummary = wide && room - summaryW - 8 >= Math.min(nameW, 120);
+    const nameMax = Math.max(14, Math.floor(showSummary ? room - summaryW - 8 : room));
+
+    const longLabel = clipped && !(isMenu && step >= 1);
+    const statusHint = 'SDR output, ' + look + '. Shift+S switches. SDR white 203 nits';
+
+    return {
+      w, h, wide, narrow, isNow, notNow, isFloat, icon,
+      marks: marked ? 3 : 2,
+      plugins, tools,
+      name, path: folder + name, nameMax, showSummary, summary, position,
+      sceneW, sceneH, sceneFilter: sdr || !hdrScreen ? 'saturate(0.88) contrast(1.06)' : 'none',
+      percent, fitOn, zoomMode: fitOn ? 'Fit' : '1:1', zoomShowPercent: fitOn && step < 1, zoomMin: step >= 1 ? 56 : 92,
+      zoomHint: 'Zoom ' + percent + '. Fit (F) or 1:1 (1): a click switches, as a double-click on the image does',
+      pagerWords: step < 2, showSwitch: switchShown && step < 3, showToggle: switchShown && step >= 3, showStatus: !switchShown,
+      outTitle: (hdrScreen ? 'HDR' : 'SDR') + ' output · SDR white 203 nits', outDot: hdrScreen ? '#6ccb5f' : '#6a6a6a', outMode: hdrScreen ? 'HDR' : 'SDR',
+      statusLabel: clipped && step < 1 ? 'SDR, clipped' : 'SDR',
+      statusHint, sdrSeen, hdrOff: !hdrScreen, hdrCursor: hdrScreen ? 'pointer' : 'default', toggleOn: previewing,
+      hdrHint: hdrScreen ? 'HDR, as captured. HDR output, SDR white 203 nits (S)' : 'This screen is in SDR, so there is no HDR to switch to',
+      previewChip: clipped ? 'SDR preview, clipped' : 'SDR preview',
+      previewHint: 'SDR preview (S), ' + look + '. Shift+S switches',
+      sdrHint: hdrScreen ? 'SDR preview (S), ' + look + ': as an SDR screen would show it. Shift+S switches' : statusHint,
+      toggleHint: hdrScreen ? 'HDR output. SDR preview (S), ' + look + ', is ' + (sdr ? 'on' : 'off') + '. Shift+S switches' : statusHint,
+      fitBorder: fitOn ? accent : '#2b2b2b', fitBg: fitOn ? lit : 'transparent', fitColor: fitOn ? accent : '#ffffff', fitWeight: fitOn ? 600 : 400,
+      oneOn: !fitOn, oneBorder: !fitOn ? accent : '#2b2b2b', oneBg: !fitOn ? lit : 'transparent', oneColor: !fitOn ? accent : '#ffffff', oneWeight: !fitOn ? 600 : 400,
+      sdr, hdrOn: !sdrSeen, sdrBg: sdr ? lit : 'transparent', sdrColor: sdr ? accent : '#ffffff',
+      hdrBg: !sdrSeen ? segLit : 'transparent', hdrColor: !hdrScreen ? '#6a6a6a' : sdr ? '#c4c4c4' : accent, hdrWeight: !sdrSeen ? 600 : 400,
+      sdrSegBg: sdrSeen ? segLit : 'transparent', sdrSegColor: sdrSeen ? accent : '#c4c4c4', sdrSegWeight: sdrSeen ? 600 : 400,
+      sdrLabel: longLabel ? 'SDR, clipped' : 'SDR', sdrMin: longLabel ? 105 : 51,
+      compactLabel: sdrSeen ? 'SDR' : 'HDR', zoomBg: fieldBg, zoomEdge: edge, capBg: fieldBg, capEdge: edge, compactEdge: edge,
+      compactBg: previewing ? segLit : fieldBg, compactColor: previewing ? accent : hdrScreen ? '#ffffff' : '#c4c4c4', compactWeight: previewing ? 600 : 400,
+      showExposure, nowExposureChip: nowChips && showExposure, nowSdrChip: nowChips && sdr, nowChips,
+      chipsRow, floatSdrChip, barControls, binTools, hasMenu, detailsInBar, groupGap,
+      marked, markLetter: marked ? 'A' : '', markRing: marked ? accent : icon, markDisc: marked ? accent : 'transparent',
+      markHint: marked ? 'Image A in the comparison: unmark it (M)' : 'Mark for comparing (M)',
+      details, detailsBg: details ? lit : 'transparent', detailsColor: details ? accent : icon,
+      menuOpen, menuBg: menuOpen ? lit : 'transparent', menuColor: menuOpen ? accent : icon,
+      prev: () => set({ index: index > 1 ? index - 1 : total }),
+      next: () => set({ index: index < total ? index + 1 : 1 }),
+      pickFit: () => set({ zoom: 'fit' }),
+      pickOne: () => set({ zoom: 'one' }),
+      toggleZoom: () => set({ zoom: fitOn ? 'one' : 'fit' }),
+      // Nothing to switch on an SDR screen, so nothing changes unseen.
+      toggleSdr: () => { if (hdrScreen) set({ sdr: !sdr }); },
+      pickHdr: () => { if (hdrScreen) set({ sdr: false }); },
+      pickSdr: () => { if (hdrScreen) set({ sdr: true }); },
+      toggleMark: () => set({ marked: !marked }),
+      toggleMenu: () => set({ menu: !menuOpen }),
+      toggleDetails: () => set({ details: !details }),
+      resetExposure: () => set({ exposure: 0 })
+    };
+  }
+}
+</script>
+</body>
+</html>

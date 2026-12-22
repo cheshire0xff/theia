@@ -431,7 +431,7 @@ fn tools_section(ui: &mut Ui, frame: &mut Frame<'_>, width: f32) {
         widgets::label(ui, "Tools", theme::strong(20.0), tone::TEXT);
         paragraph(
             ui,
-            "Tools run on the image you're viewing, from Tools (T) in the image view or the \
+            "Tools run on the image you're viewing, from More (T) in the image view or the \
              library's right-click menu, after Theia's own SDR JPEG, Ultra HDR and SDR to HDR. \
              Each is a command line in a file you edit, and Theia reads it again when you save. \
              A tool can ask for numbers first; for anything more, such as running several \
@@ -854,7 +854,7 @@ fn in_a_command(ui: &mut Ui, accent: Accent) {
         ui,
         "keys",
         &[
-            ("name", "The name in the Tools menu"),
+            ("name", "The name in the menus"),
             ("command", "The program, then its arguments"),
             (
                 "output",

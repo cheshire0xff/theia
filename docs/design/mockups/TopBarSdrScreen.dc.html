@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia, B between an HDR and an SDR monitor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 640px; box-sizing: border-box; background: #151515; color: #ffffff; font-family: 'Segoe UI', Inter, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column; justify-content: center; gap: 28px">
+<div style="flex: none; padding: 0 24px; display: flex; align-items: center; gap: 12px">
+<span style="font-size: 16px; font-weight: 600">Move the window to the</span>
+<div role="group" aria-label="Where the window is" style="display: flex; gap: 8px">
+<button type="button" onClick="{{toHdr}}" aria-pressed="{{onHdr}}" style="height: 34px; box-sizing: border-box; padding: 0 16px; border: 0; border-radius: 4px; background: {{hdrBg}}; color: {{hdrColor}}; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap">HDR monitor</button>
+<button type="button" onClick="{{toSdr}}" aria-pressed="{{onSdr}}" style="height: 34px; box-sizing: border-box; padding: 0 16px; border: 0; border-radius: 4px; background: {{sdrBg}}; color: {{sdrColor}}; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap">SDR monitor</button>
+</div>
+</div>
+<section aria-label="On the HDR monitor" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600">On the HDR monitor</span><span style="color: #c4c4c4">To compare with: this bar doesn't follow the buttons above</span></div>
+<div style="width: 1440px; height: 56px; flex: none; overflow: hidden"><dc-import name="TopBarImage" variant="menu" output="hdr" sdr-on="{{ false }}" exposure-on="{{ false }}" clipped="{{ false }}" width="{{ 1440 }}" height="{{ 480 }}" hint-size="1440px,480px"></dc-import></div>
+</section>
+<section aria-label="The switch stays" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600">The switch stays</span><span style="color: #c4c4c4">On an SDR monitor HDR is dimmed, SDR is lit and the dot is gray. Nothing in the bar moves</span></div>
+<div style="width: 1440px; height: 56px; flex: none; overflow: hidden"><dc-import name="TopBarImage" variant="menu" output="{{output}}" sdr-on="{{ false }}" exposure-on="{{ false }}" clipped="{{ false }}" width="{{ 1440 }}" height="{{ 480 }}" hint-size="1440px,480px"></dc-import></div>
+</section>
+<section aria-label="As drawn before, with only ● SDR in its place" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600">As drawn before, with only ● SDR in its place</span><span style="color: #c4c4c4">The zoom button and the pager jump about 85 points, and the name is cut somewhere else</span></div>
+<div style="width: 1440px; height: 56px; flex: none; overflow: hidden"><dc-import name="TopBarImage" variant="menu" output="{{output}}" on-sdr="label" sdr-on="{{ false }}" exposure-on="{{ false }}" clipped="{{ false }}" width="{{ 1440 }}" height="{{ 480 }}" hint-size="1440px,480px"></dc-import></div>
+</section>
+<section aria-label="Compare" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600">Compare</span><span style="color: #c4c4c4">The switch stays here too</span></div>
+<div style="width: 1440px; height: 56px; flex: none; overflow: hidden"><dc-import name="TopBarCompare" variant="menu" output="{{output}}" width="{{ 1440 }}" height="{{ 480 }}" hint-size="1440px,480px"></dc-import></div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":640}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {};
+    const output = s.output ?? 'sdr';
+    const hdr = output === 'hdr';
+    return {
+      output, onHdr: hdr, onSdr: !hdr,
+      hdrBg: hdr ? '#40acff' : '#2a2a2a', hdrColor: hdr ? '#0b0b0b' : '#ffffff',
+      sdrBg: hdr ? '#2a2a2a' : '#40acff', sdrColor: hdr ? '#ffffff' : '#0b0b0b',
+      toHdr: () => this.setState({ output: 'hdr' }),
+      toSdr: () => this.setState({ output: 'sdr' })
+    };
+  }
+}
+</script>
+</body>
+</html>

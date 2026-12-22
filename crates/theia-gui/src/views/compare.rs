@@ -11,15 +11,16 @@ use egui::{
     Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
 
+use super::controls::{self, SwitchSize};
 use super::tools::explorer_label;
-use super::top_bar::{self, Tab};
+use super::top_bar::{self, BUTTON, Bar, GAP as BAR_GAP, Tab};
 use super::{Action, Current, Frame, PaneDraw, compare_details, details};
 use crate::compare::{Alignment, Comparison, Layout, letter};
 use crate::icons::Icon;
 use crate::session::CompareTab;
 use crate::theme::{self, Accent, tone};
 use crate::viewport::{Area, KEY_STEP, Viewport, WHEEL_STEP};
-use crate::widgets;
+use crate::widgets::{self, Choice};
 
 /// The bar above each image, in points.
 const BAR: f32 = 36.0;
@@ -118,10 +119,10 @@ fn keys(ctx: &Context, frame: &mut Frame<'_>, comparison: &mut Comparison) {
         session.viewing.sdr_highlights = session.viewing.sdr_highlights.other();
     }
     if pressed(Key::S) {
-        session.viewing.sdr_preview = !session.viewing.sdr_preview;
+        controls::toggle_preview(frame);
     }
     if pressed(Key::E) {
-        session.viewing.exposure_stops = 0.0;
+        frame.session.viewing.exposure_stops = 0.0;
     }
     // An open drop-down takes Esc itself, to close.
     let escape = !egui::Popup::is_any_open(ctx) && pressed(Key::Escape);
@@ -156,6 +157,9 @@ pub(super) fn count_text(comparison: &Comparison) -> String {
     }
 }
 
+/// The longest [`count_text`]: 4 candidates of 8 images.
+const LONGEST_COUNT: &str = "4 of 8 images";
+
 fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
     let accent = frame.accent;
     let count = count_text(comparison);
@@ -171,50 +175,13 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
         false,
         |ui, _| {
             // Only where it fits: the Compare tab's badge has the count too.
-            let width = ui
-                .painter()
-                .layout_no_wrap(count.clone(), theme::text(theme::BODY), tone::TEXT)
-                .size()
-                .x;
-            ui.available_width() >= width + 16.0
+            let width = widgets::text_width(ui, &count, &theme::text(theme::BODY));
+            ui.available_width() >= width + BAR_GAP
                 && widgets::text_button(ui, accent, &count, None)
                     .on_hover_text("The images in this comparison")
                     .clicked()
         },
-        |ui, frame, narrow| {
-            // Laid out right to left.
-            let session = &mut *frame.session;
-            if widgets::icon_button(
-                ui,
-                accent,
-                Icon::Details,
-                "Details (I)",
-                session.compare_details_open,
-            )
-            .clicked()
-            {
-                session.compare_details_open = !session.compare_details_open;
-            }
-            widgets::bar_separator(ui);
-            zoom_controls(ui, accent, comparison, narrow);
-            widgets::bar_separator(ui);
-            let flip_hint = if comparison.flipping {
-                "Back to the layout (Esc)"
-            } else if comparison.layout_shown() == Layout::Split {
-                "Show one side at a time (Space)"
-            } else {
-                "Show one candidate at a time (Space)"
-            };
-            let flipping = comparison.flipping.then_some(0);
-            if widgets::segmented(ui, accent, &[("Flip", flip_hint)], flipping, 34.0).is_some() {
-                if comparison.flipping {
-                    comparison.flipping = false;
-                } else {
-                    comparison.flip(1);
-                }
-            }
-            layout_choice(ui, accent, comparison);
-        },
+        |ui, frame, bar| bar_controls(ui, frame, comparison, bar),
     );
     if list {
         frame.session.compare_details_open = true;
@@ -222,83 +189,105 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
     }
 }
 
-/// Split, Side by side and Grid; a layout needing more candidates than
-/// there are is disabled. Laid out right to left.
-fn layout_choice(ui: &mut Ui, accent: Accent, comparison: &mut Comparison) {
-    let count = comparison.candidates().len();
-    // Right to left, so the last layout comes first.
-    let layouts: Vec<Layout> = Layout::ALL.iter().rev().copied().collect();
-    let segments: Vec<(&str, &str)> = layouts
-        .iter()
-        .map(|layout| {
-            let hint = match (layout, layout.fits(count)) {
-                (Layout::Split, true) => "Two candidates with a divider",
-                (Layout::Side, _) => "Every candidate in its own column",
-                (Layout::Grid, true) => "Two by two, for three or four candidates",
-                (Layout::Split, false) => "Split takes two candidates",
-                (Layout::Grid, false) => "The grid takes three or four candidates",
-            };
-            (layout.label(), hint)
-        })
-        .collect();
-    let shown = comparison.layout_shown();
-    let chosen = layouts.iter().position(|layout| *layout == shown);
-    if let Some(clicked) = widgets::segmented_some(ui, accent, &segments, chosen, 34.0, |index| {
-        layouts[index].fits(count)
-    }) {
-        comparison.layout = Some(layouts[clicked]);
-        comparison.flipping = false;
+/// The bar's right side, laid out right to left from the gear: Details, HDR
+/// | SDR, the zoom button and the layouts. Where the window has no room for
+/// it all beside the longest count, the groups move closer, and the zoom
+/// button's percent and "SDR, clipped" shorten. As in the image view, only
+/// the window's width decides, so nothing else moves the controls.
+fn bar_controls(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison, bar: Bar) {
+    let accent = frame.accent;
+    let wide_gap = 2.0 * BAR_GAP;
+    let groups = [
+        BUTTON,
+        controls::switch_width(ui, SwitchSize::Full, true),
+        controls::zoom_width(ui, true),
+        widgets::joined_width(&[LAYOUT_WIDTH; 4]),
+    ];
+    let controls: f32 = groups.iter().map(|group| group + wide_gap).sum();
+    let count = widgets::text_width(ui, LONGEST_COUNT, &theme::text(theme::BODY));
+    let wide = !bar.narrow && bar.room >= count + BAR_GAP + controls;
+    let next_group = |ui: &mut Ui| ui.add_space(if wide { wide_gap - BAR_GAP } else { 0.0 });
+
+    next_group(ui);
+    let open = &mut frame.session.compare_details_open;
+    if widgets::icon_button(ui, accent, Icon::Details, "Details (I)", *open).clicked() {
+        *open = !*open;
     }
+
+    next_group(ui);
+    let size = if wide {
+        SwitchSize::Full
+    } else {
+        SwitchSize::Short
+    };
+    controls::output_switch(ui, frame, size, "them");
+
+    next_group(ui);
+    let placed = comparison.last_pane.zip(comparison.placed_canvas());
+    let viewport = &mut comparison.viewport;
+    controls::zoom_button(ui, accent, viewport, placed, wide, "an image");
+
+    next_group(ui);
+    layout_choice(ui, accent, comparison);
 }
 
-/// Fit and 1:1, and the zoom in percent, which the narrowest window leaves
-/// out to make room for Go to folder's icon. Laid out right to left.
-fn zoom_controls(ui: &mut Ui, accent: Accent, comparison: &mut Comparison, narrow: bool) {
-    let placed = comparison.placed_canvas().zip(comparison.last_pane);
-    let (percent, chosen) = match placed {
-        Some((canvas, pane)) => {
-            let viewport = comparison.viewport;
-            let chosen = if viewport.is_fit() {
-                Some(0)
-            } else if viewport.is_one_to_one(pane, canvas) {
-                Some(1)
-            } else {
-                None
-            };
-            (
-                format!("{:.0}%", viewport.scale(pane, canvas) * 100.0),
-                chosen,
-            )
-        }
-        None => (String::new(), None),
+/// A layout's button in the bar.
+const LAYOUT_WIDTH: f32 = 38.0;
+
+/// Split, Side by side and Grid, then Flip, as icons in one group. The lit
+/// one is what shows: Flip while flipping. A layout needing more candidates
+/// than there are can't be picked.
+fn layout_choice(ui: &mut Ui, accent: Accent, comparison: &mut Comparison) {
+    let count = comparison.candidates().len();
+    let shown = comparison.layout_shown();
+    let choice = |tooltip, usable| Choice {
+        width: LAYOUT_WIDTH,
+        tooltip,
+        usable,
     };
-    if !narrow {
-        let (rect, _) = ui.allocate_exact_size(vec2(48.0, 34.0), Sense::hover());
-        ui.painter().text(
-            pos2(rect.right(), rect.center().y),
-            Align2::RIGHT_CENTER,
-            percent,
-            theme::numbers(),
-            tone::MUTED,
-        );
-    }
-    // Right to left: 1:1 is added before Fit so Fit shows first.
-    if let Some(clicked) = widgets::segmented(
-        ui,
-        accent,
-        &[("1:1", "Actual pixels (1)"), ("Fit", "Fit to window (F)")],
-        chosen.map(|index| 1 - index),
-        34.0,
-    ) {
-        match (clicked, placed) {
-            (0, Some((canvas, pane))) => {
-                comparison
-                    .viewport
-                    .zoom_to(1.0, pane.center(), pane, canvas)
-            }
-            (1, _) => comparison.viewport = Viewport::Fit,
-            _ => {}
+    let layout = |layout: Layout| {
+        let fits = layout.fits(count);
+        let hint = match (layout, fits) {
+            (Layout::Split, true) => "Split: two candidates with a divider",
+            (Layout::Split, false) => "Split: takes two candidates",
+            (Layout::Side, _) => "Side by side: every candidate in its own column",
+            (Layout::Grid, true) => "Grid: two by two, for three or four candidates",
+            (Layout::Grid, false) => "Grid: takes three or four candidates",
+        };
+        choice(hint, fits)
+    };
+    let flip = if comparison.flipping {
+        "Flip: back to the layout (Esc)"
+    } else if shown == Layout::Split {
+        "Flip: one side at a time (Space)"
+    } else {
+        "Flip: one candidate at a time (Space)"
+    };
+    let choices: Vec<Choice<'_>> = Layout::ALL
+        .into_iter()
+        .map(layout)
+        .chain([choice(flip, true)])
+        .collect();
+    let icons = [Icon::Split, Icon::SideBySide, Icon::Grid, Icon::Flip];
+    let lit = if comparison.flipping {
+        Some(Layout::ALL.len())
+    } else {
+        Layout::ALL.iter().position(|layout| *layout == shown)
+    };
+    let picked = widgets::joined(ui, accent, &choices, lit, |ui, index, rect, color| {
+        let icon = Rect::from_center_size(rect.center(), Vec2::splat(20.0));
+        icons[index].paint(ui, icon, color);
+    });
+    let Some(picked) = picked else {
+        return;
+    };
+    match Layout::ALL.get(picked) {
+        Some(layout) => {
+            comparison.layout = Some(*layout);
+            comparison.flipping = false;
         }
+        None if comparison.flipping => comparison.flipping = false,
+        None => comparison.flip(1),
     }
 }
 

@@ -1,12 +1,13 @@
 //! The image view: a top bar, the image, and the details sidebar.
 
 use egui::{
-    Align2, CursorIcon, Event, Frame as Panel, Key, Modifiers, MouseWheelUnit, PointerButton, Rect,
-    Sense, Ui, pos2, vec2,
+    CursorIcon, Event, Frame as Panel, Key, Modifiers, MouseWheelUnit, PointerButton, Rect, Sense,
+    Ui, Vec2, pos2, vec2,
 };
 use theia_core::color::SdrHighlights;
 
-use super::top_bar::{self, Tab};
+use super::controls::{self, SwitchSize};
+use super::top_bar::{self, BUTTON, Bar, GAP, Tab};
 use super::{Action, Current, Frame, details, recycle, tools};
 use crate::folder;
 use crate::icons::Icon;
@@ -58,16 +59,20 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
     if pressed(Key::End) {
         session.go_to(session.files.len().saturating_sub(1));
     }
+    // I and Del are rows of the ⋯ menu too, so they close it, as a click on
+    // the row does.
     if pressed(Key::I) {
         session.details_open = !session.details_open;
+        tools::close_menu(ctx);
     }
     // Shift+S first: plain S would match it too.
     if ctx.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::S)) {
         session.viewing.sdr_highlights = session.viewing.sdr_highlights.other();
     }
     if pressed(Key::S) {
-        session.viewing.sdr_preview = !session.viewing.sdr_preview;
+        controls::toggle_preview(frame);
     }
+    let session = &mut *frame.session;
     if pressed(Key::E) {
         session.viewing.exposure_stops = 0.0;
     }
@@ -78,11 +83,11 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
         session.start_comparing();
     }
     if pressed(Key::T) {
-        egui::Popup::toggle_id(ctx, tools::menu_id());
+        tools::toggle_menu(ctx);
     }
-    // While the Tools menu is open, 1 to 9 pick its rows, before 1 zooms:
-    // 1 to 3 Theia's own plugins, then the tools.
-    if egui::Popup::is_id_open(ctx, tools::menu_id()) {
+    // While the ⋯ menu is open, 1 to 9 pick its rows, before 1 zooms: 1 to
+    // 3 Theia's own plugins, then the tools.
+    if tools::menu_open(ctx) {
         const NUMBERS: [Key; 9] = [
             Key::Num1,
             Key::Num2,
@@ -95,11 +100,12 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
             Key::Num9,
         ];
         if let Some(index) = NUMBERS.iter().position(|key| pressed(*key)) {
-            egui::Popup::close_id(ctx, tools::menu_id());
+            tools::close_menu(ctx);
             tools::run(frame, index);
         }
     }
     if !focused && recycle::del_pressed(ctx) {
+        tools::close_menu(ctx);
         recycle::move_current(frame);
     }
     let session = &mut *frame.session;
@@ -123,7 +129,6 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
 }
 
 fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>) {
-    let accent = frame.accent;
     let heading = Heading::of(frame);
     let compare = top_bar::Compare {
         marks: frame.session.mark_count(),
@@ -135,108 +140,218 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>) {
         Some(Tab::Image),
         compare,
         false,
-        |ui, _| heading.show(ui),
-        |ui, frame, _| {
-            // Laid out right to left.
-            let session = &mut *frame.session;
-            if widgets::icon_button(
-                ui,
-                accent,
-                Icon::Details,
-                "Details (I)",
-                session.details_open,
-            )
-            .clicked()
-            {
-                session.details_open = !session.details_open;
-            }
-            tools::menu_button(ui, frame);
-            recycle::button(ui, frame);
-            let session = &mut *frame.session;
-            let letter = session
-                .current()
-                .and_then(|current| session.mark_letter(current));
-            if widgets::mark_button(ui, accent, letter).clicked() {
-                session.toggle_mark();
-            }
-            let clipped = session.viewing.sdr_highlights == SdrHighlights::Clip;
-            let look = if clipped { "clipped" } else { "tone curve" };
-            if widgets::icon_button(
-                ui,
-                accent,
-                Icon::SdrPreview,
-                &format!("SDR preview (S), {look}. Shift+S switches"),
-                session.viewing.sdr_preview,
-            )
-            .clicked()
-            {
-                session.viewing.sdr_preview = !session.viewing.sdr_preview;
-            }
-            widgets::bar_separator(ui);
-            zoom_controls(ui, frame);
-            widgets::bar_separator(ui);
-            let session = &mut *frame.session;
-            if widgets::icon_button(ui, accent, Icon::Next, "Next image (Right)", false).clicked() {
-                session.step(1);
-            }
-            if widgets::icon_button(ui, accent, Icon::Previous, "Previous image (Left)", false)
-                .clicked()
-            {
-                session.step(-1);
-            }
-            // The chips repeat what the SDR preview button and the Viewing
-            // tab show. They come last, so they take only the room the
-            // left side leaves, and show only where it all fits.
-            let sdr = session.viewing.sdr_preview.then_some(if clipped {
-                "SDR preview, clipped"
-            } else {
-                "SDR preview"
-            });
-            let exposure = session.viewing.exposure_stops;
-            let exposure_label = (exposure != 0.0).then(|| inspect::exposure(exposure));
-            let gap = ui.spacing().item_spacing.x;
-            let chips: f32 = [
-                sdr.map(|label| widgets::chip_width(ui, label, false)),
-                exposure_label
-                    .as_deref()
-                    .map(|label| widgets::chip_width(ui, label, true)),
-            ]
-            .into_iter()
-            .flatten()
-            .map(|width| gap + width)
-            .sum();
-            let separator = 9.0 + gap;
-            if chips == 0.0 || ui.available_width() < separator + chips + LEFT_ROOM {
-                return;
-            }
-            widgets::bar_separator(ui);
-            if let Some(label) = sdr {
-                widgets::chip(ui, accent, label, false);
-            }
-            if let Some(label) = exposure_label
-                && widgets::chip(ui, accent, &label, true)
-                    .on_hover_text("Reset exposure (E)")
-                    .clicked()
-            {
-                session.viewing.exposure_stops = 0.0;
-            }
-        },
+        |ui, bar| heading.show(ui, bar.narrow),
+        bar_controls,
     );
 }
 
-/// The room, in points, the top bar's left side keeps before the SDR
-/// preview and exposure chips show: the tabs with their labels and
-/// Compare's badge, Go to folder's icon, and the file name cut to
-/// [`NAME_MIN_WIDTH`].
-const LEFT_ROOM: f32 = 460.0;
+/// How much of the bar's right side the window has room for. Each step
+/// drops or shortens a little more, to keep [`NAME_MIN_WIDTH`] for the file
+/// name.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Step {
+    /// Everything, in groups 16 points apart.
+    Full,
+    /// Groups 8 points apart, the zoom button without its percent, and
+    /// HDR | SDR without "clipped".
+    Close,
+    /// No "9 of 312".
+    NoPlace,
+    /// One button in place of HDR | SDR.
+    OneButton,
+}
 
-/// The narrowest the file name gets before the summary makes way for it.
+impl Step {
+    /// The first step that leaves the name its room. Each is measured with
+    /// the exposure chip and the longest texts, whether or not they show, so
+    /// only the window's width picks it: another screen, SDR preview, an
+    /// exposure or the next image never moves the controls.
+    fn fitting(ui: &Ui, bar: Bar, images: usize) -> Self {
+        [Self::Full, Self::Close, Self::NoPlace]
+            .into_iter()
+            .find(|step| {
+                bar.room - step.width(ui, bar.narrow, images, true, true) >= NAME_MIN_WIDTH
+            })
+            .unwrap_or(Self::OneButton)
+    }
+
+    /// Between the groups.
+    fn gap(self) -> f32 {
+        if self == Self::Full { 2.0 * GAP } else { GAP }
+    }
+
+    fn switch(self) -> SwitchSize {
+        match self {
+            Self::Full => SwitchSize::Full,
+            Self::Close | Self::NoPlace => SwitchSize::Short,
+            Self::OneButton => SwitchSize::OneButton,
+        }
+    }
+
+    /// What the controls before the gear take, with the gap after each
+    /// group: with `clipped` for Highlights in SDR set to Clip, and the
+    /// exposure `chip` at its widest.
+    fn width(self, ui: &Ui, narrow: bool, images: usize, clipped: bool, chip: bool) -> f32 {
+        let buttons = if narrow { 2.0 } else { 3.0 };
+        let groups = [
+            Some(pager_width(ui, images, self < Self::NoPlace)),
+            Some(controls::zoom_width(ui, self == Self::Full)),
+            Some(controls::switch_width(ui, self.switch(), clipped)),
+            Some(buttons * (BUTTON + GAP) - GAP),
+            chip.then(|| widest_exposure_chip(ui)),
+        ];
+        groups
+            .into_iter()
+            .flatten()
+            .map(|group| group + self.gap())
+            .sum()
+    }
+}
+
+/// The bar's right side, laid out right to left from the gear: Details, the
+/// ⋯ menu and Mark, HDR | SDR, the zoom button, the pager, and an exposure's
+/// chip.
+fn bar_controls(ui: &mut Ui, frame: &mut Frame<'_>, bar: Bar) {
+    let accent = frame.accent;
+    let images = frame.session.files.len();
+    let step = Step::fitting(ui, bar, images);
+    let next_group = |ui: &mut Ui| ui.add_space(step.gap() - GAP);
+
+    next_group(ui);
+    // In a narrow window the ⋯ menu has Details instead.
+    if !bar.narrow {
+        let open = &mut frame.session.details_open;
+        if widgets::icon_button(ui, accent, Icon::Details, "Details (I)", *open).clicked() {
+            *open = !*open;
+        }
+    }
+    tools::menu_button(ui, frame);
+    let session = &mut *frame.session;
+    let letter = session
+        .current()
+        .and_then(|current| session.mark_letter(current));
+    if widgets::mark_button(ui, accent, letter).clicked() {
+        session.toggle_mark();
+    }
+
+    next_group(ui);
+    controls::output_switch(ui, frame, step.switch(), "it");
+
+    next_group(ui);
+    let area = frame.image_area.or(frame.session.last_area);
+    let placed = match &frame.current {
+        Current::Ready(loaded) => area.zip(Some([loaded.image.width, loaded.image.height])),
+        _ => None,
+    };
+    let viewport = &mut frame.session.viewport;
+    controls::zoom_button(
+        ui,
+        accent,
+        viewport,
+        placed,
+        step == Step::Full,
+        "the image",
+    );
+
+    next_group(ui);
+    pager(ui, frame, step < Step::NoPlace);
+
+    // The chip repeats what the Viewing tab shows, so it gives way to the
+    // name in the narrowest windows.
+    let viewing = &mut frame.session.viewing;
+    let clipped = viewing.sdr_highlights == SdrHighlights::Clip;
+    let beside = bar.room - step.width(ui, bar.narrow, images, clipped, true);
+    if viewing.exposure_stops != 0.0 && beside >= NAME_BESIDE_CHIP {
+        next_group(ui);
+        let exposure = inspect::exposure(viewing.exposure_stops);
+        if widgets::chip(ui, accent, &exposure)
+            .on_hover_text(format!("Exposure {exposure}: reset it (E)"))
+            .clicked()
+        {
+            viewing.exposure_stops = 0.0;
+        }
+    }
+}
+
+/// The most the exposure chip takes, at any exposure.
+fn widest_exposure_chip(ui: &Ui) -> f32 {
+    [4.0, -4.0]
+        .map(|stops| widgets::chip_width(ui, &inspect::exposure(stops)))
+        .into_iter()
+        .fold(0.0, f32::max)
+}
+
+/// Previous and Next.
+const ARROW: Vec2 = vec2(36.0, BUTTON);
+
+/// "9 of 312": the image's place in its folder.
+fn place(image: usize, images: usize) -> String {
+    format!("{image} of {images}")
+}
+
+/// The room for [`place`] between the arrows: the folder's longest, so the
+/// arrows hold still while the number counts.
+fn place_width(ui: &Ui, images: usize) -> f32 {
+    let longest = place(images, images);
+    let longest = widgets::number_width(ui, &longest, &theme::text(theme::BODY));
+    (longest + GAP).max(76.0).ceil()
+}
+
+fn pager_width(ui: &Ui, images: usize, with_place: bool) -> f32 {
+    let place = if with_place {
+        place_width(ui, images)
+    } else {
+        0.0
+    };
+    2.0 * ARROW.x + place
+}
+
+/// Previous, the image's place in its folder, and Next. Without room for
+/// the place, the arrows' tooltips have it. Laid out right to left.
+fn pager(ui: &mut Ui, frame: &mut Frame<'_>, with_place: bool) {
+    let accent = frame.accent;
+    let session = &mut *frame.session;
+    let images = session.files.len();
+    let place = place(session.index + 1, images);
+    let hint = |arrow: &str| {
+        if with_place {
+            arrow.to_owned()
+        } else {
+            format!("{arrow}. {place}")
+        }
+    };
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let next = hint("Next image (Right)");
+        if widgets::icon_button_sized(ui, accent, Icon::Next, &next, false, ARROW).clicked() {
+            session.step(1);
+        }
+        if with_place {
+            let size = vec2(place_width(ui, images), BUTTON);
+            let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+            let text = (&*place, theme::text(theme::BODY), tone::MUTED);
+            controls::paint_row(ui, rect, std::iter::once(text));
+            response.on_hover_text("The image's place in its folder");
+        }
+        let previous = hint("Previous image (Left)");
+        if widgets::icon_button_sized(ui, accent, Icon::Previous, &previous, false, ARROW).clicked()
+        {
+            session.step(-1);
+        }
+    });
+}
+
+/// The narrowest the file name gets before the summary makes way for it,
+/// and what [`Step`] keeps for it.
 const NAME_MIN_WIDTH: f32 = 120.0;
+/// The narrowest it gets beside the exposure chip.
+const NAME_BESIDE_CHIP: f32 = 100.0;
 
-/// The file name, then muted "format · size · 9 of 312".
+/// The file name, then muted "format · size".
 struct Heading {
     name: String,
     path: String,
+    /// Empty until the image is loaded.
     summary: String,
     loading: bool,
 }
@@ -244,15 +359,14 @@ struct Heading {
 impl Heading {
     fn of(frame: &Frame<'_>) -> Self {
         let session = &frame.session;
-        let position = format!("{} of {}", session.index + 1, session.files.len());
         let summary = match &frame.current {
             Current::Ready(loaded) => format!(
-                "{} · {} × {} · {position}",
+                "{} · {} × {}",
                 loaded.image.source.format.label(),
                 loaded.image.width,
                 loaded.image.height
             ),
-            _ => position,
+            _ => String::new(),
         };
         let path = session.current();
         Self {
@@ -265,9 +379,9 @@ impl Heading {
         }
     }
 
-    /// In a narrow bar the name is cut short with "…" first; below
-    /// [`NAME_MIN_WIDTH`] the summary goes and the name takes its room.
-    fn show(&self, ui: &mut Ui) {
+    /// The name is cut short with "…" first; below [`NAME_MIN_WIDTH`], and
+    /// in a `narrow` bar, the summary goes and the name takes its room.
+    fn show(&self, ui: &mut Ui, narrow: bool) {
         let gap = ui.spacing().item_spacing.x;
         let spinner = if self.loading { 16.0 + gap } else { 0.0 };
         let room = (ui.available_width() - spinner).max(0.0);
@@ -283,7 +397,8 @@ impl Heading {
             .size()
             .x;
         let beside_summary = room - summary - gap;
-        let show_summary = beside_summary >= full_name.min(NAME_MIN_WIDTH);
+        let show_summary =
+            !narrow && !self.summary.is_empty() && beside_summary >= full_name.min(NAME_MIN_WIDTH);
         let name_room = if show_summary { beside_summary } else { room };
         let mut job = egui::text::LayoutJob::simple_singleline(self.name.clone(), font, tone::TEXT);
         job.wrap = egui::text::TextWrapping::truncate_at_width(name_room);
@@ -296,61 +411,6 @@ impl Heading {
             ui.add(egui::Spinner::new().size(16.0).color(tone::MUTED));
         }
     }
-}
-
-/// Fit and 1:1, and the zoom in percent. Laid out right to left.
-fn zoom_controls(ui: &mut Ui, frame: &mut Frame<'_>) {
-    let accent = frame.accent;
-    let size = match &frame.current {
-        Current::Ready(loaded) => Some([loaded.image.width, loaded.image.height]),
-        _ => None,
-    };
-    let area = frame.image_area.or(frame.session.last_area);
-    let (percent, chosen) = match (size, area) {
-        (Some(size), Some(area)) => {
-            let viewport = frame.session.viewport;
-            let scale = viewport.scale(area, size);
-            let chosen = if viewport.is_fit() {
-                Some(0)
-            } else if viewport.is_one_to_one(area, size) {
-                Some(1)
-            } else {
-                None
-            };
-            (format!("{:.0}%", scale * 100.0), chosen)
-        }
-        _ => (String::new(), None),
-    };
-    let (rect, _) = ui.allocate_exact_size(vec2(48.0, 34.0), Sense::hover());
-    ui.painter().text(
-        pos2(rect.right(), rect.center().y),
-        Align2::RIGHT_CENTER,
-        percent,
-        theme::numbers(),
-        tone::MUTED,
-    );
-    // Right to left: 1:1 is added before Fit so Fit shows first.
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        if let Some(clicked) = widgets::segmented(
-            ui,
-            accent,
-            &[("1:1", "Actual pixels (1)"), ("Fit", "Fit to window (F)")],
-            chosen.map(|index| 1 - index),
-            34.0,
-        ) {
-            match (clicked, size, area) {
-                (0, Some(size), Some(area)) => {
-                    frame
-                        .session
-                        .viewport
-                        .zoom_to(1.0, area.center(), area, size);
-                }
-                (1, _, _) => frame.session.viewport = crate::viewport::Viewport::Fit,
-                _ => {}
-            }
-        }
-    });
 }
 
 /// The image's area: the image itself is drawn beneath the UI, in the
@@ -369,6 +429,9 @@ fn image_area(ui: &mut Ui, frame: &mut Frame<'_>) {
     frame.session.last_area = Some(area);
     // Clicks and drags, but no keyboard focus: Tab skips the image.
     let response = ui.interact(rect, ui.id().with("image"), Sense::CLICK | Sense::DRAG);
+    // Before the image is known to have loaded: a file that can't be shown
+    // can still be found, moved to the bin or given to a tool.
+    tools::image_menu(&response, frame);
 
     let loaded = match &frame.current {
         Current::Ready(loaded) => *loaded,
@@ -525,7 +588,7 @@ mod tests {
         let heading = Heading {
             name: "hdr_cosmos01650_cicp9-16-9_yuv420_limited_qp10.avif".to_owned(),
             path: String::new(),
-            summary: "AVIF · 2048 × 858 · 5 of 15".to_owned(),
+            summary: "AVIF · 2048 × 858".to_owned(),
             loading: false,
         };
         let mut width = 0.0;
@@ -539,7 +602,7 @@ mod tests {
                     .max_rect(Rect::from_min_size(pos2(0.0, 0.0), vec2(room, 40.0)))
                     .layout(Layout::left_to_right(Align::Center)),
             );
-            heading.show(&mut bar);
+            heading.show(&mut bar, false);
             width = bar.min_rect().width();
         })
         // The frame's texture updates are not drawn; epaint checks they are
@@ -659,7 +722,7 @@ mod tests {
     }
 
     /// Shift+S switches the SDR look and leaves SDR preview alone; S turns
-    /// the preview on, and its chip says when highlights clip.
+    /// the preview on. HDR | SDR says when highlights clip.
     #[test]
     fn shift_s_switches_highlights_in_sdr() {
         use std::path::PathBuf;
@@ -729,128 +792,11 @@ mod tests {
         assert!(session.viewing.sdr_preview);
         assert_eq!(session.viewing.sdr_highlights, SdrHighlights::Clip);
         let texts = run(&mut session, Vec::new());
-        assert!(
-            texts.iter().any(|text| text == "SDR preview, clipped"),
-            "{texts:?}"
-        );
+        assert!(texts.iter().any(|text| text == "SDR, clipped"), "{texts:?}");
         run(&mut session, vec![s(Modifiers::SHIFT)]);
         assert_eq!(session.viewing.sdr_highlights, SdrHighlights::ToneCurve);
         let texts = run(&mut session, Vec::new());
-        assert!(texts.iter().any(|text| text == "SDR preview"), "{texts:?}");
-    }
-
-    /// At any window width, the chips show only where nothing in the top
-    /// bar overlaps, and a 1440-point window has room for both.
-    #[test]
-    fn the_chips_never_cover_the_tabs() {
-        use std::path::PathBuf;
-        use std::sync::Arc;
-        use std::time::Duration;
-
-        use theia_codecs::{DecodedImage, Samples, SourceFormat, SourceInfo};
-        use theia_core::color::{ColorOrigin, Viewing};
-
-        use crate::loader::LoadedImage;
-
-        let name = "hdr_cosmos01650_cicp9-16-9_yuv420_limited_qp10.avif";
-        let image = DecodedImage {
-            path: PathBuf::from(name),
-            width: 1,
-            height: 1,
-            samples: Samples::U8(vec![128, 128, 128, 255]),
-            color: theia_core::color::ColorDescription::srgb(ColorOrigin::Embedded),
-            gain_map: None,
-            source: SourceInfo::new(SourceFormat::Avif, 8),
-        };
-        let loaded = LoadedImage {
-            image: Arc::new(image),
-            file_bytes: 0,
-            decode_time: Duration::ZERO,
-        };
-        let mut session = Session::new(Viewing {
-            sdr_preview: true,
-            sdr_highlights: SdrHighlights::Clip,
-            exposure_stops: -1.5,
-            ..Viewing::default()
-        });
-        session.files = ["a.avif", name, "c.avif"].map(PathBuf::from).to_vec();
-        for index in 0..3 {
-            session.index = index;
-            session.toggle_mark();
-        }
-        session.index = 1;
-        session.page = Page::Image;
-        let ctx = egui::Context::default();
-        theme::install(&ctx, crate::theme::Accent::from_rgb([0x00, 0x78, 0xd4]));
-        let thumbs = std::collections::HashMap::new();
-        let mut chips_at = Vec::new();
-        for width in (720..=1920).step_by(10) {
-            // The bar's sides size each other from the frame before: the
-            // third frame at a width is settled.
-            let mut library = crate::library::Library::default();
-            let mut run = || {
-                let input = RawInput {
-                    screen_rect: Some(Rect::from_min_size(
-                        pos2(0.0, 0.0),
-                        vec2(width as f32, 600.0),
-                    )),
-                    ..RawInput::default()
-                };
-                let mut output = ctx.run_ui(input, |ui| {
-                    let mut frame = Frame {
-                        current: Current::Ready(&loaded),
-                        ..Frame::test(&mut session, &mut library, &thumbs)
-                    };
-                    show(ui, &mut frame);
-                });
-                output.textures_delta.clear();
-                output
-            };
-            run();
-            run();
-            let output = run();
-            // What the bar holds: its widgets, and its text, which the
-            // tabs and the heading paint. The bar's own overflow in the
-            // narrowest windows is another matter: here, the chips.
-            let mut parts: Vec<Rect> = ctx.viewport(|viewport| {
-                viewport
-                    .this_pass
-                    .widgets
-                    .layers()
-                    .flat_map(|(_, widgets)| widgets.iter())
-                    .map(|widget| widget.rect)
-                    .filter(|rect| rect.bottom() <= 56.0 && rect.width() < 400.0)
-                    .collect()
-            });
-            let mut chips = Vec::new();
-            for clipped in &output.shapes {
-                if let egui::Shape::Text(shape) = &clipped.shape {
-                    let rect = Rect::from_min_size(shape.pos, shape.galley.size());
-                    if rect.bottom() > 56.0 {
-                        continue;
-                    }
-                    parts.push(rect);
-                    if ["SDR preview, clipped", "−1.5 EV"].contains(&shape.galley.text()) {
-                        chips.push(rect.expand2(vec2(4.0, 0.0)));
-                    }
-                }
-            }
-            for chip in &chips {
-                for part in &parts {
-                    let overlap = chip.intersect(*part);
-                    let inside = chip.contains_rect(*part) || part.contains_rect(*chip);
-                    assert!(
-                        inside || overlap.width() <= 0.5 || overlap.height() <= 0.5,
-                        "the chip at {chip:?} covers {part:?} in a {width}-point window"
-                    );
-                }
-            }
-            if !chips.is_empty() {
-                assert_eq!(chips.len(), 2, "both chips or neither");
-                chips_at.push(width);
-            }
-        }
-        assert!(chips_at.contains(&1440), "{chips_at:?}");
+        assert!(texts.iter().any(|text| text == "SDR"), "{texts:?}");
     }
 
     #[test]
