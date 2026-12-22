@@ -2308,7 +2308,7 @@ fn cut_middle(ui: &Ui, name: &str, font: &egui::FontId, width: f32) -> String {
 /// On Linux a path in the home folder starts with "~", which is kept. A
 /// last folder too long by itself is left for the line to cut at its end.
 fn cut_place(ui: &Ui, place: &str, font: &egui::FontId, width: f32) -> String {
-    let place = home_as_tilde(place);
+    let place = crate::folder::home_as_tilde(place);
     if text_width(ui, &place, font) <= width {
         return place;
     }
@@ -2329,27 +2329,6 @@ fn cut_place(ui: &Ui, place: &str, font: &egui::FontId, width: f32) -> String {
         tail = longer;
     }
     format!("{head}{tail}")
-}
-
-/// A path in the home folder with "~" for it, on Linux.
-fn home_as_tilde(place: &str) -> String {
-    if cfg!(unix)
-        && let Some(home) = std::env::var_os("HOME")
-    {
-        let home = home.to_string_lossy();
-        let home = home.trim_end_matches('/');
-        if !home.is_empty() {
-            if place == home {
-                return "~".to_owned();
-            }
-            if let Some(rest) = place.strip_prefix(home)
-                && rest.starts_with('/')
-            {
-                return format!("~{rest}");
-            }
-        }
-    }
-    place.to_owned()
 }
 
 /// A name cut around the filter's match to fit `width`, keeping the match.

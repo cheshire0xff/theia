@@ -28,6 +28,28 @@ pub fn list_images(folder: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(images)
 }
 
+/// A path in the home folder with "~" for it, on Linux, as Dolphin and
+/// the shell write it: for the library's tiles and About's folders.
+pub fn home_as_tilde(place: &str) -> String {
+    if cfg!(unix)
+        && let Some(home) = std::env::var_os("HOME")
+    {
+        let home = home.to_string_lossy();
+        let home = home.trim_end_matches('/');
+        if !home.is_empty() {
+            if place == home {
+                return "~".to_owned();
+            }
+            if let Some(rest) = place.strip_prefix(home)
+                && rest.starts_with('/')
+            {
+                return format!("~{rest}");
+            }
+        }
+    }
+    place.to_owned()
+}
+
 pub fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())

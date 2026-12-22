@@ -167,7 +167,7 @@ fn menu(ui: &mut Ui, frame: &mut Frame<'_>) {
     }
     separator(ui);
     if edit_row(ui).clicked() {
-        frame.session.open_settings();
+        frame.session.open_tools_settings();
         ui.close();
     }
 }

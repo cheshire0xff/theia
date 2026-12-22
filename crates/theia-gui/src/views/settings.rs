@@ -1,31 +1,41 @@
 //! Settings (docs/design/README.md, Settings): a view of its own behind
-//! the gear, under the same top bar. Its one section so far is Tools: the
-//! tools file, each tool as read with its problem and the settings it asks
-//! for, and the arguments the picked tool would get for the current image.
+//! the gear, under the same top bar, with two tabs. Tools: the tools file,
+//! each tool as read with its problem and the settings it asks for, and the
+//! arguments the picked tool would get for the current image. About: the
+//! build, the display and graphics card, and where Theia keeps its files.
 
 use std::path::Path;
 use std::time::Duration;
 
 use egui::{
-    Color32, CornerRadius, CursorIcon, Frame as Panel, Key, Margin, Modifiers, PointerButton, Rect,
-    Response, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Frame as Panel, Key, Margin, Modifiers,
+    PointerButton, Rect, Response, RichText, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2,
 };
+use theia_core::color::Output;
 
 use super::tools::{explorer_label, solid, truncated};
 use super::top_bar;
 use super::{Action, Frame};
+use crate::about::{self, Mark, Row, Shown};
 use crate::folder;
 use crate::icons::Icon;
 use crate::remembered::{self, Remembered};
+use crate::session::SettingsTab;
 use crate::theme::{self, Accent, tone};
 use crate::tools::{self, Tool};
-use crate::widgets;
+use crate::widgets::{self, TabStyle};
 
 /// The page's column at its widest.
 const MAX_WIDTH: f32 = 1120.0;
 /// The "In a command" column beside the tools, when there is room.
 const ASIDE_WIDTH: f32 = 300.0;
 const NAME_WIDTH: f32 = 168.0;
+/// Above the tabs, under the top bar.
+const TABS_TOP: f32 = 12.0;
+const TAB_HINTS: [&str; 2] = [
+    "The tools file and its tools",
+    "The version, the display and graphics card, and where Theia keeps its files",
+];
 
 pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
     keys(ui.ctx(), frame);
@@ -44,18 +54,94 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
         },
         |_, _, _| {},
     );
+    tab_strip(ui, frame);
     // The tools file is read again when it changes, as it is saved beside
-    // this page.
+    // this page, and About's thumbnail size grows as they are made.
     ui.ctx().request_repaint_after(Duration::from_secs(1));
+    let tab = frame.session.settings_tab;
     egui::CentralPanel::default()
         .frame(Panel::NONE.fill(tone::PAGE))
         .show(ui, |ui| {
+            // The page's width without the scroll bar, so the column lines
+            // up with the tabs whether or not the bar shows.
+            let full = ui.available_width();
             widgets::scroll(
                 ui,
-                egui::ScrollArea::vertical().auto_shrink([false, false]),
-                |ui| page(ui, frame),
+                egui::ScrollArea::vertical()
+                    .id_salt(tab.label())
+                    .auto_shrink([false, false]),
+                |ui| match tab {
+                    SettingsTab::Tools => page(ui, frame, full),
+                    SettingsTab::About => about_page(ui, frame, full),
+                },
             );
         });
+}
+
+/// Settings' tabs, under the top bar and lined up with the page's column.
+/// They stay put while the page scrolls.
+fn tab_strip(ui: &mut Ui, frame: &mut Frame<'_>) {
+    let accent = frame.accent;
+    let selected = SettingsTab::ALL
+        .iter()
+        .position(|tab| *tab == frame.session.settings_tab)
+        .unwrap_or(0);
+    let clicked = egui::Panel::top("settings_tabs")
+        .exact_size(TABS_TOP + TabStyle::SETTINGS.height)
+        .resizable(false)
+        .show_separator_line(false)
+        .frame(Panel::NONE.fill(tone::PAGE))
+        .show(ui, |ui| {
+            let area = ui.max_rect();
+            let (left, width) = column(area.width());
+            let bar = Rect::from_min_size(
+                pos2(area.left() + left, area.top() + TABS_TOP),
+                vec2(width, TabStyle::SETTINGS.height),
+            );
+            ui.scope_builder(UiBuilder::new().max_rect(bar), |ui| {
+                widgets::tabs_styled(
+                    ui,
+                    accent,
+                    &SettingsTab::ALL.map(SettingsTab::label),
+                    &TAB_HINTS,
+                    selected,
+                    TabStyle::SETTINGS,
+                )
+            })
+            .inner
+        })
+        .inner;
+    if let Some(index) = clicked {
+        frame.session.settings_tab = SettingsTab::ALL[index];
+    }
+}
+
+/// The page's column in a page `full` wide: its left edge and width, up to
+/// [`MAX_WIDTH`] with 32 points of margin at each side, centred.
+fn column(full: f32) -> (f32, f32) {
+    let width = full.min(MAX_WIDTH);
+    (
+        ((full - width) / 2.0).max(0.0) + 32.0,
+        (width - 64.0).max(0.0),
+    )
+}
+
+/// Lay out `add` top down in the page's column, `top` points down, with
+/// room under it; `add` gets the column's width.
+fn in_column(ui: &mut Ui, full: f32, top: f32, add: impl FnOnce(&mut Ui, f32)) {
+    let (left, width) = column(full);
+    ui.add_space(top);
+    ui.horizontal_top(|ui| {
+        let spacing = ui.spacing().item_spacing.x;
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.add_space(left);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.x = spacing;
+            ui.set_width(width);
+            add(ui, width);
+        });
+    });
+    ui.add_space(48.0);
 }
 
 /// Esc and mouse back go back to where Settings was opened from.
@@ -73,49 +159,264 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
     }
 }
 
-/// A centred column, the tools beside "In a command" when there is room
-/// for both, one above the other when not.
-fn page(ui: &mut Ui, frame: &mut Frame<'_>) {
-    let full = ui.available_width();
-    let width = full.min(MAX_WIDTH);
-    ui.horizontal_top(|ui| {
-        ui.add_space(((full - width) / 2.0).max(0.0));
-        Panel::NONE
-            .inner_margin(Margin {
-                left: 32,
-                right: 32,
-                top: 28,
-                bottom: 48,
-            })
-            .show(ui, |ui| {
-                let inner = width - 64.0;
-                ui.set_width(inner);
-                if inner >= 900.0 {
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 32.0;
-                        let tools_width = inner - 32.0 - ASIDE_WIDTH;
-                        ui.vertical(|ui| {
-                            ui.set_width(tools_width);
-                            tools_section(ui, frame, tools_width);
-                        });
-                        ui.vertical(|ui| {
-                            ui.set_width(ASIDE_WIDTH);
-                            ui.add_space(6.0);
-                            in_a_command(ui, frame.accent);
-                            settings_to_ask_for(ui, frame.accent);
-                        });
-                    });
+/// The Tools tab: the tools beside "In a command" when there is room for
+/// both, one above the other when not.
+fn page(ui: &mut Ui, frame: &mut Frame<'_>, full: f32) {
+    in_column(ui, full, 28.0, |ui, inner| {
+        if inner >= 900.0 {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 32.0;
+                let tools_width = inner - 32.0 - ASIDE_WIDTH;
+                ui.vertical(|ui| {
+                    ui.set_width(tools_width);
+                    tools_section(ui, frame, tools_width);
+                });
+                ui.vertical(|ui| {
+                    ui.set_width(ASIDE_WIDTH);
+                    ui.add_space(6.0);
+                    in_a_command(ui, frame.accent);
+                    settings_to_ask_for(ui, frame.accent);
+                });
+            });
+        } else {
+            tools_section(ui, frame, inner);
+            ui.add_space(32.0);
+            in_a_command(ui, frame.accent);
+            settings_to_ask_for(ui, frame.accent);
+        }
+    });
+}
+
+/// What About copied last is named by: Copy details by its section, Copy
+/// path by its row.
+const DETAILS: &str = "Theia";
+
+/// The About tab (since 2026-12-22): Theia's build, the display and
+/// graphics card, and where Theia keeps its files, each a heading over
+/// rows.
+fn about_page(ui: &mut Ui, frame: &mut Frame<'_>, full: f32) {
+    let accent = frame.accent;
+    let shown = Shown {
+        output: frame.output,
+        system_peak_nits: frame.system_peak_nits,
+        peak_override: frame.session.peak_override,
+    };
+    let sections = about::sections(frame.about, shown);
+    let copied = frame.session.about_copied;
+    in_column(ui, full, 20.0, |ui, width| {
+        ui.spacing_mut().item_spacing.y = 12.0;
+        for (index, section) in sections.iter().enumerate() {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                let first = index == 0;
+                if !first {
+                    // A line over the section, 16 points above its heading.
+                    let (line, _) = ui.allocate_exact_size(vec2(width, 14.0), Sense::hover());
+                    ui.painter().hline(
+                        line.x_range(),
+                        line.top() + 0.5,
+                        Stroke::new(1.0, tone::LINE),
+                    );
+                }
+                let size = if first { 20.0 } else { theme::HEADING };
+                let copy = first.then_some(if copied == Some(DETAILS) {
+                    "Copied"
                 } else {
-                    // Top down: the panel takes the row's layout.
-                    ui.vertical(|ui| {
-                        tools_section(ui, frame, inner);
-                        ui.add_space(32.0);
-                        in_a_command(ui, frame.accent);
-                        settings_to_ask_for(ui, frame.accent);
-                    });
+                    "Copy details"
+                });
+                if section_heading(ui, accent, section.title, size, copy, width) {
+                    ui.ctx().copy_text(about::details(frame.about, shown));
+                    frame.session.about_copied = Some(DETAILS);
+                }
+                for row in &section.rows {
+                    let copied = copied == Some(row.name);
+                    match (about_row(ui, accent, row, copied, width), &row.folder) {
+                        (Some(Folder::Open), Some(folder)) => {
+                            frame.actions.push(Action::OpenFolder(folder.clone()));
+                        }
+                        (Some(Folder::Copy), Some(folder)) => {
+                            ui.ctx().copy_text(folder.display().to_string());
+                            frame.session.about_copied = Some(row.name);
+                        }
+                        _ => {}
+                    }
                 }
             });
+        }
     });
+}
+
+/// A section's heading, and Copy details at its right if `copy` says
+/// what it reads. Returns whether that was clicked.
+fn section_heading(
+    ui: &mut Ui,
+    accent: Accent,
+    title: &str,
+    size: f32,
+    copy: Option<&str>,
+    width: f32,
+) -> bool {
+    // A line 34 points tall, and 4 under it.
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 38.0), Sense::hover());
+    let line = Rect::from_min_size(rect.min, vec2(width, 34.0));
+    ui.painter().text(
+        line.left_center(),
+        Align2::LEFT_CENTER,
+        title,
+        theme::strong(size),
+        tone::TEXT,
+    );
+    copy.is_some_and(|label| {
+        let button_width = text_width(ui, label, theme::text(theme::BODY)) + 16.0;
+        let button = Rect::from_min_max(pos2(line.right() - button_width, line.top()), line.max);
+        widgets::text_button_in(
+            ui,
+            accent,
+            button,
+            ui.id().with("copy details"),
+            label,
+            Align2::RIGHT_CENTER,
+        )
+        .on_hover_text(
+            "Copy the version, the build, the display and the graphics card as text, for a bug \
+             report",
+        )
+        .clicked()
+    })
+}
+
+/// What a folder's row was asked to do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Folder {
+    Open,
+    Copy,
+}
+
+/// One of About's rows: the name in semibold, then the value over its
+/// note, both wrapped, and for a folder Open folder and Copy path at its
+/// right. Returns which of those was clicked.
+fn about_row(ui: &mut Ui, accent: Accent, row: &Row, copied: bool, width: f32) -> Option<Folder> {
+    const PAD: f32 = 12.0;
+    let body = theme::text(theme::BODY);
+    let copy_label = if copied { "Copied" } else { "Copy path" };
+    // Copy path keeps its width when it says "Copied".
+    let buttons = row.folder.as_ref().map(|_| {
+        (
+            text_width(ui, "Open folder", body.clone()) + 16.0,
+            (text_width(ui, "Copy path", body.clone()) + 16.0).max(84.0),
+        )
+    });
+    let buttons_width = buttons.map_or(0.0, |(open, copy)| open + 8.0 + copy + PAD);
+    let value_left = PAD + NAME_WIDTH + PAD;
+    let value_width = (width - value_left - PAD - buttons_width).max(120.0);
+    let (font, color) = if row.mono {
+        (theme::numbers(), tone::TEXT)
+    } else {
+        (body.clone(), tone::TEXT)
+    };
+    let color = if row.mark == Mark::Warning {
+        tone::WARN
+    } else {
+        color
+    };
+    let mark_width = match row.mark {
+        Mark::None => 0.0,
+        Mark::Output(_) => 8.0 + 8.0,
+        Mark::Warning => 14.0 + 8.0,
+    };
+    let value = ui
+        .painter()
+        .layout(row.value.clone(), font, color, value_width - mark_width);
+    let note = ui.painter().layout(
+        row.note.clone(),
+        theme::text(theme::SMALL),
+        tone::MUTED,
+        value_width,
+    );
+    let value_height = value.size().y.max(20.0);
+    let block = value_height + 2.0 + note.size().y;
+    let height = (block + 16.0).max(52.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let name = truncated(
+        ui,
+        row.name,
+        theme::strong(theme::BODY),
+        tone::TEXT,
+        NAME_WIDTH,
+    );
+    ui.painter().galley(
+        pos2(rect.left() + PAD, rect.center().y - name.size().y / 2.0),
+        name,
+        tone::TEXT,
+    );
+    let left = rect.left() + value_left;
+    let top = rect.center().y - block / 2.0;
+    let value_line = top + value_height / 2.0;
+    match row.mark {
+        Mark::None => {}
+        Mark::Output(output) => {
+            let dot = match output {
+                Output::ScRgb => tone::OK,
+                Output::Sdr => tone::MARK,
+            };
+            ui.painter()
+                .circle_filled(pos2(left + 4.0, value_line), 4.0, dot);
+        }
+        Mark::Warning => Icon::Warning.paint(
+            ui,
+            Rect::from_center_size(pos2(left + 7.0, value_line), Vec2::splat(14.0)),
+            tone::WARN,
+        ),
+    }
+    let value_top = top + (value_height - value.size().y) / 2.0;
+    ui.painter()
+        .galley(pos2(left + mark_width, value_top), value, color);
+    ui.painter()
+        .galley(pos2(left, top + value_height + 2.0), note, tone::MUTED);
+    let (open_width, copy_width) = buttons?;
+    let folder = row.folder.as_ref()?;
+    let y = rect.center().y - 17.0;
+    let copy = Rect::from_min_size(
+        pos2(rect.right() - PAD - copy_width, y),
+        vec2(copy_width, 34.0),
+    );
+    let open = Rect::from_min_size(
+        pos2(copy.left() - 8.0 - open_width, y),
+        vec2(open_width, 34.0),
+    );
+    let id = ui.id().with(("folder", row.name));
+    let open_hint = if cfg!(windows) {
+        "Open it in Explorer"
+    } else {
+        "Open it in the file manager"
+    };
+    let opened = widgets::text_button_in(
+        ui,
+        accent,
+        open,
+        id.with("open"),
+        "Open folder",
+        Align2::LEFT_CENTER,
+    )
+    .on_hover_text(open_hint)
+    .clicked();
+    let copied = widgets::text_button_in(
+        ui,
+        accent,
+        copy,
+        id.with("copy"),
+        copy_label,
+        Align2::LEFT_CENTER,
+    )
+    .on_hover_text(format!("Copy {}", folder.display()))
+    .clicked();
+    if opened {
+        Some(Folder::Open)
+    } else if copied {
+        Some(Folder::Copy)
+    } else {
+        None
+    }
 }
 
 fn paragraph(ui: &mut Ui, text: &str, size: f32) {
@@ -681,7 +982,226 @@ fn table(ui: &mut Ui, id: &str, rows: &[(&str, &str)], code_color: Color32) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    use egui::{Event, RawInput};
+    use theia_core::color::Viewing;
+
     use super::*;
+    use crate::about::About;
+    use crate::library::Library;
+    use crate::session::{Page, Session};
+    use crate::views::Thumb;
+
+    /// Frames of Settings: what each drew, asked for and copied.
+    struct Harness {
+        ctx: egui::Context,
+        time: f64,
+        session: Session,
+        library: Library,
+        thumbs: HashMap<PathBuf, Thumb>,
+        shapes: Vec<egui::epaint::ClippedShape>,
+        actions: Vec<Action>,
+        copied: Vec<String>,
+    }
+
+    impl Harness {
+        /// Settings open, at the Tools tab.
+        fn new() -> Self {
+            let ctx = egui::Context::default();
+            theme::install(&ctx, Accent::from_rgb([0x00, 0x78, 0xd4]));
+            let mut session = Session::new(Viewing::default());
+            session.open_settings();
+            let mut harness = Self {
+                ctx,
+                time: 0.0,
+                session,
+                library: Library::default(),
+                thumbs: HashMap::new(),
+                shapes: Vec::new(),
+                actions: Vec::new(),
+                copied: Vec::new(),
+            };
+            harness.run(Vec::new());
+            harness
+        }
+
+        fn run(&mut self, events: Vec<Event>) {
+            self.time += 0.1;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1440.0, 900.0))),
+                time: Some(self.time),
+                events,
+                ..RawInput::default()
+            };
+            let mut actions = Vec::new();
+            let (session, library, thumbs) = (&mut self.session, &mut self.library, &self.thumbs);
+            let mut output = self.ctx.run_ui(input, |ui| {
+                let mut frame = Frame::test(session, library, thumbs);
+                crate::views::show(ui, &mut frame);
+                actions = std::mem::take(&mut frame.actions);
+            });
+            // The frame's texture updates are not drawn; epaint checks they
+            // are handled.
+            output.textures_delta.clear();
+            self.actions = actions;
+            self.copied = output
+                .platform_output
+                .commands
+                .iter()
+                .filter_map(|command| match command {
+                    egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                    _ => None,
+                })
+                .collect();
+            self.shapes = output.shapes;
+        }
+
+        /// The texts drawn last frame.
+        fn texts(&self) -> Vec<String> {
+            self.shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(shape) => Some(shape.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        fn count(&self, text: &str) -> usize {
+            self.texts().iter().filter(|shown| *shown == text).count()
+        }
+
+        /// Click the middle of the `nth` text drawn last frame that reads
+        /// `text`, from 0.
+        fn click(&mut self, text: &str, nth: usize) {
+            let at = self
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(shape) if shape.galley.text() == text => {
+                        Some(Rect::from_min_size(shape.pos, shape.galley.size()).center())
+                    }
+                    _ => None,
+                })
+                .nth(nth)
+                .unwrap_or_else(|| panic!("“{text}” is on screen: {:?}", self.texts()));
+            self.run(vec![Event::PointerMoved(at)]);
+            for pressed in [true, false] {
+                self.run(vec![Event::PointerButton {
+                    pos: at,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                }]);
+            }
+        }
+    }
+
+    /// The About tab shows the build, the display and the folders, and
+    /// Copy details copies the first two as text.
+    #[test]
+    fn about_shows_this_build_and_copies_its_details() {
+        let mut harness = Harness::new();
+        assert_eq!(harness.count("In a command"), 1, "Tools shows first");
+        harness.click("About", 0);
+        assert_eq!(harness.session.settings_tab, SettingsTab::About);
+        harness.run(Vec::new());
+        assert_eq!(harness.count("In a command"), 0);
+        let about = About::test();
+        for text in [
+            "Version",
+            "0.2.0 (b5a8315)",
+            "From the branch design/recent-and-visits",
+            "Release",
+            "203 nits",
+            "NVIDIA GeForce RTX 5090",
+            "Driver 621.47",
+            "Graphics API",
+            "Vulkan",
+            "Picked by wgpu, Theia's graphics library. Set WGPU_BACKEND to dx12 or vulkan to choose.",
+            r"C:\Users\me\AppData\Roaming\Theia",
+            "386 MB of 1 GB. When it's full, the ones used longest ago go first.",
+        ] {
+            assert_eq!(harness.count(text), 1, "{text}: {:?}", harness.texts());
+        }
+        // The output, as in the top bar.
+        assert_eq!(harness.count("HDR"), 2);
+        harness.click("Copy details", 0);
+        let shown = Shown {
+            output: Output::ScRgb,
+            system_peak_nits: None,
+            peak_override: None,
+        };
+        assert_eq!(harness.copied, [about::details(&about, shown)]);
+        harness.run(Vec::new());
+        assert_eq!(harness.count("Copied"), 1);
+        assert_eq!(harness.count("Copy details"), 0);
+    }
+
+    /// Each folder opens in the file manager, and Copy path copies it and
+    /// says so until Settings closes.
+    #[test]
+    fn about_opens_and_copies_its_folders() {
+        let mut harness = Harness::new();
+        harness.session.settings_tab = SettingsTab::About;
+        harness.run(Vec::new());
+        assert_eq!(harness.count("Open folder"), 2);
+        harness.click("Open folder", 1);
+        let about = About::test();
+        assert_eq!(
+            harness.actions,
+            [Action::OpenFolder(about.thumbnails_dir.clone().unwrap())]
+        );
+        harness.click("Copy path", 0);
+        assert_eq!(harness.copied, [r"C:\Users\me\AppData\Roaming\Theia"]);
+        harness.run(Vec::new());
+        assert_eq!(
+            (harness.count("Copied"), harness.count("Copy path")),
+            (1, 1)
+        );
+        harness.session.leave_settings();
+        assert_eq!(harness.session.about_copied, None);
+    }
+
+    /// The gear opens the tab shown last; Edit tools… opens Tools.
+    #[test]
+    fn settings_opens_at_the_tab_shown_last() {
+        let mut harness = Harness::new();
+        harness.click("About", 0);
+        harness.session.leave_settings();
+        assert_eq!(harness.session.page, Page::Library);
+        harness.session.open_settings();
+        assert_eq!(harness.session.settings_tab, SettingsTab::About);
+        harness.session.leave_settings();
+        harness.session.open_tools_settings();
+        assert_eq!(harness.session.settings_tab, SettingsTab::Tools);
+    }
+
+    /// The tabs start where the page's column does.
+    #[test]
+    fn the_tabs_line_up_with_the_column() {
+        assert_eq!(column(1440.0), (192.0, 1056.0));
+        assert_eq!(column(800.0), (32.0, 736.0));
+        let mut harness = Harness::new();
+        let lefts = |harness: &Harness, text: &str| -> Vec<f32> {
+            harness
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(shape) if shape.galley.text() == text => Some(shape.pos.x),
+                    _ => None,
+                })
+                .collect()
+        };
+        // The tab, and the Tools tab's heading.
+        assert_eq!(lefts(&harness, "Tools"), [192.0, 192.0]);
+        harness.click("About", 0);
+        harness.run(Vec::new());
+        assert_eq!(lefts(&harness, "Theia"), [192.0]);
+        assert_eq!(lefts(&harness, "Version"), [192.0 + 12.0]);
+    }
 
     /// The example reads as a tool that asks for two settings.
     #[test]

@@ -140,38 +140,31 @@ real-world weights, under its MIT License, Copyright (c) 2025 Yinuo Liao.
 The license is in
 [crates/theia-plugins/src/sdr_to_hdr/LICENSE-GMNET](crates/theia-plugins/src/sdr_to_hdr/LICENSE-GMNET).
 
-## Known limitation: mixed-DPI window dragging on Windows
+## Dragging between monitors with different scaling on Windows
 
-Moving the window between monitors with different scale factors can make the
-native window grow or shrink, and rapid dragging can also cause the title-bar
-position to drift away from the mouse cursor. This is a known issue in the
-Windows backend of `winit`, not an egui rendering issue.
-
-The project currently resolves `winit 0.30.13` through both the direct
-`winit` dependency and `egui-winit 0.36.1`. On Windows 11 24H2, `winit
-0.30.13` can mishandle `WM_DPICHANGED` while a window is being dragged across
-mixed-DPI monitors. Its DPI adjustment logic can reprocess a rectangle that
-Windows has already adjusted, causing repeated scale-factor changes and
-cumulative resizing.
-
-This is tracked upstream:
+winit 0.30.13, which Theia uses directly and through `egui-winit 0.36.1`,
+places the window its own way when a drag takes it to a monitor with
+another scale. It nudges the window until it just counts as on the new
+monitor, which leaves it half on each, away from where Windows put it
+under the cursor. The next small move flips the scale back, and the
+window fights the drag. This is tracked upstream:
 
 - [winit #4041: unexpected resize between mixed-DPI monitors](https://github.com/rust-windowing/winit/issues/4041)
 - [winit #4600: mixed-DPI drag still grows windows in 0.30.13](https://github.com/rust-windowing/winit/issues/4600)
 - [winit PR #4341: prevent incorrect resizing and shifting](https://github.com/rust-windowing/winit/pull/4341)
 
-The upstream fix is present in the winit `0.31.0-beta.2` line and current
-upstream code, but is not included in the released `0.30.13` line used by this
-prototype. There is no application-level resize correction enabled here beyond
-normal `ScaleFactorChanged` and `Resized` handling, because correcting the
-native window after the event can itself break cursor alignment.
+The fix, which drops the nudge, is in winit 0.31, not in the 0.30 line
+that Theia uses. So on Windows Theia hooks its window's messages
+(`crates/theia-gui/src/scale_change.rs`). When the scale changes, the
+window goes where Windows suggests, as Microsoft's docs ask, and Windows
+is told the size that keeps the window's inside the same in logical
+pixels. On 2026-12-22, dragging between a 4K display at 150% and an FHD
+one at 100%, the window followed the cursor; at each of 40 scale changes
+winit would have put it 12 to 158 px away from Windows' place. Drop the
+hook once Theia moves to a winit with the fix.
 
-Until a compatible stable winit release is available, treat mixed-DPI
-cross-monitor dragging as a known platform limitation. The HDR surface can
-still renegotiate between SDR and HDR (scRGB on Windows, PQ on Linux) when
-the monitor changes.
-
-For diagnostics, run:
+With `--debug`, the log shows each scale change: the size Theia gave
+Windows, and where winit would have put the window.
 
 ```powershell
 cargo run -p theia-gui -- --debug

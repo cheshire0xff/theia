@@ -157,7 +157,9 @@ the pixels on screen cannot disagree about what an image means.
   others. With nothing marked, it compares an image with its other format,
   such as a converted file against its original.
 * **Settings:** a view of its own behind the gear at the top bar's right
-  end, under the same top bar. Its one section so far is the tools file.
+  end, under the same top bar, with two tabs: Tools, the tools file, and
+  since 2026-12-22 About, the build, the display and graphics card, and
+  where Theia keeps its files (`about.rs` gathers them).
 * **The plugin dialog:** a plugin's or a tool's settings, over any view,
   with the window dimmed behind it. While it shows, keys go to it alone.
 
@@ -250,7 +252,8 @@ Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
     do; whether the file is HDR; and why a file couldn't be read, so a
     broken file isn't decoded again on every visit.
   * **Size cap:** 1 GiB on disk, trimmed when the viewer starts; the least
-    recently used entries go first.
+    recently used entries go first. The trim measures the cache, and each
+    entry written since adds to that count, which Settings' About shows.
   * **On the GPU:** about 256 MB of thumbnail textures beyond those on
     screen, the longest unseen let go first.
   * **Go to folder's covers** are small SDR pictures made from the
@@ -288,8 +291,13 @@ pass composites them onto the surface:
 
 Surface selection is the only behavior allowed to differ between platforms.
 
-* **Windows** uses DirectX 12 with a 16-bit float surface in linear scRGB when
-  the display is in HDR mode.
+* **Windows** uses a 16-bit float surface in linear scRGB when the display
+  is in HDR mode. wgpu picks the graphics API: it lists the cards one API
+  at a time, Vulkan first, then DirectX 12, then OpenGL, and takes the
+  first dedicated card. So Theia draws with Vulkan where the graphics
+  driver has it, as NVIDIA's, AMD's and Intel's do, and with DirectX 12
+  where it doesn't, such as in a virtual machine. Both give the same
+  surface.
 * **Linux** uses Vulkan with a 10-bit BT.2100 PQ surface when the driver and
   compositor offer it, for example a Wayland session on KDE Plasma 6. Not
   scRGB: the NVIDIA driver describes an scRGB surface to the compositor as
@@ -310,6 +318,18 @@ Surface selection is the only behavior allowed to differ between platforms.
 * **Elsewhere** the viewer falls back to an SDR surface and shows the active
   mode in the UI.
 
+Every surface presents with Fifo: each frame waits for the display's
+refresh, without tearing. The mode a surface lists first differs by API,
+and on DirectX 12 it is Mailbox, which draws as fast as the card can.
+
+`WGPU_BACKEND`, such as `dx12` or `vulkan`, makes wgpu use that API
+alone, to compare them; About and the log name the API in use. Without
+it, wgpu starts every API it has before it picks a card: on 2026-12-22,
+with an RTX 5090, that took the first frame to about 600 ms, against
+about 370 ms with Vulkan alone and 415 ms with DirectX 12 alone. The log
+says when the first frame reaches the screen, and how long each image
+took to decode and to upload.
+
 Selection is renegotiated when the window is resized or moves to another
 monitor. Then the viewer also reads the display's SDR white level, whether it
 runs in HDR and its peak luminance:
@@ -325,8 +345,10 @@ runs in HDR and its peak luminance:
   Threading) wakes the viewer. Without the protocol the readings are
   unknown and the surface alone decides.
 
-A known Windows issue with dragging between monitors that use different
-scaling is documented in the [README](../README.md).
+On Windows a window that moves to a monitor with another scale goes where
+Windows suggests. winit 0.30 nudges it elsewhere, which fights a drag, so
+`scale_change.rs` hooks the window's messages; the
+[README](../README.md) says more.
 
 ### External Tools
 
@@ -429,6 +451,31 @@ one Theia per file when several are opened at once. `--new-window` skips
 all of it, and so does a failed hand-over: then the later Theia opens a
 window of its own. Two windows still save the library file over each
 other, the last to close winning.
+
+### Version and Build Stamp
+
+Added on 2026-12-22. Every crate takes its version from
+`[workspace.package]` in the root `Cargo.toml`: bump it there.
+theia-gui's `build.rs` stamps each build with `git describe --always
+--dirty --abbrev=7` of the checkout, its branch and the day it was built
+(UTC), as `THEIA_VERSION` (such as "0.2.0 (b5a8315-dirty)"),
+`THEIA_BRANCH` and `THEIA_BUILT`. `--version`, the "Theia starting" log
+line and Settings' About show them. The script runs again when HEAD
+moves or a file under `crates/` changes, so "-dirty" and the day stay
+right; it doesn't watch git's index, which `describe --dirty` rewrites.
+Built outside git, the version shows alone.
+
+About also shows what Theia draws with, read in `about.rs` and kept on
+the app: the graphics card from wgpu's adapter info, with its driver's
+number, which Vulkan gives and which on DirectX 12 is worked out for
+NVIDIA from the file version (32.0.16.2147 is 621.47); the graphics
+API, with `WGPU_BACKEND`'s value when that picked it; the surface; the
+display's SDR white and peak as the system reports them, set before each
+frame as they can change; the config and cache folders; and the
+thumbnail cache's size. Copy details copies the build, the system and
+the display as text for a bug report, and leaves the folders out, as
+their paths hold the user's name. Open folder opens a folder itself, or
+the nearest one above it that exists (`reveal::open_folder`).
 
 ### No Console Window on Windows
 

@@ -2,6 +2,7 @@
 // console window. Tests keep the console, which shows their output.
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
+mod about;
 mod app;
 mod app_icon;
 mod builtins;
@@ -23,6 +24,7 @@ mod remembered;
 mod repaint_loop;
 mod reveal;
 mod runs;
+mod scale_change;
 #[cfg(test)]
 mod screenshots;
 mod session;
@@ -45,7 +47,7 @@ use tracing_subscriber::EnvFilter;
 use winit::event_loop::EventLoop;
 
 #[derive(Debug, Parser)]
-#[command(name = "theia", version, about = "Theia HDR image viewer")]
+#[command(name = "theia", version = about::VERSION, about = "Theia HDR image viewer")]
 struct Arguments {
     /// An image, or a folder to step through, to open at start.
     path: Option<PathBuf>,
@@ -82,6 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .compact()
         .init();
     info!(
+        version = about::VERSION,
         debug_mode = arguments.debug,
         timings = arguments.timings,
         "Theia starting"

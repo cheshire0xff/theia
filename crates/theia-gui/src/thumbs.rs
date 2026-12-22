@@ -21,6 +21,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use theia_codecs::thumbnail::{pack, unpack};
@@ -120,11 +121,31 @@ pub fn is_hdr_file(image: &DecodedImage) -> bool {
 
 pub struct Cache {
     dir: PathBuf,
+    /// The entries' bytes in all, as the last trim counted them, with those
+    /// written since; [`UNMEASURED`] until a trim. For Settings' About tab.
+    size: AtomicU64,
 }
+
+/// The cache's size before a trim has measured it.
+const UNMEASURED: u64 = u64::MAX;
 
 impl Cache {
     pub fn new(dir: PathBuf) -> Self {
-        Self { dir }
+        Self {
+            dir,
+            size: AtomicU64::new(UNMEASURED),
+        }
+    }
+
+    /// The folder the entries are in.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// The entries' bytes in all, once a trim has measured them.
+    pub fn size(&self) -> Option<u64> {
+        let size = self.size.load(Ordering::Relaxed);
+        (size != UNMEASURED).then_some(size)
     }
 
     /// The entry file for a source path: a 64-bit FNV-1a hash of it, which
@@ -159,13 +180,23 @@ impl Cache {
         fs::create_dir_all(&self.dir)?;
         let path = self.entry_path(source);
         let partial = path.with_extension(format!("{:?}.part", std::thread::current().id()));
+        let bytes = encode(source, stamp, entry);
+        let replaced = fs::metadata(&path).map_or(0, |metadata| metadata.len());
         // Not synced: an entry cut short by a crash fails to read and is
         // made again.
         let result = File::create(&partial)
-            .and_then(|mut file| file.write_all(&encode(source, stamp, entry)))
+            .and_then(|mut file| file.write_all(&bytes))
             .and_then(|()| fs::rename(&partial, &path));
         if result.is_err() {
             fs::remove_file(&partial).ok();
+        } else {
+            let added = bytes.len() as u64;
+            self.size
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |size| {
+                    (size != UNMEASURED)
+                        .then(|| size.saturating_add(added).saturating_sub(replaced))
+                })
+                .ok();
         }
         result
     }
@@ -175,9 +206,32 @@ impl Cache {
     pub fn trim(&self, cap: u64) -> io::Result<u64> {
         let mut entries = Vec::new();
         let mut total = 0;
-        for entry in fs::read_dir(&self.dir)? {
+        let dir = match fs::read_dir(&self.dir) {
+            Ok(dir) => dir,
+            // Nothing made yet.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                self.size.store(0, Ordering::Relaxed);
+                return Ok(0);
+            }
+            Err(error) => return Err(error),
+        };
+        for entry in dir {
             let entry = entry?;
-            let metadata = entry.metadata()?;
+            // A part file is an entry still being written; it may be
+            // renamed away while the folder is read, as may an entry
+            // another window removes. Neither stops the trim.
+            if entry
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == "part")
+            {
+                continue;
+            }
+            let metadata = match entry.metadata() {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
             if !metadata.is_file() {
                 continue;
             }
@@ -201,6 +255,7 @@ impl Cache {
         if removed > 0 {
             debug!(removed, "thumbnail cache trimmed");
         }
+        self.size.store(total - removed, Ordering::Relaxed);
         Ok(removed)
     }
 
@@ -689,10 +744,38 @@ mod tests {
                 .set_modified(now - std::time::Duration::from_secs(100 - index as u64 * 10))
                 .unwrap();
         }
+        // An entry being written is neither counted nor removed.
+        fs::write(test.dir.join("new.ThreadId(2).part"), vec![0u8; 100]).unwrap();
+        assert_eq!(test.cache.size(), None, "not measured yet");
         assert_eq!(test.cache.trim(250).unwrap(), 100);
         assert!(!test.dir.join("old.thb").exists());
         assert!(test.dir.join("middle.thb").exists());
+        assert!(test.dir.join("new.ThreadId(2).part").exists());
+        assert_eq!(test.cache.size(), Some(200));
         assert_eq!(test.cache.trim(1000).unwrap(), 0);
+    }
+
+    /// The size About shows follows what is written: an entry adds its
+    /// bytes, and one written again counts once.
+    #[test]
+    fn the_size_follows_what_is_written() {
+        let test = TestCache::new("size");
+        assert_eq!(test.cache.trim(1000).unwrap(), 0);
+        assert_eq!(test.cache.size(), Some(0), "nothing made yet");
+        let source = test.dir.join("a.png");
+        let stamp = Stamp {
+            size: 1,
+            modified: 2,
+        };
+        let entry = Entry::Failed("no".to_owned());
+        test.cache.write(&source, stamp, &entry).unwrap();
+        let written = fs::metadata(test.cache.entry_path(&source)).unwrap().len();
+        assert_eq!(test.cache.size(), Some(written));
+        let longer = Entry::Failed("not an image".to_owned());
+        test.cache.write(&source, stamp, &longer).unwrap();
+        let rewritten = fs::metadata(test.cache.entry_path(&source)).unwrap().len();
+        assert!(rewritten > written);
+        assert_eq!(test.cache.size(), Some(rewritten));
     }
 
     /// How large and slow a 4K capture's thumbnail is. Run with

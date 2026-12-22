@@ -26,6 +26,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::monitor::MonitorHandle;
 use winit::window::{Fullscreen, WindowAttributes, WindowId};
 
+use crate::about::{self, About, Build, Reporter};
 use crate::app_icon;
 use crate::builtins::Plugin;
 use crate::compare::{self, Alignment};
@@ -40,6 +41,7 @@ use crate::recycle::{Done, Recycle};
 use crate::remembered::{self, Remembered};
 use crate::repaint_loop::{self, RepaintLoop};
 use crate::runs::Runs;
+use crate::scale_change;
 use crate::session::{Page, Session};
 use crate::theme::{self, Accent, tone};
 use crate::thumbs::{self, Cache, Entry, Facts, Stamp};
@@ -223,6 +225,9 @@ struct Running {
     thumbs_requested: Vec<ThumbJob>,
     /// Frames drawn, for the thumbnails' last use.
     frames: u64,
+    /// Whether a frame has reached the screen yet, logged once to time the
+    /// start.
+    first_frame_shown: bool,
     timings: Option<Timings>,
     /// Warns of frames egui keeps asking for while nothing happens.
     repaint_loop: RepaintLoop,
@@ -239,6 +244,11 @@ struct Running {
     remembered: Remembered,
     /// How Copy command starts its line.
     cli: String,
+    /// What Settings' About tab shows; its display facts are set before
+    /// each frame.
+    about: About,
+    /// The thumbnail cache, for its size in About.
+    thumb_cache: Arc<Cache>,
 }
 
 impl ApplicationHandler<AppEvent> for App {
@@ -257,6 +267,7 @@ impl ApplicationHandler<AppEvent> for App {
                 .expect("failed to create the window"),
         );
         title_bar::tint(&window, tone::PAGE);
+        scale_change::follow_windows(&window);
         // The display first: it decides which surface to ask for.
         let proxy = self.proxy.clone();
         let mut display_reader = DisplayReader::new(&window, move || {
@@ -293,6 +304,20 @@ impl ApplicationHandler<AppEvent> for App {
                 .join("thumbnails"),
         ));
         trim_in_background(Arc::clone(&cache));
+        let about = About {
+            build: Build::this(),
+            reporter: Reporter::this(),
+            system: about::system(),
+            graphics: gpu.graphics(),
+            surface: gpu.surface(),
+            hdr_enabled: screen.hdr_enabled,
+            sdr_white_nits: None,
+            config_dir: dirs::config_dir(),
+            thumbnails_dir: Some(cache.dir().to_owned()),
+            thumbnails_size: None,
+        };
+        info!(graphics = ?about.graphics, "graphics card");
+        let thumb_cache = Arc::clone(&cache);
         let proxy = self.proxy.clone();
         let loader = Loader::new(2, cache, move || {
             proxy.send_event(AppEvent::Decoded).ok();
@@ -377,6 +402,7 @@ impl ApplicationHandler<AppEvent> for App {
             thumb_textures: HashMap::new(),
             thumbs_requested: Vec::new(),
             frames: 0,
+            first_frame_shown: false,
             timings: self.options.timings.then(Timings::default),
             repaint_loop: RepaintLoop::default(),
             tools,
@@ -385,6 +411,8 @@ impl ApplicationHandler<AppEvent> for App {
             recycle,
             remembered,
             cli: crate::builtins::cli_program(),
+            about,
+            thumb_cache,
         };
         if let Some(path) = self.options.open_at_start.take() {
             running.open(&path);
@@ -970,14 +998,15 @@ impl Running {
                 continue;
             }
             let slot = match loaded.result {
-                Ok(image) => match self.gpu.upload(&image.image) {
-                    Ok(texture) => {
+                Ok(image) => match timed(|| self.gpu.upload(&image.image)) {
+                    (Ok(texture), upload_time) => {
                         info!(
                             path = %loaded.path.display(),
                             width = image.image.width,
                             height = image.image.height,
                             color = %image.image.color,
                             decode_ms = image.decode_time.as_millis(),
+                            upload_ms = upload_time.as_millis(),
                             "image ready"
                         );
                         // Statistics in the file's own color; Show as starts
@@ -995,7 +1024,7 @@ impl Running {
                             measuring: Some(color),
                         }))
                     }
-                    Err(error) => Slot::Failed(error.to_string()),
+                    (Err(error), _) => Slot::Failed(error.to_string()),
                 },
                 Err(error) => Slot::Failed(error),
             };
@@ -1118,6 +1147,13 @@ impl Running {
         let making = self.making();
         let runs = self.runs.views();
         let recycled = self.recycle.notice().cloned();
+        self.about.surface = self.gpu.surface();
+        self.about.hdr_enabled = self.display.hdr_enabled;
+        self.about.sdr_white_nits = self
+            .display
+            .sdr_white_nits
+            .filter(|_| self.display.hdr_enabled == Some(true));
+        self.about.thumbnails_size = self.thumb_cache.size();
         let mut view = views::Frame {
             session: &mut self.session,
             library: &mut self.library,
@@ -1141,6 +1177,7 @@ impl Running {
             recycled: recycled.as_ref(),
             remembered: &self.remembered,
             cli: &self.cli,
+            about: &self.about,
             actions: Vec::new(),
             image_area: None,
             compared,
@@ -1285,7 +1322,12 @@ impl Running {
             });
         }
         match result {
-            Ok(()) => {}
+            Ok(()) => {
+                if !self.first_frame_shown {
+                    self.first_frame_shown = true;
+                    info!(api = self.about.graphics.api, "first frame shown");
+                }
+            }
             Err(
                 egui_wgpu::wgpu::SurfaceStatus::Lost | egui_wgpu::wgpu::SurfaceStatus::Outdated,
             ) => {
@@ -1417,6 +1459,7 @@ impl Running {
                     reveal::open_in_default_app(path.clone());
                 }
             }
+            Action::OpenFolder(folder) => reveal::open_folder(folder),
             Action::MoveToBin(paths) => self.recycle.move_to_bin(paths, false),
             Action::AlsoMoveToBin(path) => self.recycle.move_to_bin(vec![path], true),
             Action::PutBack => self.recycle.put_back(),
@@ -1795,6 +1838,13 @@ fn color_as(show_as: Option<ProfilePreset>, loaded: &LoadedImage) -> ColorDescri
         Some(preset) => preset.apply_to(&loaded.image.color),
         None => loaded.image.color.clone(),
     }
+}
+
+/// What `work` gives, and how long it took.
+fn timed<T>(work: impl FnOnce() -> T) -> (T, Duration) {
+    let started = Instant::now();
+    let result = work();
+    (result, started.elapsed())
 }
 
 #[cfg(test)]

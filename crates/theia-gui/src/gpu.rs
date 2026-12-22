@@ -111,7 +111,10 @@ impl Gpu {
         hdr: Option<HdrEncoding>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let size = window.inner_size();
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        // WGPU_BACKEND, such as "dx12" or "vulkan", picks the graphics API,
+        // to compare them; without it wgpu tries every API it has.
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let surface = instance.create_surface(window.clone())?;
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -180,6 +183,16 @@ impl Gpu {
 
     pub fn mode(&self) -> SurfaceMode {
         self.mode
+    }
+
+    /// The card drawing the window, for Settings' About tab.
+    pub fn graphics(&self) -> crate::about::Graphics {
+        crate::about::Graphics::of(&self.adapter.get_info(), std::env::var("WGPU_BACKEND").ok())
+    }
+
+    /// The surface's kind and format, for About.
+    pub fn surface(&self) -> (SurfaceMode, wgpu::TextureFormat) {
+        (self.mode, self.config.format)
     }
 
     pub fn size(&self) -> [u32; 2] {
