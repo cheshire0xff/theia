@@ -1,8 +1,8 @@
 # Plugins and Tool Results
 
 How Theia's own plugins work and how to add one, how a tool in the tools
-file asks for settings, and how any tool tells Theia which files it
-wrote. The tools file itself, with its placeholders, is described in
+file asks for settings, how any tool tells Theia which files it wrote,
+and the DLSS 5 tool. The tools file itself, with its placeholders, is described in
 [PHASE1.md](PHASE1.md), step 8, and in the comments of the
 `tools.toml` Theia writes.
 
@@ -298,3 +298,57 @@ echo output=%OUT%>> "%THEIA_RESULT%"
 ```powershell
 Add-Content -Path $env:THEIA_RESULT -Value "output=$out" -Encoding UTF8
 ```
+
+## DLSS 5, Keeping HDR
+
+`scripts/dlss5_hdr.py` runs NVIDIA's DLSS 5 neural rendering on an image
+with Visual Enhancer (Merserk; Windows and an NVIDIA RTX card) and keeps
+an HDR image HDR. It is a tool, not a plugin: Visual Enhancer isn't part of
+Theia, may not be passed on, and runs only on Windows. It needs uv, which
+fetches NumPy and OpenCV for it, and hdrshot. Built on 2026-12-22, from the
+workaround in [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md), whose
+"The Tool" section says why it works as it does.
+
+```toml
+[[tool]]
+name = "DLSS 5, keeping HDR"
+command = 'uv run --script C:/theia/scripts/dlss5_hdr.py ${input} ${output} --ve C:/Tools/VisualEnhancer/VE_CLI.exe --hdrshot C:/Tools/HDRShot/hdrshot-cli.exe'
+output = "${input.dir}/conversions-dlss5/${input.stem} strength${strength} style${style}.avif"
+
+[[tool.setting]]
+key = "strength"
+label = "Strength"
+default = 100
+min = 0
+max = 200
+step = 10
+unit = "%"
+note = "How strongly DLSS 5 changes the image"
+
+[[tool.setting]]
+key = "style"
+label = "Style"
+default = 0
+min = 0
+max = 2
+note = "Visual Enhancer's Style 0, 1 or 2"
+```
+
+* **An HDR image** is decoded by hdrshot, made SDR with hdrshot's curve
+  (203 nits is white, light below 75% of white stays as it is), and run
+  through DLSS 5. The factor DLSS 5 changed each channel's light by is
+  then applied to the HDR image, fading out where the SDR image was near
+  white, and hdrshot writes an AVIF at quality 98 with the image's
+  modified time. A 4K capture takes 10 to 16 seconds.
+* **An SDR image,** such as a JPEG or a WebP, goes through DLSS 5 as it
+  is, and comes out as a PNG with the AVIF's name, in about 2 seconds.
+  hdrshot says which images are HDR, but it doesn't read WebP, which is
+  always SDR, so a WebP goes straight to Visual Enhancer.
+* **Settings:** Visual Enhancer's strength goes from 0 to 2; the tool asks
+  for it in percent, as settings are whole numbers. Its styles have no
+  names, only numbers, and change the image more than strength does:
+  Style 1 is much darker than 0 and 2. Preset B, Visual Enhancer's
+  default, is always used.
+* **Its file** is named in `THEIA_RESULT`, so an SDR image's PNG opens in
+  Compare too, and a run at the same settings counts as written although
+  the file keeps the image's modified time.

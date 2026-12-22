@@ -35,9 +35,11 @@ prototype; its first phase was done on 2026-12-12, and
   its highlights on an HDR screen. `theia-cli` converts whole folders with
   the same settings.
 * **External tools:** command lines in a file, run on an image from the
-  Tools menu, such as hdrshot converting a capture to AVIF. A tool can ask
-  for numbers in the same dialog. A finished conversion's or tool's file
-  opens in the compare view beside the image.
+  Tools menu, such as hdrshot converting a capture to AVIF, or
+  `scripts/dlss5_hdr.py` running NVIDIA's DLSS 5 on it with Visual
+  Enhancer while keeping it HDR. A tool can ask for numbers in the same
+  dialog. A finished conversion's or tool's file opens in the compare view
+  beside the image.
 * **Move to Recycle Bin (Del):** images that didn't work out go to the
   Recycle Bin, or the Trash on Linux, with Undo. Theia never deletes a
   file for good.
