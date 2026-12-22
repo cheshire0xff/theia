@@ -9,6 +9,7 @@ use egui_wgpu::wgpu;
 use theia_core::color::{DEFAULT_SDR_WHITE_NITS, Output};
 use theia_render_wgpu::gfx::swapchain::SurfaceMode;
 
+use crate::gpu::ApiChoice;
 use crate::{folder, thumbs};
 
 /// The version and `git describe` of the checkout it was built from, such
@@ -131,13 +132,12 @@ pub struct Graphics {
     pub driver: String,
     /// What kind of card it is, when it isn't one of its own.
     pub kind: Option<&'static str>,
-    /// WGPU_BACKEND's value, such as "dx12", when it is set: wgpu then
-    /// only tries the APIs it names.
-    pub backend_variable: Option<String>,
+    /// What chose the API.
+    pub choice: ApiChoice,
 }
 
 impl Graphics {
-    pub fn of(info: &wgpu::AdapterInfo, backend_variable: Option<String>) -> Self {
+    pub fn of(info: &wgpu::AdapterInfo, choice: ApiChoice) -> Self {
         Self {
             card: info.name.clone(),
             api: match info.backend {
@@ -154,7 +154,7 @@ impl Graphics {
                 wgpu::DeviceType::Cpu => Some("Drawn by the processor, without a graphics card."),
                 wgpu::DeviceType::DiscreteGpu | wgpu::DeviceType::Other => None,
             },
-            backend_variable: backend_variable.filter(|value| !value.trim().is_empty()),
+            choice,
         }
     }
 }
@@ -218,10 +218,10 @@ impl About {
             system: "Windows".to_owned(),
             graphics: Graphics {
                 card: "NVIDIA GeForce RTX 5090".to_owned(),
-                api: "Vulkan",
+                api: "DirectX 12",
                 driver: "621.47".to_owned(),
                 kind: None,
-                backend_variable: None,
+                choice: ApiChoice::Dx12,
             },
             surface: (SurfaceMode::ScRgb, wgpu::TextureFormat::Rgba16Float),
             hdr_enabled: Some(true),
@@ -414,25 +414,24 @@ fn display_rows(about: &About, shown: Shown) -> Vec<Row> {
         white,
         peak,
         Row::new("Graphics card", &graphics.card, card_note),
-        Row::new(
-            "Graphics API",
-            graphics.api,
-            api_note(graphics, about.reporter),
-        ),
+        Row::new("Graphics API", graphics.api, api_note(&graphics.choice)),
     ]
 }
 
-/// What picked the graphics API: WGPU_BACKEND, or else wgpu itself. On
-/// Windows wgpu has DirectX 12 and Vulkan, so the note says how to choose;
-/// on Linux it offers no choice, as on the approved KDE board.
-fn api_note(graphics: &Graphics, reporter: Reporter) -> String {
+/// What chose the graphics API: WGPU_BACKEND, Theia, or else wgpu itself.
+/// On Windows Theia asks for DirectX 12, and the note says how to use
+/// Vulkan; on Linux wgpu picks, and the note offers no choice, as on the
+/// approved KDE board.
+fn api_note(choice: &ApiChoice) -> String {
     const PICKED: &str = "Picked by wgpu, Theia's graphics library.";
-    match (&graphics.backend_variable, reporter) {
-        (Some(value), _) => format!("Set by WGPU_BACKEND={value}."),
-        (None, Reporter::Windows) => {
-            format!("{PICKED} Set WGPU_BACKEND to dx12 or vulkan to choose.")
+    match choice {
+        ApiChoice::Variable(value) => format!("Set by WGPU_BACKEND={value}."),
+        ApiChoice::Dx12 => {
+            "Theia asks for DirectX 12 on Windows. Set WGPU_BACKEND to vulkan to use Vulkan."
+                .to_owned()
         }
-        (None, Reporter::KWin | Reporter::Compositor) => PICKED.to_owned(),
+        ApiChoice::NoDx12Card => format!("{PICKED} DirectX 12 found no graphics card."),
+        ApiChoice::Wgpu => PICKED.to_owned(),
     }
 }
 
@@ -642,8 +641,8 @@ mod tests {
              SDR white: 203 nits. Windows' SDR content brightness for this display\n\
              Peak: 1015 nits. As the display reports it. Gain maps and the charts use it.\n\
              Graphics card: NVIDIA GeForce RTX 5090. Driver 621.47\n\
-             Graphics API: Vulkan. Picked by wgpu, Theia's graphics library. Set WGPU_BACKEND \
-             to dx12 or vulkan to choose.\n"
+             Graphics API: DirectX 12. Theia asks for DirectX 12 on Windows. Set WGPU_BACKEND \
+             to vulkan to use Vulkan.\n"
         );
         assert!(!text.contains(r"Users\me"));
     }
@@ -695,45 +694,41 @@ mod tests {
         );
     }
 
-    /// The API has a row of its own, after the card, saying what picked
+    /// The API has a row of its own, after the card, saying what chose
     /// it.
     #[test]
-    fn the_api_says_what_picked_it() {
-        let api = |about: &About| {
-            let rows = display_rows(about, SHOWN);
+    fn the_api_says_what_chose_it() {
+        let api = |api: &'static str, choice: ApiChoice| {
+            let about = About {
+                graphics: Graphics {
+                    api,
+                    choice,
+                    ..About::test().graphics
+                },
+                ..About::test()
+            };
+            let rows = display_rows(&about, SHOWN);
             let row = rows.last().unwrap();
             assert_eq!(row.name, "Graphics API");
-            (row.value.clone(), row.note.clone())
+            format!("{}: {}", row.value, row.note)
         };
-        let windows = About::test();
         assert_eq!(
-            api(&windows),
-            (
-                "Vulkan".to_owned(),
-                "Picked by wgpu, Theia's graphics library. Set WGPU_BACKEND to dx12 or vulkan \
-                 to choose."
-                    .to_owned()
-            )
+            api("DirectX 12", ApiChoice::Dx12),
+            "DirectX 12: Theia asks for DirectX 12 on Windows. Set WGPU_BACKEND to vulkan to \
+             use Vulkan."
         );
-        let kde = About {
-            reporter: Reporter::KWin,
-            ..About::test()
-        };
-        assert_eq!(api(&kde).1, "Picked by wgpu, Theia's graphics library.");
-        let set = About {
-            graphics: Graphics {
-                api: "DirectX 12",
-                backend_variable: Some("dx12".to_owned()),
-                ..windows.graphics.clone()
-            },
-            ..About::test()
-        };
         assert_eq!(
-            api(&set),
-            (
-                "DirectX 12".to_owned(),
-                "Set by WGPU_BACKEND=dx12.".to_owned()
-            )
+            api("Vulkan", ApiChoice::Variable("vulkan".to_owned())),
+            "Vulkan: Set by WGPU_BACKEND=vulkan."
+        );
+        assert_eq!(
+            api("OpenGL", ApiChoice::NoDx12Card),
+            "OpenGL: Picked by wgpu, Theia's graphics library. DirectX 12 found no graphics \
+             card."
+        );
+        assert_eq!(
+            api("Vulkan", ApiChoice::Wgpu),
+            "Vulkan: Picked by wgpu, Theia's graphics library."
         );
     }
 }

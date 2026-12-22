@@ -163,7 +163,7 @@ body{margin:0}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"builtIns":{"editor":"boolean","default":false},"about":{"editor":"boolean","default":false},"tab":{"editor":"enum","options":["Tools","About"],"default":"Tools"},"platform":{"editor":"enum","options":["Windows","KDE"],"default":"Windows"},"debug":{"editor":"boolean","default":false},"dirty":{"editor":"boolean","default":false},"backend":{"editor":"enum","options":["Unset","dx12"],"default":"Unset"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"builtIns":{"editor":"boolean","default":false},"about":{"editor":"boolean","default":false},"tab":{"editor":"enum","options":["Tools","About"],"default":"Tools"},"platform":{"editor":"enum","options":["Windows","KDE"],"default":"Windows"},"debug":{"editor":"boolean","default":false},"dirty":{"editor":"boolean","default":false},"backend":{"editor":"enum","options":["Unset","vulkan","dx12"],"default":"Unset"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const accent = '#40acff';
@@ -265,8 +265,10 @@ class Component extends DCLogic {
     const kde = (this.props.platform ?? 'Windows') === 'KDE';
     const debug = this.props.debug ?? false;
     const dirty = this.props.dirty ?? false;
-    // The Graphics API row (approved on 2026-12-22): backend is WGPU_BACKEND's value. Unset, wgpu picks Vulkan; dx12 picks DirectX 12, on Windows only.
-    const dx12 = !kde && (this.props.backend ?? 'Unset') === 'dx12';
+    // The Graphics API row (approved on 2026-12-22): backend is WGPU_BACKEND's value, on Windows only; vulkan and dx12 pick those APIs.
+    // Unset, Theia asks for DirectX 12 (approved on 2026-12-22, later still). On KDE wgpu picks Vulkan.
+    // Not drawn: where DirectX 12 finds no graphics card, the note reads "Picked by wgpu, Theia's graphics library. DirectX 12 found no graphics card."
+    const backend = kde ? 'Unset' : (this.props.backend ?? 'Unset');
     const mono = "'Cascadia Mono', Consolas, ui-monospace, monospace";
     const copied = this.state.copied;
     const line = (name, value, note, o = {}) => ({
@@ -297,9 +299,11 @@ class Component extends DCLogic {
         line('SDR white', '203 nits', kde ? "KWin's SDR brightness for this display" : "Windows' SDR content brightness for this display", { mono: true }),
         line('Peak', '1015 nits', (kde ? 'The peak KWin targets.' : 'As the display reports it.') + ' Gain maps and the charts use it.', { mono: true }),
         line('Graphics card', 'NVIDIA GeForce RTX 5090', kde ? 'Driver 580.95.05' : 'Driver 621.47. With two cards, Theia uses the faster one.'),
-        dx12
-          ? line('Graphics API', 'DirectX 12', 'Set by WGPU_BACKEND=dx12.')
-          : line('Graphics API', 'Vulkan', kde ? "Picked by wgpu, Theia's graphics library." : "Picked by wgpu, Theia's graphics library. Set WGPU_BACKEND to dx12 or vulkan to choose.")
+        kde
+          ? line('Graphics API', 'Vulkan', "Picked by wgpu, Theia's graphics library.")
+          : backend === 'Unset'
+            ? line('Graphics API', 'DirectX 12', 'Theia asks for DirectX 12 on Windows. Set WGPU_BACKEND to vulkan to use Vulkan.')
+            : line('Graphics API', backend === 'dx12' ? 'DirectX 12' : 'Vulkan', 'Set by WGPU_BACKEND=' + backend + '.')
       ] },
       { title: 'Data locations', size: '15px', rows: [
         line('Library and settings', kde ? '~/.config/theia' : 'C:\\Users\\fanta\\AppData\\Roaming\\Theia',

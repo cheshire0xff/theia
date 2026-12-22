@@ -292,12 +292,20 @@ pass composites them onto the surface:
 Surface selection is the only behavior allowed to differ between platforms.
 
 * **Windows** uses a 16-bit float surface in linear scRGB when the display
-  is in HDR mode. wgpu picks the graphics API: it lists the cards one API
-  at a time, Vulkan first, then DirectX 12, then OpenGL, and takes the
-  first dedicated card. So Theia draws with Vulkan where the graphics
-  driver has it, as NVIDIA's, AMD's and Intel's do, and with DirectX 12
-  where it doesn't, such as in a virtual machine. Both give the same
-  surface.
+  is in HDR mode. Theia asks wgpu for DirectX 12 alone (since 2026-12-22);
+  left to pick, wgpu took Vulkan, which it lists first. Measured on
+  2026-12-22 with an RTX 5090, a step of a window resize took about
+  2.3 ms on DirectX 12 against 8 ms on Vulkan. DirectX 12 keeps its scRGB
+  surface when the window moves between an HDR and an SDR display, and
+  Windows converts it for the SDR one. NVIDIA's Vulkan driver offers scRGB
+  only on HDR displays, so each such move changed the surface's format and
+  rebuilt the image pipeline. After many fast moves Vulkan's frames also
+  stalled, each waiting about 500 ms in NVIDIA's driver; DirectX 12 never
+  did. Where DirectX 12 has no graphics card, as in a virtual machine, it
+  offers only WARP, the processor's software renderer, or nothing. Theia
+  then asks for every API: wgpu lists the cards one API at a time, Vulkan
+  first, then DirectX 12, then OpenGL, and takes the first dedicated card,
+  or WARP when there is none.
 * **Linux** uses Vulkan with a 10-bit BT.2100 PQ surface when the driver and
   compositor offer it, for example a Wayland session on KDE Plasma 6. Not
   scRGB: the NVIDIA driver describes an scRGB surface to the compositor as
@@ -322,13 +330,15 @@ Every surface presents with Fifo: each frame waits for the display's
 refresh, without tearing. The mode a surface lists first differs by API,
 and on DirectX 12 it is Mailbox, which draws as fast as the card can.
 
-`WGPU_BACKEND`, such as `dx12` or `vulkan`, makes wgpu use that API
-alone, to compare them; About and the log name the API in use. Without
-it, wgpu starts every API it has before it picks a card: on 2026-12-22,
-with an RTX 5090, that took the first frame to about 600 ms, against
-about 370 ms with Vulkan alone and 415 ms with DirectX 12 alone. The log
-says when the first frame reaches the screen, and how long each image
-took to decode and to upload.
+`WGPU_BACKEND`, such as `vulkan` or `dx12`, makes wgpu use the APIs it
+names instead, on any system, to compare them; Theia then doesn't fall
+back. About and the log name the API in use and what chose it. On Linux
+Theia asks for every API, and wgpu picks Vulkan. wgpu starts every API
+it is asked for before it picks a card, which costs time: on 2026-12-22,
+with an RTX 5090, the first frame showed after about 600 ms with every
+API, against 415 ms with DirectX 12 alone and 370 ms with Vulkan alone.
+The log says when the first frame reaches the screen, and how long each
+image took to decode and to upload.
 
 Selection is renegotiated when the window is resized or moves to another
 monitor. Then the viewer also reads the display's SDR white level, whether it
@@ -469,7 +479,8 @@ About also shows what Theia draws with, read in `about.rs` and kept on
 the app: the graphics card from wgpu's adapter info, with its driver's
 number, which Vulkan gives and which on DirectX 12 is worked out for
 NVIDIA from the file version (32.0.16.2147 is 621.47); the graphics
-API, with `WGPU_BACKEND`'s value when that picked it; the surface; the
+API and what chose it: `WGPU_BACKEND`, with its value, Theia, or wgpu,
+and why where DirectX 12 found no card; the surface; the
 display's SDR white and peak as the system reports them, set before each
 frame as they can change; the config and cache folders; and the
 thumbnail cache's size. Copy details copies the build, the system and

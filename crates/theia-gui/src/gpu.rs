@@ -62,10 +62,108 @@ pub fn hdr_encoding(display: &DisplayInfo) -> Option<HdrEncoding> {
     }
 }
 
+/// What chose the graphics API, as About's Graphics API row says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ApiChoice {
+    /// WGPU_BACKEND, with its value, such as "vulkan": wgpu tries only the
+    /// APIs it names, to compare them.
+    Variable(String),
+    /// Theia, which asks for DirectX 12 on Windows (docs/ARCHITECTURE.md,
+    /// Surface and Platforms).
+    Dx12,
+    /// wgpu, from every API it has, as DirectX 12 found no graphics card.
+    NoDx12Card,
+    /// wgpu, from every API it has, as on Linux.
+    Wgpu,
+}
+
+impl ApiChoice {
+    /// WGPU_BACKEND's value when it is set; else DirectX 12 on Windows and
+    /// every API elsewhere. A blank value counts as unset.
+    pub fn new(variable: Option<String>, windows: bool) -> Self {
+        match variable.filter(|value| !value.trim().is_empty()) {
+            Some(value) => Self::Variable(value),
+            None if windows => Self::Dx12,
+            None => Self::Wgpu,
+        }
+    }
+
+    /// The APIs to ask wgpu for.
+    pub fn backends(&self) -> wgpu::Backends {
+        match self {
+            Self::Variable(value) => wgpu::Backends::from_comma_list(value),
+            Self::Dx12 => wgpu::Backends::DX12,
+            Self::NoDx12Card | Self::Wgpu => wgpu::Backends::all(),
+        }
+    }
+}
+
+/// What a window draws with: wgpu's instance, the window's surface and the
+/// graphics card.
+type Connection = (wgpu::Instance, wgpu::Surface<'static>, wgpu::Adapter);
+
+/// Find a graphics card that can draw to the window, through the APIs
+/// `api` asks for, and say what chose the API in the end.
+///
+/// Where DirectX 12 has no graphics card, as in a virtual machine, it
+/// offers only WARP, the processor's software renderer, or nothing. Theia
+/// then asks for every API: wgpu takes a card through Vulkan or OpenGL
+/// where either has one, as before Theia asked for DirectX 12, and WARP
+/// only where none does.
+async fn connect(
+    window: &Arc<Window>,
+    api: ApiChoice,
+) -> Result<(Connection, ApiChoice), Box<dyn std::error::Error>> {
+    let connected = connect_with(window, api.backends()).await;
+    let found_card = connected
+        .as_ref()
+        .is_ok_and(|(_, _, adapter)| adapter.get_info().device_type != wgpu::DeviceType::Cpu);
+    if api != ApiChoice::Dx12 || found_card {
+        return Ok((connected?, api));
+    }
+    match &connected {
+        Ok((_, _, adapter)) => warn!(
+            adapter = adapter.get_info().name,
+            "DirectX 12 found no graphics card; asking for every API"
+        ),
+        Err(error) => warn!(%error, "DirectX 12 found no graphics card; asking for every API"),
+    }
+    // Let DirectX 12's instance and surface go before making new ones for
+    // the same window.
+    drop(connected);
+    let api = ApiChoice::NoDx12Card;
+    Ok((connect_with(window, api.backends()).await?, api))
+}
+
+/// Ask wgpu for a graphics card that can draw to the window, through
+/// `backends`: a card of its own before one built into the processor.
+async fn connect_with(
+    window: &Arc<Window>,
+    backends: wgpu::Backends,
+) -> Result<Connection, Box<dyn std::error::Error>> {
+    // The rest of wgpu's variables, such as WGPU_VALIDATION, still apply.
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends,
+        ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
+    });
+    let surface = instance.create_surface(window.clone())?;
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: Some(&surface),
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        })
+        .await?;
+    Ok((instance, surface, adapter))
+}
+
 pub struct Gpu {
     pub window: Arc<Window>,
     _instance: wgpu::Instance,
     adapter: wgpu::Adapter,
+    /// What chose the graphics API.
+    api: ApiChoice,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -111,19 +209,10 @@ impl Gpu {
         hdr: Option<HdrEncoding>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let size = window.inner_size();
-        // WGPU_BACKEND, such as "dx12" or "vulkan", picks the graphics API,
-        // to compare them; without it wgpu tries every API it has.
-        let instance =
-            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-        let surface = instance.create_surface(window.clone())?;
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: Some(&surface),
-                force_fallback_adapter: false,
-                apply_limit_buckets: false,
-            })
-            .await?;
+        // WGPU_BACKEND, such as "vulkan" or "dx12", picks the graphics API,
+        // to compare them; without it Theia asks for DirectX 12 on Windows.
+        let api = ApiChoice::new(std::env::var("WGPU_BACKEND").ok(), cfg!(windows));
+        let ((instance, surface, adapter), api) = connect(&window, api).await?;
         let (device, queue, hdr_metadata) = hdr_metadata::request_device(
             &adapter,
             &wgpu::DeviceDescriptor {
@@ -168,6 +257,7 @@ impl Gpu {
             window,
             _instance: instance,
             adapter,
+            api,
             surface,
             device,
             queue,
@@ -187,7 +277,7 @@ impl Gpu {
 
     /// The card drawing the window, for Settings' About tab.
     pub fn graphics(&self) -> crate::about::Graphics {
-        crate::about::Graphics::of(&self.adapter.get_info(), std::env::var("WGPU_BACKEND").ok())
+        crate::about::Graphics::of(&self.adapter.get_info(), self.api.clone())
     }
 
     /// The surface's kind and format, for About.
@@ -540,5 +630,40 @@ mod tests {
         );
         assert_eq!(clip_to([1000, 0, 10, 10], [1000, 1000]), None);
         assert_eq!(clip_to([0, 0, 0, 10], [1000, 1000]), None);
+    }
+
+    /// Theia asks for DirectX 12 on Windows and lets wgpu pick elsewhere;
+    /// WGPU_BACKEND overrides both, unless it is blank.
+    #[test]
+    fn windows_asks_for_directx_12_unless_wgpu_backend_says_otherwise() {
+        let windows = ApiChoice::new(None, true);
+        assert_eq!(
+            (windows.clone(), windows.backends()),
+            (ApiChoice::Dx12, wgpu::Backends::DX12)
+        );
+        let linux = ApiChoice::new(None, false);
+        assert_eq!(
+            (linux.clone(), linux.backends()),
+            (ApiChoice::Wgpu, wgpu::Backends::all())
+        );
+        assert_eq!(ApiChoice::NoDx12Card.backends(), wgpu::Backends::all());
+        for windows in [true, false] {
+            let vulkan = ApiChoice::new(Some("vulkan".to_owned()), windows);
+            assert_eq!(
+                (vulkan.clone(), vulkan.backends()),
+                (
+                    ApiChoice::Variable("vulkan".to_owned()),
+                    wgpu::Backends::VULKAN
+                )
+            );
+            assert_eq!(
+                ApiChoice::new(Some("dx12, vulkan".to_owned()), windows).backends(),
+                wgpu::Backends::DX12 | wgpu::Backends::VULKAN
+            );
+            assert_eq!(
+                ApiChoice::new(Some(" ".to_owned()), windows),
+                ApiChoice::new(None, windows)
+            );
+        }
     }
 }

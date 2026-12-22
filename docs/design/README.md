@@ -9,7 +9,8 @@ Move to Recycle Bin the same day. SDR preview's tone curve (step 10) was
 approved on 2026-12-11, and the plugin dialog (step 10b) on 2026-12-12.
 Recent and visits were approved on 2026-12-21, and Settings' tabs and
 its About tab on 2026-12-22, with About's Graphics API row later that day.
-The mockups are the "Theia UI mockups" design canvas:
+The row's note was approved again later still, when DirectX 12 became
+Theia's API on Windows. The mockups are the "Theia UI mockups" design canvas:
 - Start;
 - the image view, with details, and with images marked for comparing;
 - the compare view: grid, with details, split, side by side, the Images tab
@@ -34,7 +35,8 @@ The mockups are the "Theia UI mockups" design canvas:
 - recent and visits: All folders with Recent above the library's
   folders, a recent folder's menu, and a visit with Add to library.
 - Settings' tabs: the Tools tab, About on Windows, About on KDE from
-  a debug build, and About on Windows with WGPU_BACKEND set to dx12.
+  a debug build, and About on Windows with WGPU_BACKEND set to vulkan
+  (to dx12 until DirectX 12 became the default).
   The About boards were drawn on a canvas of their own,
   "Theia: About in Settings", as the first canvas couldn't be reached
   that day; their sources are here with the others. The step 8 Settings
@@ -728,10 +730,14 @@ Settings has them, so that the version is easy to find.
     Graphics card, with its driver; and Graphics API.
   - **Graphics API** (since 2026-12-22, later that day): Vulkan or
     DirectX 12, in a row of its own, so it's plain which one runs; it
-    was the start of Output's note before. Its note says what picked it:
-    "Picked by wgpu, Theia's graphics library.", and on Windows "Set
-    WGPU_BACKEND to dx12 or vulkan to choose."; or, with the variable
-    set, "Set by WGPU_BACKEND=dx12." with its value.
+    was the start of Output's note before. Its note says what chose it
+    (approved on 2026-12-22, later still, when DirectX 12 became
+    Theia's API on Windows). On Windows: "Theia asks for DirectX 12 on
+    Windows. Set WGPU_BACKEND to vulkan to use Vulkan." Where DirectX 12
+    finds no graphics card, as in a virtual machine: "Picked by wgpu,
+    Theia's graphics library. DirectX 12 found no graphics card." On
+    Linux: "Picked by wgpu, Theia's graphics library." With the
+    variable set: "Set by WGPU_BACKEND=vulkan.", with its value.
   - In SDR, Output's note also says why: HDR is off for the display, or
     the card gave the window no HDR surface; and Peak says it isn't used.
     A peak set in the Viewing tab is named in Peak's note, as gain maps
