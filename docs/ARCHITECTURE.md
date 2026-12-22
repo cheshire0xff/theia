@@ -313,6 +313,10 @@ Surface selection is the only behavior allowed to differ between platforms.
 * **Elsewhere** the viewer falls back to an SDR surface and shows the active
   mode in the UI.
 
+Every surface presents with Fifo: each frame waits for the display's
+refresh, without tearing. The mode a surface lists first differs by API,
+and on DirectX 12 it is Mailbox, which draws as fast as the card can.
+
 Selection is renegotiated when the window is resized or moves to another
 monitor. Then the viewer also reads the display's SDR white level, whether it
 runs in HDR and its peak luminance:

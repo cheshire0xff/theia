@@ -117,14 +117,13 @@ pub fn select_surface(
             SurfaceMode::SdrFallback,
         )
     };
-    // The preferred mode avoids tearing and falls back to whatever mode the
-    // surface advertises if AutoVsync is unavailable.
-    let present_mode = capabilities
-        .present_modes
-        .iter()
-        .copied()
-        .find(|mode| *mode == wgpu::PresentMode::AutoVsync)
-        .or_else(|| capabilities.present_modes.first().copied())?;
+    // Frames wait for the display's refresh, without tearing: Fifo, which
+    // every surface has. Not the list's first mode, which differs by API: on
+    // DirectX 12 it is Mailbox, which draws as fast as the card can.
+    if capabilities.present_modes.is_empty() {
+        return None;
+    }
+    let present_mode = wgpu::PresentMode::Fifo;
     let alpha_mode = capabilities.alpha_modes.first().copied()?;
 
     Some(SurfaceSelection {
