@@ -22,7 +22,7 @@ use theia_render_wgpu::gfx::texture::{GfxTexture, optional_features};
 use crate::about::{About, Build, Graphics, Reporter};
 use crate::app::thumbnail_uniform;
 use crate::compare::Layout;
-use crate::gpu::{FrameDraw, ImageDraw, Renderer};
+use crate::gpu::{ApiChoice, FrameDraw, ImageDraw, Renderer};
 use crate::library::{FolderTile, ImageFile, Library, Listing, Place};
 use crate::loader::{LoadedImage, decode};
 use crate::recycle::{Notice, Problem};
@@ -1243,9 +1243,9 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         Vec::new(),
     );
 
-    // The About tab in HDR on Windows, and with WGPU_BACKEND set; then on
-    // KDE Plasma, from a debug build with changes not committed, and in the
-    // narrowest window.
+    // The About tab in HDR on Windows, and with WGPU_BACKEND set to vulkan;
+    // then on KDE Plasma, from a debug build with changes not committed, and
+    // in the narrowest window.
     let display = shooter.display;
     shooter.display = (Output::ScRgb, Some(993.5));
     session.settings_tab = SettingsTab::About;
@@ -1253,13 +1253,13 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
     // With WGPU_BACKEND set, the Graphics API row says so.
     shooter.about = About {
         graphics: Graphics {
-            api: "DirectX 12",
-            backend_variable: Some("dx12".to_owned()),
+            api: "Vulkan",
+            choice: ApiChoice::Variable("vulkan".to_owned()),
             ..About::test().graphics
         },
         ..About::test()
     };
-    shooter.shoot("settings-about-dx12", &mut session, size, 1.0, Vec::new());
+    shooter.shoot("settings-about-vulkan", &mut session, size, 1.0, Vec::new());
     let windows = About::test();
     shooter.about = About {
         build: Build {
@@ -1272,6 +1272,7 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         graphics: Graphics {
             api: "Vulkan",
             driver: "580.95.05".to_owned(),
+            choice: ApiChoice::Wgpu,
             ..windows.graphics.clone()
         },
         surface: (SurfaceMode::Pq, wgpu::TextureFormat::Rgb10a2Unorm),

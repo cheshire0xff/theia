@@ -1119,8 +1119,8 @@ mod tests {
             "NVIDIA GeForce RTX 5090",
             "Driver 621.47",
             "Graphics API",
-            "Vulkan",
-            "Picked by wgpu, Theia's graphics library. Set WGPU_BACKEND to dx12 or vulkan to choose.",
+            "DirectX 12",
+            "Theia asks for DirectX 12 on Windows. Set WGPU_BACKEND to vulkan to use Vulkan.",
             r"C:\Users\me\AppData\Roaming\Theia",
             "386 MB of 1 GB. When it's full, the ones used longest ago go first.",
         ] {

@@ -456,7 +456,7 @@
       "expand": "fill",
       "h": 900,
       "is_interactive": true,
-      "title": "About on Windows with WGPU_BACKEND=dx12 (approved on 2026-12-22): the Graphics API row shows DirectX 12, set by the variable. Unset, wgpu picks the API and the row says so",
+      "title": "About on Windows with WGPU_BACKEND=vulkan (approved on 2026-12-22, with dx12 until DirectX 12 became Theia's API on Windows later that day): the Graphics API row shows Vulkan, set by the variable. Unset, Theia asks for DirectX 12 and the row says so",
       "w": 1440,
       "x": 4560,
       "y": 17700
