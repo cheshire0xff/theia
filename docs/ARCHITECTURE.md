@@ -135,15 +135,18 @@ the pixels on screen cannot disagree about what an image means.
 
 ### Views
 
-* **Library view:** All folders, every folder opened and kept between runs,
-  then the folder you open, as a grid of tiles: subfolders first, then
+* **Library view:** All folders, with Recent, the folders visited last,
+  above the library's folders, the ones added and kept between runs. A
+  folder opened from outside the library is a visit: it shows under
+  Recent until Add to library keeps it. Then the folder you open, as a
+  grid of tiles: subfolders first, then
   images, sorted by name or capture time (the file's modification time) and
   filtered by name and by HDR or SDR. New captures appear within two
   seconds. Opening an image switches to the image view, which steps through
   the folder in the library's order, and marking images adds them to the
   comparison. Tabs at the top, Library, Image and Compare, switch between
   the three views. Go to folder (Ctrl+P) finds any folder with images under
-  the opened folders by name or path, from any view.
+  the library's folders and the visits by name or path, from any view.
 * **Image view:** one image with fit-to-window, 1:1, zoom and pan, and a
   details sidebar with the pixel inspector, a histogram, statistics, pinned
   pixels, and the image's color and file facts.
@@ -160,7 +163,7 @@ the pixels on screen cannot disagree about what an image means.
 
 ### Threading
 
-Built in steps 3, 7, 7b, 8 and 10b.
+Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
 
 * **UI thread.** It runs the event loop, egui and GPU submission, and it never
   decodes or reads files.
@@ -172,13 +175,14 @@ Built in steps 3, 7, 7b, 8 and 10b.
   Results return to the UI thread through a channel, and the UI thread
   uploads textures.
 * **Watcher thread.** It reads the library's place when it changes, then
-  again every two seconds, and sends a listing only when it differs from the
-  last, so an unchanged folder never wakes the window. It polls rather than
+  again every two seconds (at All folders, Recent's folders too), and
+  sends a listing only when it differs from the last, so an unchanged
+  folder never wakes the window. It polls rather than
   using file system notifications: one folder every two seconds costs
   nothing, and it needs no new dependency.
 * **Index thread.** It reads Go to folder's index, every folder with images
-  under the opened folders at any depth, at start, when the opened folders
-  change and each time Go to folder opens. It skips hidden folders and
+  under the library's folders at any depth, and the visits themselves, at
+  start, when those change and each time Go to folder opens. It skips hidden folders and
   doesn't follow links or junctions.
 * **Display thread (Linux).** It waits for the Wayland compositor's color
   management messages, on a queue of Theia's over winit's connection, and
@@ -193,6 +197,9 @@ Built in steps 3, 7, 7b, 8 and 10b.
   doesn't linger as a zombie on Linux. A plugin runs on one thread of its
   own; it reports each stage as a line, checks Stop between stages, and
   tone-maps, or runs GMNet, on `rayon`'s threads.
+* **Inbox thread.** It holds the one-window lock and checks every 250 ms
+  for a path that a later Theia handed over, and wakes the UI thread with
+  it (see One Window).
 * **Recycle thread.** It moves images to the system's trash and puts
   them back, one job after another, and wakes the UI thread when each is
   done (FR-4.5). The shell can take a moment, so the window never waits
@@ -250,9 +257,11 @@ Built in steps 3, 7, 7b, 8 and 10b.
     thumbnails, clipped at SDR white: its list floats over the library,
     where thumbnails drawn beneath the UI can't show. 64 are kept beyond
     those shown.
-* **Library.** The folders opened, the last 50 folders visited, the place,
-  the sort, Names and the tile size are kept in
-  `%APPDATA%\Theia\library.txt`, plain `key=value` lines.
+* **Library.** The library's folders, the visits, the last 50 folders
+  visited, the place, the sort, Names and the tile size are kept in
+  `%APPDATA%\Theia\library.txt`, plain `key=value` lines. A visit stays
+  while a recent folder is in it or the place is, so a visit's subfolders
+  keep their top; a recent folder outside both is dropped.
 
 ### Rendering
 
@@ -377,8 +386,9 @@ converts one image. [PLUGINS.md](PLUGINS.md) describes them.
   `${plugins}` still names the folder they were written to.
 
 The config folder (`%APPDATA%\Theia`, `~/.config/theia`) holds
-`library.txt`, `tools.toml` and `plugins.toml`, and `plugins` when
-Theia wrote its Python plugins there before step 10b.
+`library.txt`, `tools.toml` and `plugins.toml`, `window.lock` and
+`inbox` (see One Window), and `plugins` when Theia wrote its Python
+plugins there before step 10b.
 
 ### Move to Recycle Bin
 
@@ -391,6 +401,49 @@ network and removable drives for good. Once a move is done, the session
 steps on and the moved images leave the comparison, the app forgets their
 decodes and thumbnails, and the watcher reads the library's place again.
 `views/recycle.rs` draws the image view's bin and the notice.
+
+### One Window
+
+Added on 2026-12-21, with Recent and visits. `instance.rs` keeps one
+window: the first Theia locks `window.lock` in the config folder, and the
+system lets go of the lock when the process ends, however it ends. A
+later Theia finds it locked, writes what it was given into `inbox`, as a
+`.part` file renamed to `.open` once written, and exits. The request
+holds the path and the Wayland activation token its launcher gave it. On
+Windows the later Theia first lets any process take the foreground, as
+only the process the user started may otherwise.
+
+The running Theia's inbox thread holds the lock from then on. It checks
+the folder every 250 ms and wakes the UI thread for each request, which
+opens the path and brings the window to the front through `front.rs`:
+`focus_window` on Windows and X11, and on Wayland, where winit's
+`focus_window` does nothing, `xdg_activation_v1` with the token, or a
+request for attention without one. When the window closes, the thread
+stops and lets go of the lock, so a Theia started while tools finish
+opens a window of its own. A request written in the last look's 250 ms
+stays in the inbox and is lost.
+
+A Theia that takes the lock clears requests older than 10 seconds, left
+for a window that has closed, and opens the younger ones: Explorer starts
+one Theia per file when several are opened at once. `--new-window` skips
+all of it, and so does a failed hand-over: then the later Theia opens a
+window of its own. Two windows still save the library file over each
+other, the last to close winning.
+
+### No Console Window on Windows
+
+Added on 2026-12-21. theia.exe is a windowed program on Windows
+(`windows_subsystem` at the top of `main.rs`), so Explorer, its menus
+and shortcuts start it without a console window. Test builds keep the
+console. A windowed program has no console of its own, so `console.rs`
+borrows the terminal Theia was started from, before anything prints:
+the log, `--help`, `--version` and argument errors still show there,
+and output sent to a file or a pipe keeps going there. A terminal
+doesn't wait for a windowed program, so the prompt comes back at once
+and later log lines print over it; `cargo run` still waits. Ctrl+C
+typed at that prompt is meant for the shell, so Theia ignores it, with
+a handler rather than by turning Ctrl+C off, which the tools it starts
+would inherit.
 
 ## Conversion
 

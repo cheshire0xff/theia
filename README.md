@@ -15,7 +15,9 @@ prototype; its first phase was done on 2026-12-12, and
 | ![An HDR sunset with its histogram reaching past SDR white](docs/screenshots/image.png) | ![A photo split against a strongly compressed JPEG copy](docs/screenshots/compare.png) |
 
 * **Library:** a thumbnail grid of folders, filtered by name or by HDR and
-  SDR, with each HDR image's peak brightness.
+  SDR, with each HDR image's peak brightness. It keeps the folders you
+  add; one opened from Explorer or a drop only shows under Recent, so
+  Theia works as an everyday viewer too.
 * **Image view:** zoom and pan, pixel values in nits, a histogram on a nits
   scale, statistics and pinned pixels. SDR preview (S) shows an HDR image
   as an SDR copy of it would look, or with everything above SDR white
@@ -64,7 +66,14 @@ cargo run --release -p theia-cli -- ultra-hdr <folder>
 # Ultra HDR JPEGs of a folder of SDR images: each image as it is, with
 # GMNet's gain map. HDR images in the folder are skipped.
 cargo run --release -p theia-cli -- sdr-to-hdr <folder>
+
+# Both programs, theia and theia-cli, on PATH in ~/.cargo/bin.
+cargo install --path crates/theia-gui
+cargo install --path crates/theia-cli
 ```
+
+On Windows the viewer opens no console window. Started from a terminal,
+it prints its log there, but the prompt comes back at once.
 
 ## Development
 

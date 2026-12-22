@@ -11,8 +11,9 @@ use crate::library::FolderIndex;
 
 #[derive(Default)]
 struct Wanted {
-    /// The opened folders to read, when a read is wanted.
-    opened: Option<Vec<PathBuf>>,
+    /// The library's folders and the recent ones outside it, when a read
+    /// is wanted.
+    opened: Option<(Vec<PathBuf>, Vec<PathBuf>)>,
     closed: bool,
 }
 
@@ -49,14 +50,15 @@ impl Indexer {
         }
     }
 
-    /// Read the index of these opened folders.
-    pub fn read(&self, opened: &[PathBuf]) {
+    /// Read the index of the library's folders, with the recent folders
+    /// outside it.
+    pub fn read(&self, opened: &[PathBuf], visited: &[PathBuf]) {
         let mut wanted = self
             .shared
             .wanted
             .lock()
             .expect("the index lock is never poisoned");
-        wanted.opened = Some(opened.to_vec());
+        wanted.opened = Some((opened.to_vec(), visited.to_vec()));
         self.shared.changed.notify_all();
     }
 
@@ -95,7 +97,8 @@ fn index(shared: &Shared, sender: &Sender<FolderIndex>, wake: &dyn Fn()) {
             }
             wanted.opened.take().unwrap_or_default()
         };
-        if sender.send(FolderIndex::read(&opened)).is_err() {
+        let (opened, visited) = opened;
+        if sender.send(FolderIndex::read(&opened, &visited)).is_err() {
             return;
         }
         wake();
@@ -119,7 +122,7 @@ mod tests {
         let indexer = Indexer::new(move || {
             woke.send(()).ok();
         });
-        indexer.read(std::slice::from_ref(&root));
+        indexer.read(std::slice::from_ref(&root), &[]);
         woken
             .recv_timeout(Duration::from_secs(10))
             .expect("indexed");

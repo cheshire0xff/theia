@@ -168,6 +168,21 @@ a{color:#40acff}a:hover{color:#7cc6ff}
         <sc-if value="{{inFolders}}" hint-placeholder-val="{{false}}">
           <h1 aria-current="page" title="D:\Videos\NVIDIA" style="margin: 0; min-width: 0; padding: 0 4px; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">NVIDIA</h1>
         </sc-if>
+        <sc-if value="{{inVisit}}" hint-placeholder-val="{{false}}">
+          <h1 aria-current="page" title="D:\Projects\theia\tonemap-curves-test" style="margin: 0; min-width: 0; padding: 0 4px; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">tonemap-curves-test</h1>
+          <sc-if value="{{visitOpen}}" hint-placeholder-val="{{true}}">
+            <button type="button" onClick="{{addVisit}}" title="Keep this folder in the library, with its subfolders. Until then it shows under Recent." style="flex-shrink: 0; height: 34px; margin-left: 8px; border: 0; border-radius: 4px; padding: 0 12px; background: transparent; color: #40acff; font: inherit; font-size: 14px; display: flex; align-items: center; gap: 8px; cursor: pointer; white-space: nowrap">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10v6"></path><path d="M9 13h6"></path><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path></svg>
+              Add to library
+            </button>
+          </sc-if>
+          <sc-if value="{{visitAdded}}" hint-placeholder-val="{{false}}">
+            <span style="flex-shrink: 0; margin-left: 8px; padding: 0 12px; font-size: 13px; color: #c4c4c4; display: flex; align-items: center; gap: 6px; white-space: nowrap">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6ccb5f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
+              In the library
+            </span>
+          </sc-if>
+        </sc-if>
       </sc-if>
     </nav>
     <sc-if value="{{hasToolbar}}" hint-placeholder-val="{{true}}">
@@ -318,7 +333,7 @@ a{color:#40acff}a:hover{color:#7cc6ff}
             </div>
           </sc-for>
 
-          <sc-if value="{{atHome}}" hint-placeholder-val="{{false}}">
+          <sc-if value="{{homeAdd}}" hint-placeholder-val="{{false}}">
             <div style="min-width: 0; padding-top: 10px">
               <button type="button" title="Open folder (Ctrl+Shift+O)" style="width: 100%; aspect-ratio: 16 / 9; box-sizing: border-box; border: 1px dashed #3c3c3c; border-radius: 6px; background: transparent; color: #ffffff; font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer">
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#40acff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
@@ -328,6 +343,65 @@ a{color:#40acff}a:hover{color:#7cc6ff}
             </div>
           </sc-if>
         </div>
+        <sc-if value="{{sectioned}}" hint-placeholder-val="{{false}}">
+          <div style="display: flex; flex-direction: column; gap: 32px">
+            <sc-for list="{{sections}}" as="sec" hint-placeholder-count="2">
+              <section aria-labelledby="{{sec.id}}" style="display: flex; flex-direction: column; gap: 8px">
+                <div style="min-height: 32px; display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px">
+                  <h2 id="{{sec.id}}" style="margin: 0; font-size: 15px; font-weight: 600">{{sec.heading}}</h2>
+                  <span style="font-size: 13px; color: #c4c4c4">{{sec.note}}</span>
+                  <sc-if value="{{sec.more}}" hint-placeholder-val="{{false}}">
+                    <button type="button" onClick="{{openGoto}}" title="Go to folder (Ctrl+P): the last 8 folders opened, and any folder by name" style="height: 32px; border: 0; border-radius: 4px; padding: 0 8px; background: transparent; color: #40acff; font: inherit; font-size: 13px; cursor: pointer">More in Go to folder</button>
+                  </sc-if>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px">
+                  <sc-for list="{{sec.tiles}}" as="tile" hint-placeholder-count="4">
+                    <div onContextMenu="{{tile.context}}" style="position: relative; min-width: 0; padding-top: 10px">
+                      <span aria-hidden="true" style="position: absolute; top: 0; left: 16px; right: 16px; height: 12px; border-radius: 4px 4px 0 0; background: #1f1f1f"></span>
+                      <span aria-hidden="true" style="position: absolute; top: 5px; left: 8px; right: 8px; height: 12px; border-radius: 4px 4px 0 0; background: #2e2e2e"></span>
+                      <div style="position: relative; aspect-ratio: 16 / 9; border-radius: 6px">
+                        <div style="position: absolute; inset: 0; border-radius: 4px; overflow: hidden; background: #151515; container-type: size; display: flex; align-items: center; justify-content: center">
+                          <div role="img" aria-label="{{tile.alt}}" style="flex-shrink: 0; width: min(100cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; background: {{tile.bg}}"></div>
+                          <a href="{{tile.href}}" aria-label="{{tile.openLabel}}" title="{{tile.disk}}" style="position: absolute; inset: 0"></a>
+                          <div style="position: absolute; left: 0; right: 0; bottom: 0; box-sizing: border-box; padding: 8px 12px; background: rgba(0, 0, 0, 0.85); display: flex; flex-direction: column; gap: 1px; pointer-events: none">
+                            <div style="display: flex; align-items: center; gap: 10px">
+                              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path></svg>
+                              <span style="flex-grow: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{tile.stem}}</span>
+                              <span style="flex-shrink: 0; font-size: 13px; color: #c4c4c4">{{tile.count}}</span>
+                            </div>
+                            <div style="padding-left: 28px; font-size: 12px; color: #c4c4c4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{tile.path}}</div>
+                          </div>
+                        </div>
+                      </div>
+                      <sc-if value="{{tile.menu}}" hint-placeholder-val="{{false}}">
+                        <div role="menu" aria-label="{{tile.stem}}" style="position: absolute; left: 56%; top: 42%; z-index: 5; width: 220px; box-sizing: border-box; padding: 4px; border-radius: 6px; border: 1px solid #2b2b2b; background: #252525; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.47); display: flex; flex-direction: column">
+                          <a href="{{tile.href}}" role="menuitem" style="height: 32px; border-radius: 4px; padding: 0 12px; color: #ffffff; text-decoration: none; display: flex; align-items: center; justify-content: space-between">Open<span style="font-size: 13px; color: #c4c4c4">Enter</span></a>
+                          <div role="separator" style="height: 1px; margin: 4px 8px; background: #2b2b2b"></div>
+                          <button type="button" role="menuitem" onClick="{{closeMenu}}" style="height: 32px; border: 0; border-radius: 4px; padding: 0 12px; background: transparent; color: #ffffff; font: inherit; display: flex; align-items: center; cursor: pointer">Show in Explorer</button>
+                          <button type="button" role="menuitem" onClick="{{closeMenu}}" style="height: 32px; border: 0; border-radius: 4px; padding: 0 12px; background: transparent; color: #ffffff; font: inherit; display: flex; align-items: center; cursor: pointer">Copy path</button>
+                          <div role="separator" style="height: 1px; margin: 4px 8px; background: #2b2b2b"></div>
+                          <sc-if value="{{tile.isVisit}}" hint-placeholder-val="{{true}}">
+                            <button type="button" role="menuitem" onClick="{{tile.addToLibrary}}" title="Keep it in the library, with its subfolders" style="height: 32px; border: 0; border-radius: 4px; padding: 0 12px; background: transparent; color: #ffffff; font: inherit; display: flex; align-items: center; cursor: pointer">Add to library</button>
+                          </sc-if>
+                          <button type="button" role="menuitem" onClick="{{tile.removeFromRecent}}" title="Take it off Recent. Its files stay." style="height: 32px; border: 0; border-radius: 4px; padding: 0 12px; background: transparent; color: #ffffff; font: inherit; display: flex; align-items: center; cursor: pointer">Remove from Recent</button>
+                        </div>
+                      </sc-if>
+                    </div>
+                  </sc-for>
+                  <sc-if value="{{sec.hasAdd}}" hint-placeholder-val="{{false}}">
+                    <div style="min-width: 0; padding-top: 10px">
+                      <button type="button" title="Add a folder to the library (Ctrl+Shift+O)" style="width: 100%; aspect-ratio: 16 / 9; box-sizing: border-box; border: 1px dashed #3c3c3c; border-radius: 6px; background: transparent; color: #ffffff; font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#40acff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
+                        <span style="font-weight: 600">Add folder…</span>
+                        <span style="font-size: 13px; color: #c4c4c4">Ctrl+Shift+O</span>
+                      </button>
+                    </div>
+                  </sc-if>
+                </div>
+              </section>
+            </sc-for>
+          </div>
+        </sc-if>
       </div>
       <div onMouseEnter="{{barEnter}}" onMouseLeave="{{barLeave}}" aria-hidden="true" style="flex: 0 0 16px; position: relative; margin-bottom: 32px">
         <sc-if value="{{showScroll}}" hint-placeholder-val="{{true}}">
@@ -370,7 +444,7 @@ a{color:#40acff}a:hover{color:#7cc6ff}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"place":{"editor":"enum","options":["game","folders","home","start"],"default":"game"},"filter":{"editor":"text","default":""},"names":{"editor":"boolean","default":false},"hovered":{"editor":"text","default":"3"},"menu":{"editor":"boolean","default":false},"making":{"editor":"boolean","default":false},"narrow":{"editor":"boolean","default":false},"marked":{"editor":"int","default":2,"min":0,"max":8},"goto":{"editor":"enum","options":["closed","open"],"default":"closed"},"gotoQuery":{"editor":"text","default":""},"twins":{"editor":"boolean","default":false},"trash":{"editor":"boolean","default":true},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"place":{"editor":"enum","options":["game","folders","home","start","visit"],"default":"game"},"filter":{"editor":"text","default":""},"names":{"editor":"boolean","default":false},"hovered":{"editor":"text","default":"3"},"menu":{"editor":"boolean","default":false},"making":{"editor":"boolean","default":false},"narrow":{"editor":"boolean","default":false},"marked":{"editor":"int","default":2,"min":0,"max":8},"goto":{"editor":"enum","options":["closed","open"],"default":"closed"},"gotoQuery":{"editor":"text","default":""},"twins":{"editor":"boolean","default":false},"trash":{"editor":"boolean","default":true},"recent":{"editor":"enum","options":["none","below","above"],"default":"none"},"recentMenu":{"editor":"int","default":-1,"min":-1,"max":4},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const accent = '#40acff';
@@ -380,12 +454,20 @@ class Component extends DCLogic {
     const inFolders = place === 'folders';
     const isStart = place === 'start';
     const atHome = place === 'home' || isStart;
+    // Proposed on 2026-12-21: a folder opened from outside the library
+    // (Explorer, a drop, a pasted path) is a visit and isn't kept. All
+    // folders shows the folders opened last as Recent, above or below
+    // the library's own.
+    const isVisit = place === 'visit';
+    const recentAt = place === 'home' ? (this.props.recent ?? 'none') : 'none';
+    const sectioned = recentAt === 'below' || recentAt === 'above';
+    const visits = sectioned || isVisit;
     const narrow = this.props.narrow ?? false;
     // A second folder named NVIDIA is open too, an old PC's.
     const twins = this.props.twins ?? false;
     const making = (this.props.making ?? false) && inGame;
     const filter = this.state.filter ?? (this.props.filter ?? '');
-    const query = inGame ? filter.trim().toLowerCase() : '';
+    const query = inGame || isVisit ? filter.trim().toLowerCase() : '';
     const names = this.state.names ?? (this.props.names ?? false);
     const kind = this.state.kind ?? 'All';
     const hoverProp = String(this.props.hovered ?? '3');
@@ -437,6 +519,16 @@ class Component extends DCLogic {
       ['2026.12.03 - 21.06.40.02', 'AVIF', 1310, 'neon', '16 / 9'],
       ['2026.12.04 - 00.12.09.51', 'JXR', 540, 'aurora', '16 / 9']
     ];
+    // A visit's images: a comparison set an agent wrote, two tone curves
+    // as SDR JPEGs beside each original capture, named to sort together.
+    const visitPeaks = { sunset: 985, forest: 410, city: 1120, neon: 1240, snow: 1000, ocean: 760 };
+    const visitImages = [];
+    ['sunset', 'forest', 'city', 'neon', 'snow', 'ocean'].forEach((scene, k) => {
+      const set = '0' + (k + 1);
+      visitImages.push([set + 'a ' + scene + ' Hable white203', 'JPEG', 0, scene, '16 / 9']);
+      visitImages.push([set + 'b ' + scene + ' Reinhard white203', 'JPEG', 0, scene, '16 / 9']);
+      visitImages.push([set + 'c ' + scene + ' original', 'JXR', visitPeaks[scene], scene, '16 / 9']);
+    });
     // Each game's subfolder of NVIDIA, with its newest capture as the cover.
     const gameFolders = [
       ['Alan Wake 2', '57', 'cave', 'Main.dc.html'],
@@ -496,6 +588,27 @@ class Component extends DCLogic {
         recent: typeof recent === 'number' ? recent : undefined, here: recent === 'here'
       }));
     });
+    // With visits, Go to folder's Recent and its search take them in too.
+    // A visit is found by its name and shows its parent on disk, as an
+    // opened folder does; the one open now isn't in Recent.
+    if (visits) {
+      const ranks = {
+        'D:\\Videos\\NVIDIA\\Forza Horizon 5': 1, 'D:\\Projects\\hdr-comparisons': 3,
+        'D:\\Videos\\NVIDIA\\The Last of Us Part II': 5, 'D:\\Pictures\\Converted': 6,
+        'D:\\Videos\\NVIDIA\\Alan Wake 2': 7, 'D:\\Videos\\NVIDIA': 9,
+        'D:\\Pictures\\Converted\\Cyberpunk 2077': 10
+      };
+      folders.forEach((f) => { f.recent = ranks[f.disk]; f.here = false; });
+      [
+        ['tonemap-curves-test', 'D:\\Projects\\theia', '18 images', 'lava', 0],
+        ['hdr-ultra-vs-avif-test', 'D:\\Projects\\theia', '12 images', 'aurora', 2],
+        ['Inspect', 'E:\\Unreal Engine\\ForestBenchmark\\Saved', '9 images', 'city', 4],
+        ['tonemap-looks-test', 'D:\\Projects\\theia', '24 images', 'sunset', 8]
+      ].forEach(([name, where, count, scene, recent]) => {
+        const here = isVisit && recent === 0;
+        folders.push({ name, where, inLibrary: false, disk: where + '\\' + name, count, scene, href: 'LibraryVisit.dc.html', recent: here ? undefined : recent, here });
+      });
+    }
 
     // Matching: case and accents ignored; each word typed must be in the
     // name, or else in the path within the library, as a run of letters or
@@ -545,7 +658,7 @@ class Component extends DCLogic {
         isFolder: false, isOpen: true, href: 'LibraryFolders.dc.html', disk: typed, cover: 'none',
         name: [{ text: 'Open folder', weight: 600, color: '#ffffff' }],
         where: [{ text: typed, weight: 400, color: '#c4c4c4' }],
-        count: 'Adds it to All folders'
+        count: visits ? 'Shows it under Recent' : 'Adds it to All folders'
       }];
     } else if (typed) {
       const terms = fold(typed).join('').split(/\s+/).filter(Boolean);
@@ -622,13 +735,15 @@ class Component extends DCLogic {
       context: (e) => e.preventDefault()
     });
     let tiles = [];
-    if (place === 'home') {
+    if (place === 'home' && !sectioned) {
       tiles = opened.map(([stem, count, scene, href, path], index) => folderTile(stem, count, scene, href, path, index));
     } else if (inFolders) {
       tiles = gameFolders.map(([stem, count, scene, href], index) => folderTile(stem, count, scene, href, null, index));
-    } else if (inGame) {
-      tiles = images
-        .map(([date, format, peak, scene, aspect], index) => ({ stem: game + date, format, peak, scene, aspect, index }))
+    } else if (inGame || isVisit) {
+      const shots = inGame
+        ? images.map(([date, format, peak, scene, aspect], index) => ({ stem: game + date, format, peak, scene, aspect, index }))
+        : visitImages.map(([stem, format, peak, scene, aspect], index) => ({ stem, format, peak, scene, aspect, index }));
+      tiles = shots
         .filter((t) => !query || t.stem.toLowerCase().includes(query))
         .filter((t) => kind === 'All' || (kind === 'HDR') === (t.peak > sdrWhite))
         .map((t) => {
@@ -671,6 +786,79 @@ class Component extends DCLogic {
         });
     }
 
+    // All folders in two parts (proposed on 2026-12-21): the library's
+    // folders, kept until removed, and Recent, the folders opened last, in
+    // the library or not, as one row. Add to library moves a visit up to
+    // the library; Remove from Recent drops it, and its files stay. Under
+    // every tile's name is its parent on disk, for every tile (changed on
+    // 2026-12-21 from a library folder's label for folders inside the
+    // library, which read like a parent folder). The tile's tooltip has
+    // the full path.
+    const added = this.state.added ?? [];
+    const removed = this.state.removed ?? [];
+    const recentMenuAt = this.state.recentMenuAt ?? (this.props.recentMenu ?? -1);
+    const recentFolders = [
+      ['curves', 'tonemap-curves-test', 'D:\\Projects\\theia', '18 images', 'lava', true],
+      ['forza', 'Forza Horizon 5', 'NVIDIA', '88 images', 'desert', false],
+      ['avif', 'hdr-ultra-vs-avif-test', 'D:\\Projects\\theia', '12 images', 'aurora', true],
+      ['inspect', 'Inspect', 'E:\\Unreal Engine\\ForestBenchmark\\Saved', '9 images', 'city', true],
+      ['tlou', 'The Last of Us Part II', 'NVIDIA', '146 images', 'forest', false],
+      ['alan', 'Alan Wake 2', 'NVIDIA', '57 images', 'cave', false],
+      ['looks', 'tonemap-looks-test', 'D:\\Projects\\theia', '24 images', 'sunset', true],
+      ['conv', 'Cyberpunk 2077', 'Converted', '24 images', 'street', false]
+    ].map(([id, name, where, count, scene, visit]) => ({
+      id, name, where, count, scene, visit,
+      disk: (visit ? where : where === 'NVIDIA' ? 'D:\\Videos\\NVIDIA' : 'D:\\Pictures\\Converted') + '\\' + name,
+      href: visit ? 'LibraryVisit.dc.html' : 'Main.dc.html'
+    }));
+    // A folder's parent on disk; the top of a drive shows as "E:\".
+    const parentOf = (path) => {
+      const up = segs(path).slice(0, -1).join('\\');
+      return /^[a-z]:$/i.test(up) ? up + '\\' : up;
+    };
+    // Where a folder is on disk, cut in the middle to one line: it keeps
+    // the drive and as many of the last folders as fit, with … in place of
+    // the folders between: "E:\…\ForestBenchmark\Saved". About 34
+    // characters fit a tile here.
+    const fitWhere = (where, room = 34) => {
+      const sep = '\\';
+      const pieces = where.split(sep);
+      const kept = where.startsWith('\\\\') ? 4 : 1;
+      if (where.length <= room || pieces.length <= kept + 1) return where;
+      const head = pieces.slice(0, kept).join(sep) + sep + '…' + sep;
+      let tail = pieces[pieces.length - 1];
+      for (let i = pieces.length - 2; i >= kept && (head + pieces[i] + sep + tail).length <= room; i--) {
+        tail = pieces[i] + sep + tail;
+      }
+      return head + tail;
+    };
+    const sectionTile = (f, where, k) => ({
+      stem: f.name, count: f.count, path: fitWhere(where), disk: f.disk, href: f.href,
+      bg: scenes[f.scene], alt: alts[f.scene], openLabel: 'Open the folder ' + f.name,
+      menu: k >= 0 && k === recentMenuAt, isVisit: f.visit === true,
+      context: (e) => { e.preventDefault(); if (k >= 0) this.setState({ recentMenuAt: k }); },
+      addToLibrary: () => this.setState({ added: [f.id].concat(added), recentMenuAt: -1 }),
+      removeFromRecent: () => this.setState({ removed: removed.concat([f.id]), recentMenuAt: -1 })
+    });
+    // A visit added to the library is one of its folders now, the most recent.
+    const keptVisits = recentFolders.filter((f) => f.visit && added.includes(f.id));
+    const libraryTiles = keptVisits.map((f) => sectionTile(f, parentOf(f.disk), -1))
+      .concat(opened.map(([name, count, scene, href, disk]) => sectionTile({ name, count, scene, href, disk }, parentOf(disk), -1)));
+    const recentTiles = recentFolders
+      .filter((f) => !removed.includes(f.id) && !added.includes(f.id))
+      .slice(0, 5)
+      .map((f, k) => sectionTile(f, parentOf(f.disk), k));
+    const librarySection = {
+      id: 'section-library', heading: 'Library', note: 'Folders you added. They stay until you remove them.',
+      more: false, tiles: libraryTiles, hasAdd: true
+    };
+    const recentSection = {
+      id: 'section-recent', heading: 'Recent', note: 'Folders you opened lately, newest first.',
+      more: true, tiles: recentTiles, hasAdd: false
+    };
+    const sections = (recentAt === 'above' ? [recentSection, librarySection] : [librarySection, recentSection])
+      .filter((s) => s.hasAdd || s.tiles.length > 0);
+
     const kinds = [['All', 'Every image'], ['HDR', 'Brighter than SDR white somewhere'], ['SDR', 'Nothing brighter than SDR white']].map(([label, hint]) => {
       const on = label === kind;
       return {
@@ -688,11 +876,16 @@ class Component extends DCLogic {
     const barLength = scroll ? Math.min(100, (scroll.view / scroll.height) * 100) : 42;
     const barTop = scroll ? (scroll.top / scroll.height) * 100 : 0;
     const barActive = this.state.barHover ?? false;
-    const counts = { game: '312 images · 268 HDR', folders: '5 folders', home: twins ? '4 folders' : '3 folders', start: '' };
+    const counts = { game: '312 images · 268 HDR', folders: '5 folders', home: (opened.length + keptVisits.length) + ' folders', start: '', visit: '18 images · 6 HDR' };
 
     return {
       narrow, wide: !narrow, tabPad: narrow ? 12 : 16,
       isStart, imageOpen: !isStart, atHome, belowHome: !atHome, inGame, inFolders, making,
+      inVisit: isVisit,
+      visitOpen: isVisit && !(this.state.visitAdded ?? false),
+      visitAdded: isVisit && (this.state.visitAdded ?? false),
+      addVisit: () => this.setState({ visitAdded: true }),
+      homeAdd: atHome && !sectioned, sectioned, sections,
       parentName: narrow ? '…' : roots.length ? label(roots[0]) : 'NVIDIA',
       gotoClosed: !gotoOpen, gotoOpen, gotoQuery,
       gotoWidth: narrow ? 'min(560px, calc(100vw - 172px))' : '560px',
@@ -709,30 +902,30 @@ class Component extends DCLogic {
       gotoFromFilter: () => this.setState({ gotoOpen: true, gotoQuery: filter, gotoSel: 0 }),
       countText: counts[place] ?? '',
       showCount: !narrow && !isStart,
-      showSort: inGame || inFolders,
-      hasToolbar: inGame || inFolders,
-      hasImages: inGame,
+      showSort: inGame || inFolders || isVisit,
+      hasToolbar: inGame || inFolders || isVisit,
+      hasImages: inGame || isVisit,
       hasGrid: !isStart,
       showScroll: inGame,
       gridTop: 4,
       filter, filtering: filter.length > 0,
-      empty: inGame && !!query && tiles.length === 0,
+      empty: (inGame || isVisit) && !!query && tiles.length === 0,
       onFilter: (e) => this.setState({ filter: e.target.value }),
       clearFilter: () => this.setState({ filter: '' }),
       kinds, tiles, leave,
-      closeMenu: () => this.setState({ menuAt: -1 }),
+      closeMenu: () => this.setState({ menuAt: -1, recentMenuAt: -1 }),
       // Move to Recycle Bin (approved on 2026-12-06): in a tile's menu (Del), and for the marked images in the bar.
       trashOn: this.props.trash ?? true,
       hasMarks: marks.length > 0,
       markCount: marks.length,
-      showBar: inGame && marks.length > 0,
+      showBar: (inGame || isVisit) && marks.length > 0,
       clearMarks: () => this.setState({ marks: [] }),
       compareHref: marks.length > 0 ? 'Compare.dc.html' : 'CompareSplit.dc.html',
       // Compare is faint when a click would do nothing (since 2026-12-06):
       // in Home and the folders above the games, which have no images to
       // focus, unless two are marked.
-      compareOn: marks.length >= 2 || (inGame && !isStart),
-      compareOff: !(marks.length >= 2 || (inGame && !isStart)),
+      compareOn: marks.length >= 2 || ((inGame || isVisit) && !isStart),
+      compareOff: !(marks.length >= 2 || ((inGame || isVisit) && !isStart)),
       compareFaintHint: marks.length === 1
         ? 'Compare: select an image in a folder to compare with the marked one'
         : 'Compare: select an image in a folder, or mark two (M)',

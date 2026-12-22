@@ -7,6 +7,7 @@ folder was approved on 2026-12-05, and gain maps (step 9) the same day.
 External tools and Settings (step 8) were approved on 2026-12-06, and
 Move to Recycle Bin the same day. SDR preview's tone curve (step 10) was
 approved on 2026-12-11, and the plugin dialog (step 10b) on 2026-12-12.
+Recent and visits were approved on 2026-12-21.
 The mockups are the "Theia UI mockups" design canvas:
 - Start;
 - the image view, with details, and with images marked for comparing;
@@ -29,9 +30,12 @@ The mockups are the "Theia UI mockups" design canvas:
   settings, and Settings with that tool. Since step 10c the Ultra HDR
   dialog has no hdrshot field and asks for the peak cap too, so its two
   boards show it as it was in step 10b.
+- recent and visits: All folders with Recent above the library's
+  folders, a recent folder's menu, and a visit with Add to library.
 
 A calmer image view top bar is on the canvas too, parked on 2026-12-06: the
-bar stays as it is for now.
+bar stays as it is for now. So is Recent below the library's folders,
+not chosen on 2026-12-21.
 
 Its sources are in [mockups/](mockups/) and need the canvas's runtime to
 render.
@@ -60,7 +64,7 @@ Photos. Dark only.
    pinned pixels in phase 1. A chromaticity diagram comes later.
 7. **Navigation:** tabs at the top of every view, Library, Image and
    Compare, show where you are and replace Back. There is no navigation
-   sidebar. The folders you have opened are tiles in the library, with a
+   sidebar. The library's folders are tiles in All folders, with a
    path to climb back up (changed on 2026-12-04 from a sidebar).
 8. **Marks are the comparison:** marking an image adds it to the
    comparison, and unmarking removes it. They are one list, kept when the
@@ -71,6 +75,14 @@ Photos. Dark only.
    any view (added on 2026-12-05). A folder tree in a sidebar was
    considered and dropped: with dozens of game folders it would need a
    filter too.
+10. **Visits:** a folder opened from outside the library, from Explorer,
+    the command line, Ctrl+O, a drop or a pasted path, is a visit and
+    isn't kept. It shows under Recent until Add to library keeps it
+    (added on 2026-12-21: Theia had become the viewer for every
+    comparison, and All folders filled with test folders). A Recents
+    tab beside Library, Image and Compare was considered and dropped:
+    the tabs hold what you're working on, and the image view's top bar
+    has no room for a fourth.
 
 ## The Look
 
@@ -95,7 +107,7 @@ Photos. Dark only.
 - **Accent:** the system's accent where it can be read (Windows), lightened
   until readable on the page. A toggle that is on shows an accent icon on the
   accent fill. Solid accent with black text only for a page's main action
-  (Open folder, Compare in the marking bar and on a finished tool's
+  (Add folder… on the start page, Compare in the marking bar and on a finished tool's
   notice, Edit tools file), the Compare tab's count and the letters of
   marked images.
 - **Text:** Segoe UI on Windows, loaded from the system's font folder at
@@ -201,34 +213,35 @@ Approved on 2026-12-05.
   in a narrow window), in the field tone with the floating bars' border,
   shadow and 8 px radius.
 - **What it searches:** every folder with images, at any depth, under
-  every opened folder. It skips the folders the library hides and doesn't
+  every library folder, and the visits in Recent (since 2026-12-21). It skips the folders the library hides and doesn't
   follow links or junctions. The list is read in the background at start
   and read again each time it opens.
 - **Rows,** 52 px:
   - the folder's cover, its newest capture, 64 × 36, in SDR: thumbnails
     are drawn beneath the UI, so the list shows SDR pictures of them;
   - its name, with the match in bold;
-  - under it, where it is, muted: its opened folder and any folders
-    between, such as "Converted"; for an opened folder, its parent on
-    disk, such as "D:\Pictures";
+  - under it, where it is, muted: its library folder and any folders
+    between, such as "Converted"; for a library folder or a visit, its
+    parent on disk, such as "D:\Pictures";
   - on the right, its count ("88 images", "2 folders · 40 images"), or
     "Current folder" for the one open now;
   - the full path on hover. The row picked by the arrows or the pointer
     has the accent fill.
-- **Nothing typed:** "Recent", the last 8 folders visited at any depth,
-  newest first, without the one open now. The library keeps them between
-  runs. Before any visit, "All folders": the opened folders.
+- **Nothing typed:** "Recent", the last 8 folders visited, at any depth
+  and in the library or not, newest first, without the one open now. The
+  library keeps them between runs. Before any visit, "All folders": the
+  library's folders.
 - **Matching:**
   - Case and accents don't count. Each word typed must be in the folder's
-    name, or else in its path within the library (for an opened folder,
-    its parent on disk), so "conv cyb" finds Converted › Cyberpunk 2077.
+    name, or else in its path within the library (for a library folder,
+    its parent on disk; a visit is found by its name only), so "conv cyb" finds Converted › Cyberpunk 2077.
   - A word matches as a run of letters or spread out, so "tlou" finds The
     Last of Us Part II.
   - Order: the whole name, then a match at the name's start, at a word's
     start, inside a word, spread out, and in the path only. Recent visits
     break ties, then the name.
 - **Folders with the same name** are told apart by where they are: a
-  folder is found by its path, never its name. When two opened folders
+  folder is found by its path, never its name. When two library folders
   share a name, each shows the nearest part of its path where they
   differ, "NVIDIA (D:)" and "NVIDIA (Old PC)", here and in the library's
   path.
@@ -236,7 +249,8 @@ Approved on 2026-12-05.
   or followed by a separator) or `\\` is a path; on Linux, text that
   starts with `/`. Any quotes around it are dropped. A folder in the
   library is the one row. A folder outside it is "Open folder", which
-  opens it and adds it to All folders.
+  opens it as a visit, "Shows it under Recent" (since 2026-12-21; it
+  used to join All folders).
 - **Keys:** ↑ and ↓ move, Enter goes there, Esc closes. Enter shows the
   folder in the library, from any view, and the marks stay. Nothing on
   screen spells these keys out; they work as in any such list.
@@ -249,9 +263,10 @@ Approved on 2026-12-05.
 Redesigned and approved on 2026-12-04.
 
 - **Places:**
-  - **All folders:** every folder opened, most recent first, as tiles, then
-    an "Open folder…" tile (Ctrl+Shift+O, or drop a folder). It replaces
-    the sidebar's folder list.
+  - **All folders:** Recent, then the library's folders, as tiles. See
+    Recent and Visits below (changed on 2026-12-21 from every folder
+    opened, then an "Open folder…" tile). It replaces the sidebar's
+    folder list.
   - **A folder of folders,** such as NVIDIA's, with one subfolder per game:
     a tile for each.
   - **A folder of images.**
@@ -259,8 +274,8 @@ Redesigned and approved on 2026-12-04.
   - There is no view that merges subfolders.
 - **Start:**
   - Theia opens the folder last open.
-  - With nothing opened yet, All folders is the start page instead: "Nothing
-    open yet", Open folder, Open image, and a note that images and folders
+  - With nothing in the library or in Recent, All folders is the start
+    page instead: "Nothing open yet", Add folder…, Open image, and a note that images and folders
     can be dropped anywhere in the window.
 - **Top bar, on the right:**
   - "Making thumbnails · 9 of 312" with a progress bar, while thumbnails
@@ -273,7 +288,7 @@ Redesigned and approved on 2026-12-04.
   - **The path first,** a house then "NVIDIA › Cyberpunk 2077". The house
     goes to All folders, each name opens its folder, and the full disk path
     shows on hover. In the narrowest window, the names between the house
-    and the current folder become "…". An opened folder whose name another
+    and the current folder become "…". A library folder whose name another
     shares gets the part of its path that differs, "NVIDIA (D:)", as in Go
     to folder.
   - **Filter by name,** with a funnel icon, so it doesn't look like Go to
@@ -294,7 +309,8 @@ Redesigned and approved on 2026-12-04.
     name is read.
   - The cover is the folder's newest capture.
   - A band at the bottom shows a folder icon, the name in semibold and the
-    count. In All folders, the path is on a second line.
+    count. In All folders, a second line says where the folder is (see
+    Recent and Visits).
 - **Image tiles:**
   - 16:9 on the panel tone, the whole image fitted, never cropped: a 21:9
     capture leaves bars.
@@ -347,6 +363,71 @@ Redesigned and approved on 2026-12-04.
   which opens Go to folder with the name typed in.
 - **Watching:** the open folder is watched, so new captures appear without
   reopening it.
+
+### Recent and Visits
+
+Approved on 2026-12-21, so that Theia can be the viewer for any image,
+not only the library's, without the library filling with test folders.
+
+- **Visits:** a folder opened from outside the library is a visit: from
+  Explorer or Dolphin, the command line, Ctrl+O, a drop, or a path pasted
+  into Go to folder. Opening an image visits its folder. A visit isn't
+  kept: it shows under Recent, and drops off as newer folders come. A
+  folder inside the library opened this way is simply opened.
+- **Keeping a folder:**
+  - Add folder… (Ctrl+Shift+O), the last tile under Library, adds a
+    folder to the library, with its subfolders. It replaces Open folder….
+  - In a visit, Add to library follows the folder's name in the path
+    row: an accent text button with Lucide's folder-plus icon. Its
+    tooltip says "Keep this folder in the library, with its subfolders.
+    Until then it shows under Recent." Once pressed, it becomes a green
+    check and "In the library", muted.
+  - A visit's menu under Recent has Add to library too.
+- **A visit's path row:** the house, then the visit's folder, then any
+  folders entered below it. The visit's folder is its top, as a library
+  folder is.
+- **All folders** has two parts, 32 px apart, each with a 15 px semibold
+  heading and a 13 px muted note after it:
+  - **Recent** first, "Folders you opened lately, newest first.": one row
+    of the folders visited last, in the library or not, as many as the
+    row has columns, five in a 1440 px window. After its note, "More in
+    Go to folder", an accent text button, opens Go to folder's Recent. A
+    folder added to the library leaves Recent, and the library's own
+    folders don't show there, as they show under Library.
+  - **Library** under it, "Folders you added. They stay until you remove
+    them.": the library's folders, most recent first, then the Add
+    folder… tile, dashed, with "Ctrl+Shift+O" under its name.
+  - The count is the library's folders: "3 folders".
+- **Tiles** are the library's folder tiles. Under the name is the
+  folder's parent on disk, under Recent and Library alike: NVIDIA shows
+  "D:\Videos", and its Where Winds Meet "D:\Videos\NVIDIA" (changed on
+  2026-12-21 from the library folder and the folders between, "NVIDIA ›
+  Where Winds Meet", for folders inside the library: in use it read like
+  a parent folder, and Recent's folders come from anywhere).
+  - This tells apart folders with the same name, such as the
+    conversions-sdr-jpeg folders that plugins write next to their
+    sources. The full path shows on hover.
+- **Long paths are cut in the middle:** the line keeps its start, the
+  drive, and as many of its last folders as fit,
+  with "…" in place of the folders between: "E:\…\ForestBenchmark\Saved".
+  A last folder too long by itself is cut at its end. On Linux, a path
+  in the home folder starts with "~", and the cut keeps it:
+  "~/…/ForestBenchmark/Saved". Elsewhere it keeps "/".
+- **Menus:**
+  - a folder's under Recent: Open (Enter); Show in Explorer and Copy
+    path; then Add to library, on a visit only, and Remove from Recent,
+    which leaves its files.
+  - a library folder's keeps its menu, with Remove from All folders
+    renamed Remove from library.
+- **One window:** an image or folder opened from Explorer, Dolphin or the
+  command line while Theia runs opens in the running window, which comes
+  to the front. No second window opens. On Wayland the window comes
+  forward with the activation token the launcher gave the new Theia,
+  as Dolphin does; started without one, such as from a terminal, the
+  window asks for attention instead, and KWin flashes its taskbar
+  entry. `theia --new-window` opens a window of its own anyway.
+- **Start:** started without a file, Theia opens where it was left;
+  started with one, it opens that.
 
 ### Image View (step 3)
 
@@ -732,9 +813,9 @@ and scale, so its dialog is the approved one and had no mockup.
 | Enter | | | open |
 | Esc, mouse back | back to the library | back to where compare was opened: the image or the library | Esc clears the filter |
 | F11 | full screen | full screen | |
-| Ctrl+O / Ctrl+Shift+O | open an image, a folder | same | same |
+| Ctrl+O / Ctrl+Shift+O | open an image (a visit), add a folder to the library | same | same |
 | Ctrl+P | go to folder | same | same |
-| Drop files | open | add to the comparison | open |
+| Drop files | open, as a visit | add to the comparison | open, as a visit |
 
 Esc closes a plugin's dialog, Go to folder and the Tools menu and leaves
 full screen, and in compare it leaves flip, before it goes back. In the
