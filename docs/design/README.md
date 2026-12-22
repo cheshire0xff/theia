@@ -8,7 +8,7 @@ External tools and Settings (step 8) were approved on 2026-12-06, and
 Move to Recycle Bin the same day. SDR preview's tone curve (step 10) was
 approved on 2026-12-11, and the plugin dialog (step 10b) on 2026-12-12.
 Recent and visits were approved on 2026-12-21, and Settings' tabs and
-its About tab on 2026-12-22.
+its About tab on 2026-12-22, with About's Graphics API row later that day.
 The mockups are the "Theia UI mockups" design canvas:
 - Start;
 - the image view, with details, and with images marked for comparing;
@@ -33,8 +33,9 @@ The mockups are the "Theia UI mockups" design canvas:
   boards show it as it was in step 10b.
 - recent and visits: All folders with Recent above the library's
   folders, a recent folder's menu, and a visit with Add to library.
-- Settings' tabs: the Tools tab, About on Windows, and About on KDE from
-  a debug build. The About boards were drawn on a canvas of their own,
+- Settings' tabs: the Tools tab, About on Windows, About on KDE from
+  a debug build, and About on Windows with WGPU_BACKEND set to dx12.
+  The About boards were drawn on a canvas of their own,
   "Theia: About in Settings", as the first canvas couldn't be reached
   that day; their sources are here with the others. The step 8 Settings
   boards show Settings as it was before its tabs.
@@ -720,12 +721,17 @@ Settings has them, so that the version is easy to find.
     warning tone, with a warning icon and "Images load several times
     slower. cargo build --release makes the fast one."
   - **Display and graphics,** a 15 px heading over a line: Output, the
-    dot and HDR or SDR as in the top bar, its note the graphics API and
-    the surface (on Windows Vulkan or DirectX 12, as wgpu picks, and a
-    16-bit float surface in linear scRGB; on Linux Vulkan and a 10-bit
+    dot and HDR or SDR as in the top bar, its note the surface (on
+    Windows a 16-bit float surface in linear scRGB, on Linux a 10-bit
     surface in BT.2100 PQ); SDR white and Peak in nits, each saying where
     it comes from (Windows, KWin, or on other desktops the compositor);
-    Graphics card, with its driver.
+    Graphics card, with its driver; and Graphics API.
+  - **Graphics API** (since 2026-12-22, later that day): Vulkan or
+    DirectX 12, in a row of its own, so it's plain which one runs; it
+    was the start of Output's note before. Its note says what picked it:
+    "Picked by wgpu, Theia's graphics library.", and on Windows "Set
+    WGPU_BACKEND to dx12 or vulkan to choose."; or, with the variable
+    set, "Set by WGPU_BACKEND=dx12." with its value.
   - In SDR, Output's note also says why: HDR is off for the display, or
     the card gave the window no HDR surface; and Peak says it isn't used.
     A peak set in the Viewing tab is named in Peak's note, as gain maps

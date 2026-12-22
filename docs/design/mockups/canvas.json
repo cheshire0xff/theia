@@ -451,6 +451,15 @@
       "w": 1440,
       "x": 3040,
       "y": 17700
+    },
+    "SettingsAboutBackend.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "is_interactive": true,
+      "title": "About on Windows with WGPU_BACKEND=dx12 (approved on 2026-12-22): the Graphics API row shows DirectX 12, set by the variable. Unset, wgpu picks the API and the row says so",
+      "w": 1440,
+      "x": 4560,
+      "y": 17700
     }
   },
   "createdOnFiles": {
@@ -536,9 +545,9 @@
     "about": {
       "x": 0,
       "y": 17400,
-      "text": "Settings tabs and About, approved on 2026-12-22",
+      "text": "Settings tabs and About, approved on 2026-12-22, and About's Graphics API row the same day",
       "kind": "title1",
-      "maxW": 4480
+      "maxW": 6000
     }
   },
   "order": [
@@ -591,7 +600,8 @@
     "LibraryVisit.dc.html",
     "SettingsTabs.dc.html",
     "SettingsAbout.dc.html",
-    "SettingsAboutKde.dc.html"
+    "SettingsAboutKde.dc.html",
+    "SettingsAboutBackend.dc.html"
   ],
   "pages": [],
   "title": "Theia UI mockups"

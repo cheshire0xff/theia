@@ -1118,6 +1118,9 @@ mod tests {
             "203 nits",
             "NVIDIA GeForce RTX 5090",
             "Driver 621.47",
+            "Graphics API",
+            "Vulkan",
+            "Picked by wgpu, Theia's graphics library. Set WGPU_BACKEND to dx12 or vulkan to choose.",
             r"C:\Users\me\AppData\Roaming\Theia",
             "386 MB of 1 GB. When it's full, the ones used longest ago go first.",
         ] {

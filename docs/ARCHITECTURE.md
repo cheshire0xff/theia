@@ -468,7 +468,8 @@ Built outside git, the version shows alone.
 About also shows what Theia draws with, read in `about.rs` and kept on
 the app: the graphics card from wgpu's adapter info, with its driver's
 number, which Vulkan gives and which on DirectX 12 is worked out for
-NVIDIA from the file version (32.0.16.2147 is 621.47); the surface; the
+NVIDIA from the file version (32.0.16.2147 is 621.47); the graphics
+API, with `WGPU_BACKEND`'s value when that picked it; the surface; the
 display's SDR white and peak as the system reports them, set before each
 frame as they can change; the config and cache folders; and the
 thumbnail cache's size. Copy details copies the build, the system and

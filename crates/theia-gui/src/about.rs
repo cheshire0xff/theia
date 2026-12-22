@@ -131,10 +131,13 @@ pub struct Graphics {
     pub driver: String,
     /// What kind of card it is, when it isn't one of its own.
     pub kind: Option<&'static str>,
+    /// WGPU_BACKEND's value, such as "dx12", when it is set: wgpu then
+    /// only tries the APIs it names.
+    pub backend_variable: Option<String>,
 }
 
 impl Graphics {
-    pub fn of(info: &wgpu::AdapterInfo) -> Self {
+    pub fn of(info: &wgpu::AdapterInfo, backend_variable: Option<String>) -> Self {
         Self {
             card: info.name.clone(),
             api: match info.backend {
@@ -151,6 +154,7 @@ impl Graphics {
                 wgpu::DeviceType::Cpu => Some("Drawn by the processor, without a graphics card."),
                 wgpu::DeviceType::DiscreteGpu | wgpu::DeviceType::Other => None,
             },
+            backend_variable: backend_variable.filter(|value| !value.trim().is_empty()),
         }
     }
 }
@@ -214,9 +218,10 @@ impl About {
             system: "Windows".to_owned(),
             graphics: Graphics {
                 card: "NVIDIA GeForce RTX 5090".to_owned(),
-                api: "DirectX 12",
+                api: "Vulkan",
                 driver: "621.47".to_owned(),
                 kind: None,
+                backend_variable: None,
             },
             surface: (SurfaceMode::ScRgb, wgpu::TextureFormat::Rgba16Float),
             hdr_enabled: Some(true),
@@ -335,7 +340,7 @@ fn build_rows(build: &Build) -> Vec<Row> {
 
 fn display_rows(about: &About, shown: Shown) -> Vec<Row> {
     let (mode, format) = about.surface;
-    let mut output_note = format!("{}, {}", about.graphics.api, surface_text(mode, format));
+    let mut output_note = surface_text(mode, format);
     let value = match shown.output {
         Output::ScRgb => "HDR",
         Output::Sdr => {
@@ -409,7 +414,26 @@ fn display_rows(about: &About, shown: Shown) -> Vec<Row> {
         white,
         peak,
         Row::new("Graphics card", &graphics.card, card_note),
+        Row::new(
+            "Graphics API",
+            graphics.api,
+            api_note(graphics, about.reporter),
+        ),
     ]
+}
+
+/// What picked the graphics API: WGPU_BACKEND, or else wgpu itself. On
+/// Windows wgpu has DirectX 12 and Vulkan, so the note says how to choose;
+/// on Linux it offers no choice, as on the approved KDE board.
+fn api_note(graphics: &Graphics, reporter: Reporter) -> String {
+    const PICKED: &str = "Picked by wgpu, Theia's graphics library.";
+    match (&graphics.backend_variable, reporter) {
+        (Some(value), _) => format!("Set by WGPU_BACKEND={value}."),
+        (None, Reporter::Windows) => {
+            format!("{PICKED} Set WGPU_BACKEND to dx12 or vulkan to choose.")
+        }
+        (None, Reporter::KWin | Reporter::Compositor) => PICKED.to_owned(),
+    }
 }
 
 fn folder_rows(about: &About) -> Vec<Row> {
@@ -451,13 +475,13 @@ fn folder_rows(about: &About) -> Vec<Row> {
 fn surface_text(mode: SurfaceMode, format: wgpu::TextureFormat) -> String {
     use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba8UnormSrgb};
     match mode {
-        SurfaceMode::ScRgb => "a 16-bit float surface in linear scRGB".to_owned(),
-        SurfaceMode::Pq => "a 10-bit surface in BT.2100 PQ".to_owned(),
+        SurfaceMode::ScRgb => "A 16-bit float surface in linear scRGB".to_owned(),
+        SurfaceMode::Pq => "A 10-bit surface in BT.2100 PQ".to_owned(),
         SurfaceMode::SdrFallback => match format {
             Bgra8Unorm | Bgra8UnormSrgb | Rgba8Unorm | Rgba8UnormSrgb => {
-                "an 8-bit surface in sRGB".to_owned()
+                "An 8-bit surface in sRGB".to_owned()
             }
-            other => format!("a surface in {other:?}, in SDR"),
+            other => format!("A surface in {other:?}, in SDR"),
         },
     }
 }
@@ -614,10 +638,12 @@ mod tests {
              Version: 0.2.0 (b5a8315). From the branch design/recent-and-visits\n\
              Build: Release. Built on 2026-12-22\n\
              System: Windows\n\
-             Output: HDR. DirectX 12, a 16-bit float surface in linear scRGB\n\
+             Output: HDR. A 16-bit float surface in linear scRGB\n\
              SDR white: 203 nits. Windows' SDR content brightness for this display\n\
              Peak: 1015 nits. As the display reports it. Gain maps and the charts use it.\n\
-             Graphics card: NVIDIA GeForce RTX 5090. Driver 621.47\n"
+             Graphics card: NVIDIA GeForce RTX 5090. Driver 621.47\n\
+             Graphics API: Vulkan. Picked by wgpu, Theia's graphics library. Set WGPU_BACKEND \
+             to dx12 or vulkan to choose.\n"
         );
         assert!(!text.contains(r"Users\me"));
     }
@@ -626,15 +652,11 @@ mod tests {
     fn the_surface_is_named_for_its_kind() {
         let about = About {
             surface: (SurfaceMode::Pq, wgpu::TextureFormat::Rgb10a2Unorm),
-            graphics: Graphics {
-                api: "Vulkan",
-                ..About::test().graphics
-            },
             ..About::test()
         };
         assert_eq!(
             display_rows(&about, SHOWN)[0].note,
-            "Vulkan, a 10-bit surface in BT.2100 PQ"
+            "A 10-bit surface in BT.2100 PQ"
         );
         let sdr = About {
             surface: (
@@ -652,8 +674,7 @@ mod tests {
             (row.value.as_str(), row.note.as_str()),
             (
                 "SDR",
-                "DirectX 12, an 8-bit surface in sRGB. The graphics card gave this window no \
-                 HDR surface."
+                "An 8-bit surface in sRGB. The graphics card gave this window no HDR surface."
             )
         );
         // With HDR off, the note says where to turn it on, and the peak
@@ -665,12 +686,54 @@ mod tests {
         let rows = display_rows(&off, shown);
         assert_eq!(
             rows[0].note,
-            "DirectX 12, a 16-bit float surface in linear scRGB. Use HDR is off for this \
-             display in Windows' display settings."
+            "A 16-bit float surface in linear scRGB. Use HDR is off for this display in \
+             Windows' display settings."
         );
         assert_eq!(
             rows[2].note,
             "As the display reports it. Not used while the output is SDR."
+        );
+    }
+
+    /// The API has a row of its own, after the card, saying what picked
+    /// it.
+    #[test]
+    fn the_api_says_what_picked_it() {
+        let api = |about: &About| {
+            let rows = display_rows(about, SHOWN);
+            let row = rows.last().unwrap();
+            assert_eq!(row.name, "Graphics API");
+            (row.value.clone(), row.note.clone())
+        };
+        let windows = About::test();
+        assert_eq!(
+            api(&windows),
+            (
+                "Vulkan".to_owned(),
+                "Picked by wgpu, Theia's graphics library. Set WGPU_BACKEND to dx12 or vulkan \
+                 to choose."
+                    .to_owned()
+            )
+        );
+        let kde = About {
+            reporter: Reporter::KWin,
+            ..About::test()
+        };
+        assert_eq!(api(&kde).1, "Picked by wgpu, Theia's graphics library.");
+        let set = About {
+            graphics: Graphics {
+                api: "DirectX 12",
+                backend_variable: Some("dx12".to_owned()),
+                ..windows.graphics.clone()
+            },
+            ..About::test()
+        };
+        assert_eq!(
+            api(&set),
+            (
+                "DirectX 12".to_owned(),
+                "Set by WGPU_BACKEND=dx12.".to_owned()
+            )
         );
     }
 }

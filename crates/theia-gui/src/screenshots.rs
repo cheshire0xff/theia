@@ -1243,12 +1243,23 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         Vec::new(),
     );
 
-    // The About tab in HDR on Windows; then on KDE Plasma, from a debug
-    // build with changes not committed, and in the narrowest window.
+    // The About tab in HDR on Windows, and with WGPU_BACKEND set; then on
+    // KDE Plasma, from a debug build with changes not committed, and in the
+    // narrowest window.
     let display = shooter.display;
     shooter.display = (Output::ScRgb, Some(993.5));
     session.settings_tab = SettingsTab::About;
     shooter.shoot("settings-about", &mut session, size, 1.0, Vec::new());
+    // With WGPU_BACKEND set, the Graphics API row says so.
+    shooter.about = About {
+        graphics: Graphics {
+            api: "DirectX 12",
+            backend_variable: Some("dx12".to_owned()),
+            ..About::test().graphics
+        },
+        ..About::test()
+    };
+    shooter.shoot("settings-about-dx12", &mut session, size, 1.0, Vec::new());
     let windows = About::test();
     shooter.about = About {
         build: Build {

@@ -187,7 +187,7 @@ impl Gpu {
 
     /// The card drawing the window, for Settings' About tab.
     pub fn graphics(&self) -> crate::about::Graphics {
-        crate::about::Graphics::of(&self.adapter.get_info())
+        crate::about::Graphics::of(&self.adapter.get_info(), std::env::var("WGPU_BACKEND").ok())
     }
 
     /// The surface's kind and format, for About.
