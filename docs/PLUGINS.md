@@ -121,7 +121,12 @@ gain_map_scale = 1
 
 ["tool Upscale"]
 scale = 2
+write-to = 'temp'
 ```
+
+`write-to` is where the dialog last wrote: `'temp'` for the temporary
+folder, `'next'` next to the image. It is left out until the plugin or
+tool first runs after 2026-12-22, and then it is next to the image.
 
 Theia writes the whole file again each time the dialog runs a plugin or
 a tool, so comments added to it are lost. Deleting a section forgets
@@ -224,6 +229,12 @@ The Tools menu adds "…" to such a tool's name, and Settings lists what
 it asks for. A tool that needs more than numbers, such as several steps
 or a choice of files, is a script that asks for itself, in a terminal or
 a window of its own.
+
+Its dialog can send its file to the temporary folder, for trying
+settings, if the command writes through `${output}` (or `${output.dir}`
+and the like) and the tool isn't detached: Theia moves the output there
+and fills in that path. A tool that names its own files can't go there,
+as Theia can't move what it doesn't know of.
 
 ## The Python Plugins
 

@@ -206,6 +206,11 @@ Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
   them back, one job after another, and wakes the UI thread when each is
   done (FR-4.5). The shell can take a moment, so the window never waits
   for it.
+* **Temporary folder threads.** As Theia starts, one deletes files older
+  than a week from the temporary folder (FR-7.6). Keep moves a file from
+  there on a thread of its own, which wakes the UI thread when it's done:
+  a copy across drives can take a moment. While About shows, a thread
+  measures the folder, at most every 2 seconds.
 * **Statistics threads.** Once an image is decoded, a thread measures its
   histograms and statistics in one parallel pass, so they never hold the
   image back; a 4K capture takes about 12 ms. Show as measures again in the
@@ -421,6 +426,33 @@ The config folder (`%APPDATA%\Theia`, `~/.config/theia`) holds
 `library.txt`, `tools.toml` and `plugins.toml`, `window.lock` and
 `inbox` (see One Window), and `plugins` when Theia wrote its Python
 plugins there before step 10b.
+
+### Write to a Temporary Folder
+
+Added on 2026-12-22 (FR-7.6). The dialog's Write to sends a plugin's
+file, or a tool's, into Theia's temporary folder instead of next to the
+image, for trying settings. `temp_folder.rs` holds what that needs:
+
+* **Where:** `%TEMP%\Theia` on Windows and `/tmp/theia` elsewhere, then
+  the image's folder's name, then the file's path from the image's
+  folder, as it would be next to the image, so Keep knows where each
+  belongs. Images from two folders with the same name share one there:
+  see requirements.md's Known Gaps.
+* **Remembered** in `plugins.toml`, as `write-to = 'temp'` in the
+  plugin's or tool's section, saved with its settings when it runs.
+* **Which tools:** only one with a dialog, whose command writes through
+  `${output}` and which Theia waits for. `tools::temp_blocked` says why
+  another can't, and the dialog shows that in place of the choice.
+* **Keep:** a run there knows where its file would have gone. Keep, on
+  its notice or K, moves the file there, replacing a file of that name,
+  through a copy when the two are on different drives, as `/tmp` often is
+  on Linux. The app then has the session follow the file, in the images
+  stepped through and in the comparison, and reads both places again. It
+  does so even when the notice was closed while the file moved.
+* **Cleaning:** at each start, files older than a week go, then the
+  folders that leaves empty. A file's age is its newest time: modified,
+  created, and on Linux changed, since hdrshot gives its file the
+  image's modified time.
 
 ### Move to Recycle Bin
 

@@ -2,22 +2,25 @@
 //! Tools menu in the image view's top bar, and the notice each run shows at
 //! the bottom right. Theia's own plugins come first in the menu (step
 //! 10b), and they and tools that declare settings open the plugin dialog.
+//! A run in the temporary folder (since 2026-12-22) has Keep on its
+//! notice, and K.
 
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Frame as Panel, Galley, Id, Margin, Order, Popup,
-    Rect, RectAlign, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Frame as Panel, Galley, Id, Key, Margin, Modifiers,
+    Order, Popup, Rect, RectAlign, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
 use super::{Action, Frame, dialog};
 use crate::builtins::Plugin;
 use crate::folder;
 use crate::icons::Icon;
-use crate::runs::{End, RunView};
+use crate::runs::{End, Keep, Keeping, RunView};
 use crate::session::{Page, Target};
+use crate::temp_folder::WriteTo;
 use crate::theme::{self, Accent, tone};
 use crate::tools::{self, Tool};
 use crate::widgets;
@@ -66,10 +69,13 @@ pub fn pick(frame: &mut Frame<'_>, entry: Entry, input: PathBuf) {
             Some(tool) if tool.can_run() && tool.asks() => {
                 dialog::open(frame, Target::Tool(index), input);
             }
+            // With no dialog there is no Write to: it writes where its
+            // output says.
             Some(tool) if tool.can_run() => frame.actions.push(Action::RunTool {
                 tool: index,
                 input,
                 values: Default::default(),
+                write_to: WriteTo::Next,
             }),
             _ => {}
         },
@@ -135,9 +141,18 @@ fn menu(ui: &mut Ui, frame: &mut Frame<'_>) {
             }
         }
         let clicked = match *entry {
-            Entry::Plugin(plugin) => plugin_row(ui, accent, plugin, index).clicked(),
+            Entry::Plugin(plugin) => {
+                let write_to = dialog::write_to(frame, Target::Plugin(plugin));
+                plugin_row(ui, accent, plugin, index, write_to).clicked()
+            }
             Entry::Tool(tool) => {
                 let name = entry_name(file, *entry);
+                // Only a tool with a dialog has Write to.
+                let write_to = if file.tools[tool].asks() {
+                    dialog::write_to(frame, Target::Tool(tool))
+                } else {
+                    WriteTo::Next
+                };
                 tool_row(
                     ui,
                     accent,
@@ -145,6 +160,7 @@ fn menu(ui: &mut Ui, frame: &mut Frame<'_>) {
                     &name,
                     index,
                     input.as_deref(),
+                    write_to,
                 )
                 .clicked()
             }
@@ -233,19 +249,34 @@ fn where_it_writes(tool: &Tool, input: Option<&Path>) -> String {
     format!("Writes to {folder}")
 }
 
+/// What a row set to the temporary folder says under its name.
+const WRITES_TO_TEMP: &str = "Writes to the temporary folder";
+
 /// A built-in plugin's row: its name, where it writes, and its number key.
-fn plugin_row(ui: &mut Ui, accent: Accent, plugin: Plugin, index: usize) -> Response {
+/// One set to the temporary folder says so, so the choice is never a
+/// surprise.
+fn plugin_row(
+    ui: &mut Ui,
+    accent: Accent,
+    plugin: Plugin,
+    index: usize,
+    write_to: WriteTo,
+) -> Response {
     let key = index + 1;
+    let (under, into) = match write_to {
+        WriteTo::Next => (format!("Writes to {}{MAIN_SEPARATOR}", plugin.folder()), ""),
+        WriteTo::Temp => (WRITES_TO_TEMP.to_owned(), " into the temporary folder"),
+    };
     menu_row(
         ui,
         accent,
         MenuRow {
             name: &format!("{}…", plugin.name()),
-            under: &format!("Writes to {}{MAIN_SEPARATOR}", plugin.folder()),
+            under: &under,
             under_color: tone::MUTED,
             key: Some(key),
             detached: false,
-            hint: &format!("Choose its settings, then convert ({key})"),
+            hint: &format!("Choose its settings, then convert{into} ({key})"),
             can_run: true,
         },
     )
@@ -263,7 +294,7 @@ struct MenuRow<'a> {
     can_run: bool,
 }
 
-/// A tool's row.
+/// A tool's row. One whose dialog writes to the temporary folder says so.
 fn tool_row(
     ui: &mut Ui,
     accent: Accent,
@@ -271,15 +302,22 @@ fn tool_row(
     name: &str,
     index: usize,
     input: Option<&Path>,
+    write_to: WriteTo,
 ) -> Response {
     let key = (index < 9).then_some(index + 1);
     let (under, under_color) = match &tool.problem {
         Some(problem) => (format!("Can't run: {problem}"), tone::WARN),
+        None if write_to == WriteTo::Temp => (WRITES_TO_TEMP.to_owned(), tone::MUTED),
         None => (where_it_writes(tool, input), tone::MUTED),
     };
     let hint = match (&tool.problem, input) {
         (Some(problem), _) => problem.clone(),
-        (None, _) if tool.asks() => "Choose its settings, then run it".to_owned(),
+        (None, _) if tool.asks() => match write_to {
+            WriteTo::Next => "Choose its settings, then run it".to_owned(),
+            WriteTo::Temp => {
+                "Choose its settings, then run it into the temporary folder".to_owned()
+            }
+        },
         (None, Some(_)) if tool.detached => "Starts it and leaves it running".to_owned(),
         (None, Some(input)) => match tools::output_for(tool, input, &tools::NO_VALUES) {
             Ok(Some(output)) => output.display().to_string(),
@@ -432,6 +470,18 @@ pub fn notices(ui: &mut Ui, frame: &mut Frame<'_>) {
     // from the repaint loop's watch, which lets frames only spinners asked
     // for go by as waiting (repaint_loop.rs).
     let shown = &runs[runs.len().saturating_sub(NOTICES_SHOWN)..];
+    // K keeps the newest notice's file in the temporary folder, unless a
+    // field, the dialog or Go to folder takes the keys.
+    let typing = ctx.egui_wants_keyboard_input()
+        || frame.session.dialog.is_some()
+        || frame.library.go_to.open;
+    if !typing
+        && shown.iter().any(can_keep)
+        && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::K))
+        && let Some(run) = shown.iter().rev().find(|run| can_keep(run))
+    {
+        frame.actions.push(Action::KeepRun(run.id));
+    }
     egui::Area::new(Id::new("run notices"))
         .order(Order::Foreground)
         .anchor(Align2::RIGHT_BOTTOM, offset)
@@ -444,6 +494,16 @@ pub fn notices(ui: &mut Ui, frame: &mut Frame<'_>) {
                 super::recycle::notice(ui, frame, recycled, width);
             }
         });
+}
+
+/// Whether Keep can move the run's file now: it is done, in the temporary
+/// folder, and neither moving nor moved.
+fn can_keep(run: &RunView) -> bool {
+    run.end == Some(End::Done)
+        && run
+            .keep
+            .as_ref()
+            .is_some_and(|keep| matches!(keep.state, Keeping::Ready | Keeping::Failed(_)))
 }
 
 /// What the run's notice says first, with its icon and tint.
@@ -469,6 +529,22 @@ fn heading(run: &RunView) -> Heading {
             .unwrap_or(output);
         (short.display().to_string(), output.display().to_string())
     });
+    // A file in the temporary folder says so, by its name; once kept, where
+    // it went next to the image.
+    let output = match (&run.keep, output) {
+        (Some(keep), Some((short, full))) if keep.state == Keeping::Kept => {
+            Some((format!("Kept next to the image: {short}"), full))
+        }
+        (Some(_), Some((_, full))) => {
+            let name = run
+                .output
+                .as_deref()
+                .map(folder::file_name)
+                .unwrap_or_default();
+            Some((format!("In the temporary folder: {name}"), full))
+        }
+        (_, output) => output,
+    };
     let ((detail, full), icon, title) = match &run.end {
         None => (input, None, run.name.clone()),
         Some(End::Done) => (
@@ -650,18 +726,25 @@ fn notice(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, width: f32) {
                 });
             }
             Some(End::Done) => {
-                if let Some(output) = run
+                let output = run
                     .output
                     .as_ref()
-                    .filter(|output| folder::is_supported(output))
-                {
+                    .filter(|output| folder::is_supported(output));
+                if output.is_some() || run.keep.is_some() {
                     ui.horizontal(|ui| {
-                        if solid(ui, accent, "Compare")
-                            .on_hover_text("Mark the image and its output, and compare them")
-                            .clicked()
+                        if output.is_some()
+                            && solid(ui, accent, "Compare")
+                                .on_hover_text("Mark the image and its output, and compare them")
+                                .clicked()
                         {
                             frame.actions.push(Action::CompareRun(run.id));
                         }
+                        if let Some(keep) = &run.keep {
+                            keep_button(ui, frame, run, keep);
+                        }
+                        let Some(output) = output else {
+                            return;
+                        };
                         if widgets::text_button(ui, accent, "Open", None)
                             .on_hover_text("Open the output here")
                             .clicked()
@@ -678,6 +761,22 @@ fn notice(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, width: f32) {
                         }
                     });
                 }
+                if let Some(Keep {
+                    state: Keeping::Failed(why),
+                    ..
+                }) = &run.keep
+                {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(format!(
+                                "Couldn't move it next to the image: {why}"
+                            ))
+                            .size(theme::SMALL)
+                            .color(tone::WARN),
+                        )
+                        .wrap(),
+                    );
+                }
             }
             Some(End::NotWritten | End::Stopped) => {
                 if run.printed_any {
@@ -693,6 +792,63 @@ fn notice(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, width: f32) {
             Some(End::NotStarted(why) | End::Error(why)) => error_box(ui, why, inner),
         }
     });
+}
+
+/// Keep (K): move the run's file from the temporary folder next to the
+/// image, where it would have gone. Once moved it reads Kept, muted, and
+/// stays in place, so the buttons beside it don't move.
+fn keep_button(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, keep: &Keep) {
+    let into = keep
+        .to
+        .parent()
+        .zip(run.input.parent())
+        .and_then(|(folder, base)| folder.strip_prefix(base).ok())
+        .filter(|inside| !inside.as_os_str().is_empty())
+        .map(|inside| format!(", into {}{MAIN_SEPARATOR}", inside.display()))
+        .unwrap_or_default();
+    let response = match keep.state {
+        Keeping::Kept => {
+            muted_button(ui, "Kept").on_hover_text(format!("Moved next to the image{into}"))
+        }
+        Keeping::Moving => muted_button(ui, "Keep").on_hover_text("Moving it next to the image…"),
+        Keeping::Ready | Keeping::Failed(_) => {
+            let response = widgets::text_button(ui, frame.accent, "Keep", None)
+                .on_hover_text(format!("Move it next to the image{into} (K)"));
+            if response.clicked() {
+                frame.actions.push(Action::KeepRun(run.id));
+            }
+            response
+        }
+    };
+    // As wide as the wider word, so Open and Show don't move when it
+    // turns to Kept.
+    let widest = ["Keep", "Kept"]
+        .map(|label| {
+            ui.painter()
+                .layout_no_wrap(label.to_owned(), theme::text(theme::BODY), tone::MUTED)
+                .size()
+                .x
+        })
+        .into_iter()
+        .fold(0.0, f32::max);
+    ui.add_space((widest - response.rect.width()).max(0.0));
+}
+
+/// A text button's label, muted, that can't be clicked.
+fn muted_button(ui: &mut Ui, label: &str) -> Response {
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_owned(), theme::text(theme::BODY), tone::MUTED);
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(galley.size().x, galley.size().y.max(20.0)),
+        Sense::hover(),
+    );
+    ui.painter().galley(
+        pos2(rect.left(), rect.center().y - galley.size().y / 2.0),
+        galley,
+        tone::MUTED,
+    );
+    response
 }
 
 /// The icon, the title over the image or output, and the time while it
@@ -846,6 +1002,27 @@ mod tests {
             printed_any: false,
             end,
             built_in: false,
+            keep: None,
+        }
+    }
+
+    /// A run of SDR JPEG into the temporary folder, done.
+    fn trial(state: Keeping) -> RunView {
+        let kept = PathBuf::from("shots")
+            .join("conversions-sdr-jpeg")
+            .join("a q95.jpg");
+        let output = match state {
+            Keeping::Kept => kept.clone(),
+            _ => PathBuf::from("temp")
+                .join("shots")
+                .join("conversions-sdr-jpeg")
+                .join("a q95.jpg"),
+        };
+        RunView {
+            name: "SDR JPEG".to_owned(),
+            output: Some(output),
+            keep: Some(Keep { to: kept, state }),
+            ..run(Some(End::Done))
         }
     }
 
@@ -875,6 +1052,27 @@ mod tests {
         if cfg!(windows) {
             assert_eq!(exit_code(-1073741819), "0xC0000005");
         }
+
+        // In the temporary folder, by its name; once kept, where it went.
+        assert_eq!(
+            heading(&trial(Keeping::Ready)).detail,
+            "In the temporary folder: a q95.jpg"
+        );
+        let kept = heading(&trial(Keeping::Kept));
+        assert_eq!(
+            kept.detail,
+            format!(
+                "Kept next to the image: {}",
+                PathBuf::from("conversions-sdr-jpeg")
+                    .join("a q95.jpg")
+                    .display()
+            )
+        );
+        assert!(can_keep(&trial(Keeping::Ready)));
+        assert!(can_keep(&trial(Keeping::Failed("in use".to_owned()))));
+        assert!(!can_keep(&trial(Keeping::Moving)));
+        assert!(!can_keep(&trial(Keeping::Kept)));
+        assert!(!can_keep(&run(Some(End::Done))), "next to the image");
     }
 
     #[test]
@@ -924,6 +1122,7 @@ mod tests {
         library: crate::library::Library,
         thumbs: std::collections::HashMap<PathBuf, crate::views::Thumb>,
         runs: Vec<RunView>,
+        remembered: crate::remembered::Remembered,
     }
 
     impl Views {
@@ -936,6 +1135,7 @@ mod tests {
                 library: crate::library::Library::default(),
                 thumbs: std::collections::HashMap::new(),
                 runs: Vec::new(),
+                remembered: crate::remembered::Remembered::default(),
             }
         }
 
@@ -966,11 +1166,13 @@ mod tests {
             let library = &mut self.library;
             let thumbs = &self.thumbs;
             let runs = &self.runs;
+            let remembered = &self.remembered;
             self.ctx
                 .run_ui(input, |ui| {
                     let mut frame = Frame {
                         tools,
                         runs,
+                        remembered,
                         ..Frame::test(&mut *session, library, thumbs)
                     };
                     crate::views::show(ui, &mut frame);
@@ -1049,6 +1251,7 @@ mod tests {
                     tool,
                     input,
                     values,
+                    ..
                 } => Some((*tool, input.clone(), values.clone())),
                 _ => None,
             })
@@ -1216,6 +1419,113 @@ mod tests {
         // Out of the dialog, S is SDR preview again.
         views.frame(&mut session, &tools, Some(Key::S));
         assert!(session.viewing.sdr_preview);
+    }
+
+    /// Write to: each plugin starts where it last wrote, the Tools menu says
+    /// when that is the temporary folder, and the run goes there. A tool
+    /// that can't move stays next to the image.
+    #[test]
+    fn the_dialog_writes_where_it_last_wrote() {
+        use egui::Key;
+
+        use crate::builtins::Plugin;
+
+        let exe = std::env::current_exe().unwrap();
+        let tools = crate::tools::ToolsFile::parse(&format!(
+            "[[tool]]\nname = \"Enhance\"\ncommand = '\"{0}\" ${{input}}'\n\
+             [[tool.setting]]\nkey = \"strength\"\ndefault = 60\nmin = 0\nmax = 100\n",
+            exe.display()
+        ));
+        assert!(tools.tools[0].asks(), "{:?}", tools.tools[0].problem);
+        let input = PathBuf::from("shots").join("a.jxr");
+        let mut session = crate::session::Session::new(theia_core::color::Viewing::default());
+        session.files = vec![input.clone()];
+        session.page = Page::Image;
+        let mut views = Views::new();
+        views.remembered.save(
+            Plugin::SdrJpeg.section(),
+            &Default::default(),
+            &[(WriteTo::KEY, "temp")],
+        );
+        views.remembered.save(
+            &crate::remembered::tool_section("Enhance"),
+            &Default::default(),
+            &[(WriteTo::KEY, "temp")],
+        );
+        let written_to = |actions: &[Action]| {
+            actions.iter().find_map(|action| match action {
+                Action::RunPlugin { write_to, .. } | Action::RunTool { write_to, .. } => {
+                    Some(*write_to)
+                }
+                _ => None,
+            })
+        };
+        views.frame(&mut session, &tools, None);
+        views.frame(&mut session, &tools, None);
+
+        // SDR JPEG starts at the temporary folder; Ultra HDR next to the
+        // image.
+        views.frame(&mut session, &tools, Some(Key::T));
+        views.frame(&mut session, &tools, Some(Key::Num1));
+        assert_eq!(session.dialog.as_ref().unwrap().write_to, WriteTo::Temp);
+        views.frame(&mut session, &tools, None);
+        let actions = views.frame(&mut session, &tools, Some(Key::Enter));
+        assert_eq!(written_to(&actions), Some(WriteTo::Temp));
+        views.frame(&mut session, &tools, Some(Key::T));
+        views.frame(&mut session, &tools, Some(Key::Num2));
+        assert_eq!(session.dialog.as_ref().unwrap().write_to, WriteTo::Next);
+        views.frame(&mut session, &tools, Some(Key::Escape));
+
+        // Enhance names its own files: it writes next to the image whatever
+        // was saved.
+        views.frame(&mut session, &tools, Some(Key::T));
+        views.frame(&mut session, &tools, Some(Key::Num4));
+        assert_eq!(session.dialog.as_ref().unwrap().write_to, WriteTo::Next);
+        let actions = views.frame(&mut session, &tools, Some(Key::Enter));
+        assert_eq!(written_to(&actions), Some(WriteTo::Next));
+    }
+
+    /// K keeps the newest notice's file in the temporary folder, and does
+    /// nothing while the dialog is open.
+    #[test]
+    fn k_keeps_the_newest_file() {
+        let tools = crate::tools::ToolsFile::default();
+        let mut session = crate::session::Session::new(theia_core::color::Viewing::default());
+        session.files = vec![PathBuf::from("shots").join("a.jxr")];
+        session.page = Page::Image;
+        let mut views = Views::new();
+        views.runs = vec![
+            RunView {
+                id: 1,
+                ..trial(Keeping::Ready)
+            },
+            RunView {
+                id: 2,
+                ..trial(Keeping::Ready)
+            },
+            RunView {
+                id: 3,
+                ..trial(Keeping::Kept)
+            },
+            RunView {
+                id: 4,
+                ..run(Some(End::Done))
+            },
+        ];
+        views.frame(&mut session, &tools, None);
+        let actions = views.frame(&mut session, &tools, Some(egui::Key::K));
+        assert_eq!(actions, [Action::KeepRun(2)]);
+        // In the dialog K is a letter typed, not Keep.
+        session.dialog = Some(crate::session::Dialog {
+            target: Target::Plugin(crate::builtins::Plugin::SdrJpeg),
+            input: session.files[0].clone(),
+            values: Default::default(),
+            texts: Default::default(),
+            copied: false,
+            write_to: WriteTo::Temp,
+        });
+        let actions = views.frame(&mut session, &tools, Some(egui::Key::K));
+        assert!(!actions.contains(&Action::KeepRun(2)), "{actions:?}");
     }
 
     /// Esc in Settings goes back to where it was opened from.

@@ -876,7 +876,41 @@ pub struct Prepared {
     pub args: Vec<OsString>,
     pub input: PathBuf,
     pub output: Option<PathBuf>,
+    /// For an output in the temporary folder: where it would have gone,
+    /// next to the image, and where Keep moves it.
+    pub keep_to: Option<PathBuf>,
     pub detached: bool,
+}
+
+/// Why the tool can't write to the temporary folder, as the dialog says
+/// it; `None` when it can. Its output has to move there through its
+/// command's `${output}`, and Theia has to wait for it, so Keep can move
+/// the file back.
+pub fn temp_blocked(tool: &Tool) -> Option<String> {
+    let name = &tool.name;
+    if tool.output.is_none() {
+        return Some(format!(
+            "{name} names its own files, so they go where its command puts them."
+        ));
+    }
+    if tool.detached {
+        return Some(format!(
+            "{name} opens in its own window and Theia doesn't wait for it, so it writes \
+             where its output says."
+        ));
+    }
+    let keys = keys(&tool.settings);
+    let uses_output = split(&tool.command).unwrap_or_default().iter().any(|word| {
+        placeholders(word, &keys)
+            .unwrap_or_default()
+            .iter()
+            .any(|placeholder| placeholder.base == Base::Output)
+    });
+    (!uses_output).then(|| {
+        format!(
+            "{name}'s command doesn't use ${{output}}, so its file goes where the command says."
+        )
+    })
 }
 
 /// What a command becomes for an image, word by word, for Settings: the
@@ -940,19 +974,36 @@ pub fn output_for(tool: &Tool, input: &Path, chosen: &Values) -> Result<Option<P
 }
 
 /// The tool for `input` at the settings `chosen`: its program found, its
-/// words filled in, its settings' flags added, and its output checked. It
-/// refuses to run when the output is the image itself.
-pub fn prepare(tool: &Tool, input: &Path, chosen: &Values) -> Result<Prepared, String> {
+/// words filled in, its settings' flags added, and its output checked.
+/// With `temp`, the temporary folder, its output goes there instead, as
+/// [`crate::temp_folder::redirect`] places it, when the tool can write
+/// there ([`temp_blocked`]). It refuses to run when the output, or where
+/// Keep would move it, is the image itself.
+pub fn prepare(
+    tool: &Tool,
+    input: &Path,
+    chosen: &Values,
+    temp: Option<&Path>,
+) -> Result<Prepared, String> {
     if let Some(problem) = &tool.problem {
         return Err(problem.clone());
     }
-    let output = output_for(tool, input, chosen)?;
-    if let Some(output) = &output
-        && same_file(output, input)
+    let next = output_for(tool, input, chosen)?;
+    let (output, keep_to) = match (temp.filter(|_| temp_blocked(tool).is_none()), next) {
+        (Some(root), Some(next)) => (
+            Some(crate::temp_folder::redirect(root, &next, input)),
+            Some(next),
+        ),
+        (_, next) => (next, None),
+    };
+    if let Some(path) = output
+        .iter()
+        .chain(&keep_to)
+        .find(|path| same_file(path, input))
     {
         return Err(format!(
             "Its output is the image itself, {}. Theia never lets a tool write over it.",
-            output.display()
+            path.display()
         ));
     }
     let plugins = plugins_folder();
@@ -978,6 +1029,7 @@ pub fn prepare(tool: &Tool, input: &Path, chosen: &Values) -> Result<Prepared, S
         args: filled,
         input: input.to_owned(),
         output,
+        keep_to,
         detached: tool.detached,
     })
 }
@@ -1387,11 +1439,21 @@ max = 10
         let input = std::path::absolute(Path::new("shots").join("a.jxr")).unwrap();
         // Out of range is kept in range; missing is the default.
         let chosen = Values::from([("scale".to_owned(), 9)]);
-        let prepared = prepare(upscale, &input, &chosen).unwrap();
+        let prepared = prepare(upscale, &input, &chosen, None).unwrap();
         assert_eq!(
             prepared.output.as_deref().unwrap().file_name().unwrap(),
             "a x4.png"
         );
+        assert_eq!(prepared.keep_to, None);
+        // In the temporary folder, under the image's folder's name; Keep
+        // moves it to where it would have been.
+        let root = std::path::absolute(Path::new("temp").join("Theia")).unwrap();
+        let trial = prepare(upscale, &input, &chosen, Some(&root)).unwrap();
+        let trial_output = root.join("shots").join("upscaled").join("a x4.png");
+        assert_eq!(trial.output.as_deref(), Some(trial_output.as_path()));
+        assert_eq!(trial.keep_to, prepared.output);
+        // The command's ${output}, after ${input}, --model and m.
+        assert_eq!(Path::new(&trial.args[3]), trial_output);
         let args: Vec<String> = prepared
             .args
             .iter()
@@ -1407,9 +1469,64 @@ max = 10
         // A setting the command places itself isn't added again.
         let places = &file.tools[1];
         assert!(places.can_run(), "{:?}", places.problem);
-        let prepared = prepare(places, &input, &NO_VALUES).unwrap();
+        let prepared = prepare(places, &input, &NO_VALUES, None).unwrap();
         assert_eq!(prepared.args[0], "--strength=0");
         assert_eq!(prepared.args.len(), 2);
+        // With no output it can't go to the temporary folder.
+        assert_eq!(
+            prepare(places, &input, &NO_VALUES, Some(&root)).unwrap(),
+            prepared
+        );
+    }
+
+    /// Only a tool whose command takes its output from `${output}`, and
+    /// that Theia waits for, can write to the temporary folder.
+    #[test]
+    fn some_tools_cant_write_to_the_temporary_folder() {
+        let file = ToolsFile::parse(
+            r#"
+[[tool]]
+name = "Upscale"
+command = "theia-tests-x ${input} ${output.dir}"
+output = "${input.dir}/upscaled/${input.stem}.png"
+
+[[tool]]
+name = "Enhance"
+command = "theia-tests-x ${input}"
+
+[[tool]]
+name = "Spelled out"
+command = "theia-tests-x -o ${input.dir}/out ${input}"
+output = "${input.dir}/out/${input.stem}.png"
+
+[[tool]]
+name = "Krita"
+command = "theia-tests-x ${output}"
+output = "${input.dir}/edits/${input.stem}.png"
+detached = true
+"#,
+        );
+        let blocked: Vec<Option<String>> = file.tools.iter().map(temp_blocked).collect();
+        assert_eq!(
+            blocked,
+            [
+                None,
+                Some(
+                    "Enhance names its own files, so they go where its command puts them."
+                        .to_owned()
+                ),
+                Some(
+                    "Spelled out's command doesn't use ${output}, so its file goes where the \
+                     command says."
+                        .to_owned()
+                ),
+                Some(
+                    "Krita opens in its own window and Theia doesn't wait for it, so it writes \
+                     where its output says."
+                        .to_owned()
+                ),
+            ]
+        );
     }
 
     #[test]

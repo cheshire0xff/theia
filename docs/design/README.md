@@ -10,7 +10,8 @@ approved on 2026-12-11, and the plugin dialog (step 10b) on 2026-12-12.
 Recent and visits were approved on 2026-12-21, and Settings' tabs and
 its About tab on 2026-12-22, with About's Graphics API row later that day.
 The row's note was approved again later still, when DirectX 12 became
-Theia's API on Windows. The mockups are the "Theia UI mockups" design canvas:
+Theia's API on Windows. Writing to a temporary folder was approved the
+same day. The mockups are the "Theia UI mockups" design canvas:
 - Start;
 - the image view, with details, and with images marked for comparing;
 - the compare view: grid, with details, split, side by side, the Images tab
@@ -41,6 +42,12 @@ Theia's API on Windows. The mockups are the "Theia UI mockups" design canvas:
   "Theia: About in Settings", as the first canvas couldn't be reached
   that day; their sources are here with the others. The step 8 Settings
   boards show Settings as it was before its tabs.
+- writing to a temporary folder: the SDR JPEG dialog writing next to the
+  image and to the temporary folder, the Tools menu with SDR JPEG set to
+  it, its done notice with Keep, a tool that names its own files, and
+  About's Temporary folder row on Windows and on KDE. They were drawn on
+  a canvas of their own, "Theia: Write to a temporary folder"; their
+  sources are here with the others.
 
 A calmer image view top bar is on the canvas too, parked on 2026-12-06: the
 bar stays as it is for now. So is Recent below the library's folders,
@@ -650,7 +657,9 @@ compare view has none.
     "Writes to conversions-avif\" or "Opens in its own window" with an
     arrow-out icon for a detached tool. A keycap at the right numbers it;
     while the menu is open, 1 to 9 run a tool. Its tooltip is the output's
-    full path;
+    full path. Since 2026-12-22 a plugin or tool set to write to the
+    temporary folder says "Writes to the temporary folder" (see Write to a
+    Temporary Folder below);
   - a line, then Edit tools…, which opens Settings;
   - T again, Esc or a click elsewhere closes it.
 - **The run notice,** at the bottom right of the image, 440 points wide, in
@@ -662,7 +671,8 @@ compare view has none.
     output's folder and name, or the first file the tool named (its full
     path in the tooltip), and Compare
     (solid accent), Open and Show in Explorer. Exit 0 without the output
-    says "Finished without writing …" instead;
+    says "Finished without writing …" instead. A file in the temporary
+    folder has Keep after Compare (since 2026-12-22, see below);
   - **Failed:** a red ✕ (the error tone), "Upscale 2× failed with exit code
     1", and the end of the error output in a mono box, with Copy output;
   - a finished notice closes with its ✕.
@@ -746,11 +756,12 @@ Settings has them, so that the version is easy to find.
     faster one" was left out when built: Theia doesn't look for other
     cards, which would slow its start.
   - **Data locations,** the same: Library and settings (the config
-    folder) and Thumbnails (the cache, with its size against its 1 GB
-    cap), each with Open folder and Copy path. Copy path also says
-    "Copied". On Linux "~" stands for the home folder, as Dolphin writes
-    it; Copy path copies the whole path. Open folder opens the nearest
-    folder above one not made yet.
+    folder), Thumbnails (the cache, with its size against its 1 GB
+    cap) and, since 2026-12-22, Temporary folder (see Write to a
+    Temporary Folder below), each with Open folder and Copy path. Copy
+    path also says "Copied". On Linux "~" stands for the home folder, as
+    Dolphin writes it; Copy path copies the whole path. Open folder opens
+    the nearest folder above one not made yet.
 
 ### Move to Recycle Bin (step 8b)
 
@@ -812,6 +823,8 @@ and scale, so its dialog is the approved one and had no mockup.
     with an 18 px accent knob, logarithmic for the peak cap; then its
     note, muted. A typed value out of range shows in the warning tone and
     doesn't count;
+  - since 2026-12-22, Write to: next to the image or the temporary
+    folder (see Write to a Temporary Folder below);
   - a box on the panel tone with where it writes, "Writes to
     conversions-sdr-jpeg\", the file's name in mono, named after the
     settings, and "Already there, from an earlier run: Convert writes it
@@ -845,6 +858,66 @@ and scale, so its dialog is the approved one and had no mockup.
   It can go." Beside the list, under "In a command", "Settings to ask
   for" explains `[[tool.setting]]` with an example.
 
+### Write to a Temporary Folder
+
+Approved on 2026-12-22, for trying settings. A plugin's file can go to a
+temporary folder instead of next to the image, so tries don't fill the
+image's folder, and Keep moves the one worth keeping next to the image.
+
+- **Write to,** in the plugin dialog between the settings and the box
+  with where it writes: "Write to" at the left, and at the right "Next
+  to the image" and "Temporary folder", 26 points high in the style of
+  Highlights in SDR. A muted note under them says what each is for: "For
+  files to keep: a folder of its own, next to the image." or "For trying
+  settings: Theia deletes files here after a week. Keep, on the notice
+  when it's done, moves one next to the image."
+- **Remembered** for each plugin, and each tool that asks for settings,
+  in plugins.toml as `write-to`, saved with the settings when it runs.
+  Next to the image is where they start.
+- **The box** then says
+  "Writes to Temp\Theia\Cyberpunk 2077\conversions-sdr-jpeg\": Theia's
+  folder in the system's temporary folder, then the image's folder's
+  name, so images of the same name from folders with different names
+  don't meet, then the folder it has next to the image. On Linux that
+  is /tmp/theia. The file name's tooltip has the full path. "Already
+  there…" doesn't show for it. Copy command doesn't change: theia-cli
+  writes next to the image.
+- **Tools:** a tool's output moves the same way, keeping its folders
+  under the image's folder's name. Its command gets the new path in
+  `${output}` and `${output.dir}`. Some tools can't move, so both
+  choices are greyed, neither picked, and the note says why:
+  - one that names its own files (THEIA_RESULT): "Enhance names its own
+    files, so they go where its command puts them.";
+  - one that opens in its own window: Theia doesn't wait for it, so its
+    notice has no Keep;
+  - one whose command doesn't use `${output}`, which wouldn't know of
+    the new folder.
+
+  A tool that asks for nothing has no dialog, and writes where its
+  output says.
+- **The Tools menu:** a row set to the temporary folder says "Writes to
+  the temporary folder" under its name, and its tooltip ends "into the
+  temporary folder", so the choice is never a surprise.
+- **Done:** the notice's detail says "In the temporary folder: <file>",
+  with the full path in its tooltip. Keep (K) comes after Compare, in
+  the accent tone, with the tooltip "Move it next to the image, into
+  conversions-sdr-jpeg\ (K)". It moves the file to where Next to the
+  image would have written it, under the same name; a file of that name
+  from an earlier run is replaced, as Convert would replace it. Then it
+  reads Kept, muted, and can't be clicked, and it stays in place so the
+  buttons beside it don't move. The detail says "Kept next to the image:
+  conversions-sdr-jpeg\<file>", and Compare, Open and Show in Explorer
+  follow the file, as do the comparison and the images being stepped
+  through. K keeps the newest notice's file. If the move fails, the
+  notice says why in the warning tone, and Keep can be pressed again.
+- **Cleaning up:** when Theia starts, it deletes the files in its
+  temporary folder that are more than a week old, and the folders that
+  leaves empty. A file's age counts from when it was written there, not
+  from a modified time a tool copied from the image, as hdrshot does.
+- **About:** Data locations has a Temporary folder row: the folder,
+  with "23 files, 118 MB, from trying settings. Theia deletes the ones
+  older than a week.", and Open folder and Copy path.
+
 ## Keyboard and Mouse
 
 | Input | Image view | Compare | Library |
@@ -867,6 +940,7 @@ and scale, so its dialog is the approved one and had no mockup.
 | T | the Tools menu | | |
 | 1 to 9 | with the Tools menu open: 1 to 3 Theia's plugins, 4 on the tools | | |
 | Enter, Esc | in a plugin's dialog: convert, cancel | same | same |
+| K | Keep: the newest notice's file in the temporary folder moves next to its image | same | same |
 | Del | move the image to the Recycle Bin | | same, for the image in the focus ring |
 | E | exposure back to 0 | same | |
 | C | compare the marked images, or the other format or next image | | same, for the image in the focus ring |

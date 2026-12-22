@@ -162,6 +162,8 @@ pub struct Dialog {
     pub texts: std::collections::BTreeMap<String, String>,
     /// Copy command was clicked: it says Copied.
     pub copied: bool,
+    /// Next to the image or the temporary folder (since 2026-12-22).
+    pub write_to: crate::temp_folder::WriteTo,
 }
 
 impl Session {
@@ -424,6 +426,41 @@ impl Session {
         }
         if self.comparison.is_none() && self.page == Page::Compare {
             self.leave_compare();
+        }
+    }
+
+    /// A file moved, as Keep moves a run's file from the temporary folder
+    /// next to its image: the images being stepped through and the
+    /// comparison follow it. Where the place it moved to is there already,
+    /// as an older file of that name, the comparison keeps that one.
+    pub fn moved(&mut self, from: &Path, to: &Path) {
+        if !self.files.iter().any(|file| file == to) {
+            for file in &mut self.files {
+                if file == from {
+                    to.clone_into(file);
+                }
+            }
+        }
+        let Some(comparison) = self.comparison.as_mut() else {
+            return;
+        };
+        if comparison.contains(to) {
+            if comparison.contains(from) {
+                self.toggle_mark_of(from);
+            }
+            return;
+        }
+        for entry in &mut comparison.images {
+            if entry.path == from {
+                to.clone_into(&mut entry.path);
+            }
+        }
+        if let Some(pair) = comparison.align_on_load.as_mut() {
+            for path in [&mut pair.0, &mut pair.1] {
+                if path == from {
+                    to.clone_into(path);
+                }
+            }
         }
     }
 
@@ -938,6 +975,33 @@ mod tests {
         session.remove_files(&files[2..3]);
         assert!(session.files.is_empty());
         assert_eq!(session.page, Page::Library, "nothing left to show");
+    }
+
+    /// Keep moved a file from the temporary folder next to its image: the
+    /// comparison and the images being stepped through follow it.
+    #[test]
+    fn a_kept_file_is_followed_where_it_moved() {
+        let image = PathBuf::from("Game").join("a.jxr");
+        let trial = PathBuf::from("temp").join("Game").join("a q95.jpg");
+        let kept = PathBuf::from("Game").join("conversions").join("a q95.jpg");
+        let mut session = Session::new(Viewing::default());
+        session.files = vec![trial.clone()];
+        session.page = Page::Image;
+        assert!(session.compare_pair(&image, &trial));
+        session.moved(&trial, &kept);
+        assert_eq!(session.files, std::slice::from_ref(&kept));
+        assert_eq!(paths(&session), [image.clone(), kept.clone()]);
+        let comparison = session.comparison.as_ref().unwrap();
+        assert_eq!(
+            comparison.align_on_load,
+            Some((image.clone(), kept.clone()))
+        );
+
+        // An older file of that name was marked already: it stays, once.
+        let again = PathBuf::from("temp").join("Game").join("a q95 2.jpg");
+        session.toggle_mark_of(&again);
+        session.moved(&again, &kept);
+        assert_eq!(paths(&session), [image, kept]);
     }
 
     /// Undo shows the image where it was, in the folder being stepped

@@ -209,6 +209,13 @@ sharing (section 7).
   folder with the settings chosen in Theia. A tool in the tools file can
   ask for settings in the same dialog, and a tool can say which files it
   wrote, in place of a fixed output path.
+* **FR-7.6 (Temporary Folder, 2026-12-22):** Let a plugin, or a tool
+  that asks for settings, write into a temporary folder instead of next
+  to the image, to try settings without filling the image's folder. The
+  dialog has the choice, and each plugin and tool remembers its own. A
+  file there can be kept: moved next to the image, where it would have
+  gone, and Compare and Open follow it. Theia deletes files there after
+  a week.
 
 ---
 
@@ -348,3 +355,25 @@ Opened since:
 * **SDR to HDR runs on the processor only.** GMNet in Theia has no GPU
   path; at about 0.5 seconds a megapixel, a folder of photos is a batch
   to leave running rather than a wait.
+* **Tools without settings can't use the temporary folder (FR-7.6,
+  2026-12-22).** Write to is in the dialog, and a tool that runs at once
+  has none. Nor can a tool that names its own files, a detached one, or
+  one whose command doesn't use `${output}`: Theia can't move what they
+  write. A switch for the whole Tools menu would cover the first kind;
+  it needs a mockup.
+* **The temporary folder on Linux is in `/tmp` (FR-7.6).** Many
+  distributions put `/tmp` on tmpfs, so files tried there take memory
+  until Theia deletes them or the machine restarts. And every account
+  on the machine shares `/tmp`: another one could make `/tmp/theia`
+  first, then read what Theia writes there or plant links that make it
+  overwrite the user's files. A folder of the user's own, such as one
+  in `~/.cache/theia`, would end both.
+* **Folders with the same name share a temporary folder (FR-7.6).**
+  Theia's temporary folder sorts files by the name of the image's
+  folder alone, so two folders with the same name, such as two games'
+  `Screenshots`, share one there. Two images with the same file name,
+  converted at the same settings, then write one file, and Keep on the
+  first one's notice moves the second one's file next to the first
+  image. Captures named by date and time rarely meet this. A short hash
+  of the folder's whole path in the name would end it, at the cost of a
+  longer path in the dialog.
