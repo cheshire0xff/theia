@@ -16,8 +16,10 @@ use theia_codecs::{
 };
 use theia_core::color::{ColorDescription, ColorOrigin, Output, SdrHighlights, Viewing};
 use theia_render_wgpu::gfx::pipeline::ImageUniform;
+use theia_render_wgpu::gfx::swapchain::SurfaceMode;
 use theia_render_wgpu::gfx::texture::{GfxTexture, optional_features};
 
+use crate::about::{About, Build, Graphics, Reporter};
 use crate::app::thumbnail_uniform;
 use crate::compare::Layout;
 use crate::gpu::{FrameDraw, ImageDraw, Renderer};
@@ -25,7 +27,7 @@ use crate::library::{FolderTile, ImageFile, Library, Listing, Place};
 use crate::loader::{LoadedImage, decode};
 use crate::recycle::{Notice, Problem};
 use crate::runs::{End, RunView};
-use crate::session::{CompareTab, DetailsTab, Page, Session};
+use crate::session::{CompareTab, DetailsTab, Page, Session, SettingsTab};
 use crate::theme::{self, Accent, tone};
 use crate::thumbs::{Entry, Facts, entry_of, is_hdr_file};
 use crate::tools::{self, ToolsFile};
@@ -120,6 +122,8 @@ struct Shooter {
     runs: Vec<RunView>,
     /// The Recycle Bin's notice the views show.
     recycled: Option<Notice>,
+    /// What Settings' About tab shows.
+    about: About,
 }
 
 impl Shooter {
@@ -213,6 +217,7 @@ impl Shooter {
             tools: ToolsFile::default(),
             runs: Vec::new(),
             recycled: None,
+            about: About::test(),
         })
     }
 
@@ -486,6 +491,7 @@ impl Shooter {
             let tools = &self.tools;
             let runs = &self.runs[..];
             let recycled = self.recycled.as_ref();
+            let about = &self.about;
             let (output_kind, peak_nits) = self.display;
             let mut panes = Vec::new();
             let mut thumb_draws = Vec::new();
@@ -525,6 +531,7 @@ impl Shooter {
                     tools,
                     runs,
                     recycled,
+                    about,
                     ..Frame::test(&mut *session, &mut *library, thumbs)
                 };
                 views::show(ui, &mut frame);
@@ -1235,6 +1242,49 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         1.0,
         Vec::new(),
     );
+
+    // The About tab in HDR on Windows; then on KDE Plasma, from a debug
+    // build with changes not committed, and in the narrowest window.
+    let display = shooter.display;
+    shooter.display = (Output::ScRgb, Some(993.5));
+    session.settings_tab = SettingsTab::About;
+    shooter.shoot("settings-about", &mut session, size, 1.0, Vec::new());
+    let windows = About::test();
+    shooter.about = About {
+        build: Build {
+            version: "0.2.0 (b5a8315-dirty)".to_owned(),
+            debug: true,
+            ..windows.build.clone()
+        },
+        reporter: Reporter::KWin,
+        system: "Linux (KDE, wayland)".to_owned(),
+        graphics: Graphics {
+            api: "Vulkan",
+            driver: "580.95.05".to_owned(),
+            ..windows.graphics.clone()
+        },
+        surface: (SurfaceMode::Pq, wgpu::TextureFormat::Rgb10a2Unorm),
+        config_dir: Some(PathBuf::from("/home/me/.config/theia")),
+        thumbnails_dir: Some(PathBuf::from("/home/me/.cache/theia/thumbnails")),
+        ..windows
+    };
+    shooter.shoot(
+        "settings-about-kde-debug",
+        &mut session,
+        size,
+        1.0,
+        Vec::new(),
+    );
+    shooter.shoot(
+        "settings-about-narrowest",
+        &mut session,
+        [720.0, 480.0],
+        1.0,
+        Vec::new(),
+    );
+    shooter.about = About::test();
+    shooter.display = display;
+    session.settings_tab = SettingsTab::Tools;
 
     // A file TOML can't read: Settings and the Tools menu say why.
     let path = shooter.tools.path.clone();

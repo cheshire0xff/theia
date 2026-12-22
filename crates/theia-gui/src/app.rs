@@ -26,6 +26,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::monitor::MonitorHandle;
 use winit::window::{Fullscreen, WindowAttributes, WindowId};
 
+use crate::about::{self, About, Build, Reporter};
 use crate::app_icon;
 use crate::builtins::Plugin;
 use crate::compare::{self, Alignment};
@@ -239,6 +240,11 @@ struct Running {
     remembered: Remembered,
     /// How Copy command starts its line.
     cli: String,
+    /// What Settings' About tab shows; its display facts are set before
+    /// each frame.
+    about: About,
+    /// The thumbnail cache, for its size in About.
+    thumb_cache: Arc<Cache>,
 }
 
 impl ApplicationHandler<AppEvent> for App {
@@ -293,6 +299,20 @@ impl ApplicationHandler<AppEvent> for App {
                 .join("thumbnails"),
         ));
         trim_in_background(Arc::clone(&cache));
+        let about = About {
+            build: Build::this(),
+            reporter: Reporter::this(),
+            system: about::system(),
+            graphics: gpu.graphics(),
+            surface: gpu.surface(),
+            hdr_enabled: screen.hdr_enabled,
+            sdr_white_nits: None,
+            config_dir: dirs::config_dir(),
+            thumbnails_dir: Some(cache.dir().to_owned()),
+            thumbnails_size: None,
+        };
+        info!(graphics = ?about.graphics, "graphics card");
+        let thumb_cache = Arc::clone(&cache);
         let proxy = self.proxy.clone();
         let loader = Loader::new(2, cache, move || {
             proxy.send_event(AppEvent::Decoded).ok();
@@ -385,6 +405,8 @@ impl ApplicationHandler<AppEvent> for App {
             recycle,
             remembered,
             cli: crate::builtins::cli_program(),
+            about,
+            thumb_cache,
         };
         if let Some(path) = self.options.open_at_start.take() {
             running.open(&path);
@@ -1118,6 +1140,13 @@ impl Running {
         let making = self.making();
         let runs = self.runs.views();
         let recycled = self.recycle.notice().cloned();
+        self.about.surface = self.gpu.surface();
+        self.about.hdr_enabled = self.display.hdr_enabled;
+        self.about.sdr_white_nits = self
+            .display
+            .sdr_white_nits
+            .filter(|_| self.display.hdr_enabled == Some(true));
+        self.about.thumbnails_size = self.thumb_cache.size();
         let mut view = views::Frame {
             session: &mut self.session,
             library: &mut self.library,
@@ -1141,6 +1170,7 @@ impl Running {
             recycled: recycled.as_ref(),
             remembered: &self.remembered,
             cli: &self.cli,
+            about: &self.about,
             actions: Vec::new(),
             image_area: None,
             compared,
@@ -1417,6 +1447,7 @@ impl Running {
                     reveal::open_in_default_app(path.clone());
                 }
             }
+            Action::OpenFolder(folder) => reveal::open_folder(folder),
             Action::MoveToBin(paths) => self.recycle.move_to_bin(paths, false),
             Action::AlsoMoveToBin(path) => self.recycle.move_to_bin(vec![path], true),
             Action::PutBack => self.recycle.put_back(),

@@ -1,7 +1,8 @@
 //! Show files in the file manager, selected: Explorer on Windows, with
 //! every file of a folder selected in one window; elsewhere the folder
 //! opened, which is as far as a portable call goes. Also open a file in
-//! the app the system opens it with, as Edit tools file does.
+//! the app the system opens it with, as Edit tools file does, and open a
+//! folder itself, as About's Open folder does.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -41,10 +42,55 @@ pub fn open_in_default_app(path: PathBuf) {
     }
 }
 
+/// Open `folder` in the file manager, or the nearest folder above it that
+/// exists: one not made yet, such as the thumbnails' before the first,
+/// would not open. Runs on its own thread, like [`show_in_file_manager`].
+pub fn open_folder(folder: PathBuf) {
+    let spawned = std::thread::Builder::new()
+        .name("theia-open".to_owned())
+        .spawn(move || {
+            let Some(existing) = folder.ancestors().find(|path| path.is_dir()) else {
+                warn!(folder = %folder.display(), "no folder of this path exists");
+                return;
+            };
+            if let Err(error) = open_folder_with_system(existing) {
+                warn!(folder = %existing.display(), %error, "could not open the folder");
+            }
+        });
+    if let Err(error) = spawned {
+        warn!(%error, "the open thread did not start");
+    }
+}
+
+/// Windows: the shell's open verb, which opens a folder in Explorer.
+#[cfg(windows)]
+fn open_folder_with_system(folder: &Path) -> std::io::Result<()> {
+    shell_open(folder)
+}
+
+/// Elsewhere a folder opens as a file does: the desktop's file manager
+/// (Dolphin on KDE) is the app for folders.
+#[cfg(not(windows))]
+fn open_folder_with_system(folder: &Path) -> std::io::Result<()> {
+    open_with_system(folder)
+}
+
 /// Windows: the shell's open verb. A file type without an app, such as
 /// `.toml` on a fresh system, opens in Notepad instead.
 #[cfg(windows)]
 fn open_with_system(path: &Path) -> std::io::Result<()> {
+    if shell_open(path).is_ok() {
+        return Ok(());
+    }
+    std::process::Command::new("notepad.exe")
+        .arg(path)
+        .spawn()
+        .map(drop)
+}
+
+/// The shell's open verb on `path`, a file or a folder.
+#[cfg(windows)]
+fn shell_open(path: &Path) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::System::Com::{
         COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
@@ -81,12 +127,13 @@ fn open_with_system(path: &Path) -> std::io::Result<()> {
     }
     // Above 32 means it opened.
     if result as usize > 32 {
-        return Ok(());
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "ShellExecute failed: {}",
+            result as usize
+        )))
     }
-    std::process::Command::new("notepad.exe")
-        .arg(path)
-        .spawn()
-        .map(drop)
 }
 
 #[cfg(target_os = "macos")]

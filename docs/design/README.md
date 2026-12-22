@@ -708,11 +708,14 @@ Settings has them, so that the version is easy to find.
   the Tools list: a name in semibold, then the value with a muted note
   under it. Numbers and paths are in mono.
   - **Theia,** a 20 px heading, with Copy details at its right: the
-    version, the build, the display and the graphics card as text, ready
-    to paste into a bug report. It says "Copied" once clicked.
+    version, the build, the system, the display and the graphics card as
+    text, ready to paste into a bug report. The folders stay out, as their
+    paths hold the user's name. It says "Copied" once clicked, until
+    Settings closes.
   - **Version:** the number and the commit as `git describe` gives them,
     such as "0.2.0 (b5a8315)", ending "-dirty" when the build had changes
-    not yet committed. The note names the branch.
+    not yet committed. The note names the branch, or says the build was
+    made without git.
   - **Build:** Release, with the day it was built; or Debug in the
     warning tone, with a warning icon and "Images load several times
     slower. cargo build --release makes the fast one."
@@ -720,12 +723,21 @@ Settings has them, so that the version is easy to find.
     dot and HDR or SDR as in the top bar, its note the graphics API and
     the surface (DirectX 12 and a 16-bit float surface in linear scRGB,
     or Vulkan and a 10-bit surface in BT.2100 PQ); SDR white and Peak in
-    nits, each saying where it comes from; Graphics card, with its
-    driver.
+    nits, each saying where it comes from (Windows, KWin, or on other
+    desktops the compositor); Graphics card, with its driver.
+  - In SDR, Output's note also says why: HDR is off for the display, or
+    the card gave the window no HDR surface; and Peak says it isn't used.
+    A peak set in the Viewing tab is named in Peak's note, as gain maps
+    and the charts use it. A card built into the processor, or a virtual
+    one, says so. The Windows board's "With two cards, Theia uses the
+    faster one" was left out when built: Theia doesn't look for other
+    cards, which would slow its start.
   - **Data locations,** the same: Library and settings (the config
     folder) and Thumbnails (the cache, with its size against its 1 GB
     cap), each with Open folder and Copy path. Copy path also says
-    "Copied".
+    "Copied". On Linux "~" stands for the home folder, as Dolphin writes
+    it; Copy path copies the whole path. Open folder opens the nearest
+    folder above one not made yet.
 
 ### Move to Recycle Bin (step 8b)
 

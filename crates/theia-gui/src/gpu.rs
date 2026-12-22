@@ -182,6 +182,16 @@ impl Gpu {
         self.mode
     }
 
+    /// The card drawing the window, for Settings' About tab.
+    pub fn graphics(&self) -> crate::about::Graphics {
+        crate::about::Graphics::of(&self.adapter.get_info())
+    }
+
+    /// The surface's kind and format, for About.
+    pub fn surface(&self) -> (SurfaceMode, wgpu::TextureFormat) {
+        (self.mode, self.config.format)
+    }
+
     pub fn size(&self) -> [u32; 2] {
         [self.config.width, self.config.height]
     }

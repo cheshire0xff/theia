@@ -368,6 +368,33 @@ pub fn text_button(ui: &mut Ui, accent: Accent, label: &str, icon: Option<Icon>)
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
+/// A text button over `rect`, its label placed by `align` within 8 points
+/// of padding at the sides: for buttons laid out by hand, such as About's.
+pub fn text_button_in(
+    ui: &mut Ui,
+    accent: Accent,
+    rect: Rect,
+    id: egui::Id,
+    label: &str,
+    align: Align2,
+) -> Response {
+    let response = ui.interact(rect, id, Sense::click());
+    let color = if response.hovered() {
+        accent.hover
+    } else {
+        accent.color
+    };
+    ui.painter().text(
+        align.pos_in_rect(&rect.shrink2(vec2(8.0, 0.0))),
+        align,
+        label,
+        theme::text(theme::BODY),
+        color,
+    );
+    focus_ring(ui, response.has_focus(), rect, 4, accent);
+    response.on_hover_cursor(CursorIcon::PointingHand)
+}
+
 /// A solid button: the accent for a page's main action, the field tone for
 /// others.
 pub fn solid_button(ui: &mut Ui, accent: Accent, label: &str, icon: Icon, main: bool) -> Response {
@@ -496,24 +523,68 @@ pub fn bar_separator(ui: &mut Ui) {
     );
 }
 
+/// How a row of tabs is laid out.
+#[derive(Clone, Copy, Debug)]
+pub struct TabStyle {
+    pub height: f32,
+    /// From the bar's left edge to the first tab.
+    pub inset: f32,
+    /// Between tabs.
+    pub gap: f32,
+    pub size: f32,
+}
+
+impl TabStyle {
+    /// The details sidebar's.
+    pub const DETAILS: Self = Self {
+        height: 48.0,
+        inset: 24.0,
+        gap: 24.0,
+        size: theme::BODY,
+    };
+    /// Settings' (since 2026-12-22), lined up with its page's column.
+    pub const SETTINGS: Self = Self {
+        height: 44.0,
+        inset: 0.0,
+        gap: 28.0,
+        size: theme::HEADING,
+    };
+}
+
 /// The details sidebar's tabs: text labels, the selected one white and
 /// semibold with a 3 px accent underline. Returns the tab clicked.
 pub fn tabs(ui: &mut Ui, accent: Accent, labels: &[&str], selected: usize) -> Option<usize> {
+    tabs_styled(ui, accent, labels, &[], selected, TabStyle::DETAILS)
+}
+
+/// Tabs as [`tabs`], laid out by `style`, each with the tooltip in `hints`
+/// at its place, if any.
+pub fn tabs_styled(
+    ui: &mut Ui,
+    accent: Accent,
+    labels: &[&str],
+    hints: &[&str],
+    selected: usize,
+    style: TabStyle,
+) -> Option<usize> {
     let mut clicked = None;
-    let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
-    let mut x = bar.left() + 24.0;
+    let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), style.height), Sense::hover());
+    let mut x = bar.left() + style.inset;
     for (index, label) in labels.iter().enumerate() {
         let on = index == selected;
         let (font, color) = if on {
-            (theme::strong(theme::BODY), tone::TEXT)
+            (theme::strong(style.size), tone::TEXT)
         } else {
-            (theme::text(theme::BODY), tone::MUTED)
+            (theme::text(style.size), tone::MUTED)
         };
         let galley = ui
             .painter()
             .layout_no_wrap((*label).to_owned(), font, Color32::PLACEHOLDER);
-        let rect = Rect::from_min_size(pos2(x, bar.top()), vec2(galley.size().x, 48.0));
-        let response = ui.interact(rect, ui.id().with(("tab", index)), Sense::click());
+        let rect = Rect::from_min_size(pos2(x, bar.top()), vec2(galley.size().x, style.height));
+        let mut response = ui.interact(rect, ui.id().with(("tab", index)), Sense::click());
+        if let Some(hint) = hints.get(index) {
+            response = response.on_hover_text(*hint);
+        }
         let color = if !on && response.hovered() {
             tone::TEXT
         } else {
@@ -536,7 +607,7 @@ pub fn tabs(ui: &mut Ui, accent: Accent, labels: &[&str], selected: usize) -> Op
         if response.clicked() {
             clicked = Some(index);
         }
-        x = rect.right() + 24.0;
+        x = rect.right() + style.gap;
     }
     ui.painter().hline(
         bar.x_range(),

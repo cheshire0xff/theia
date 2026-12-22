@@ -19,6 +19,25 @@ pub enum Page {
     Settings,
 }
 
+/// Settings' tabs (since 2026-12-22).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SettingsTab {
+    Tools,
+    /// The version, the display and graphics card, and the data folders.
+    About,
+}
+
+impl SettingsTab {
+    pub const ALL: [Self; 2] = [Self::Tools, Self::About];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Tools => "Tools",
+            Self::About => "About",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DetailsTab {
     Inspect,
@@ -112,6 +131,11 @@ pub struct Session {
     pub settings_from: Page,
     /// The tool Settings shows the arguments of, by its place in the file.
     pub settings_tool: Option<usize>,
+    /// Settings' tab: the one shown last, Tools at first.
+    pub settings_tab: SettingsTab,
+    /// What About copied last, by its row's name, to say "Copied" on its
+    /// button until Settings closes.
+    pub about_copied: Option<&'static str>,
     /// The plugin dialog, while it shows (step 10b).
     pub dialog: Option<Dialog>,
 }
@@ -165,6 +189,8 @@ impl Session {
             compare_adding: false,
             settings_from: Page::Library,
             settings_tool: Some(0),
+            settings_tab: SettingsTab::Tools,
+            about_copied: None,
             dialog: None,
         }
     }
@@ -450,11 +476,18 @@ impl Session {
         self.page = Page::Settings;
     }
 
+    /// Show Settings at the Tools tab, as Edit tools… does.
+    pub fn open_tools_settings(&mut self) {
+        self.settings_tab = SettingsTab::Tools;
+        self.open_settings();
+    }
+
     /// Go back from Settings to the page it was opened from.
     pub fn leave_settings(&mut self) {
         if self.page == Page::Settings {
             self.page = self.settings_from;
         }
+        self.about_copied = None;
     }
 
     /// Compare an image with a tool's output: both marked and split side by

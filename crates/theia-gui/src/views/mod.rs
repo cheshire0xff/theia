@@ -150,6 +150,9 @@ pub struct Frame<'a> {
     pub remembered: &'a crate::remembered::Remembered,
     /// How Copy command starts its line: `theia-cli`, or its full path.
     pub cli: &'a str,
+    /// What Settings' About tab shows of this build, the system and the
+    /// folders (since 2026-12-22).
+    pub about: &'a crate::about::About,
 }
 
 /// Things a view asks the app to do after the frame.
@@ -188,6 +191,8 @@ pub enum Action {
     OpenImage(PathBuf),
     /// Open the tools file in the default editor.
     EditToolsFile,
+    /// Open a folder in the file manager, as About's Open folder does.
+    OpenFolder(PathBuf),
     /// Move images to the Recycle Bin, or the Trash on Linux (FR-4.5).
     MoveToBin(Vec<PathBuf>),
     /// Move the image with the same name in another format too, joining
@@ -236,6 +241,7 @@ impl<'a> Frame<'a> {
             recycled: None,
             remembered: Box::leak(Box::default()),
             cli: "theia-cli",
+            about: Box::leak(Box::new(crate::about::About::test())),
         }
     }
 }
