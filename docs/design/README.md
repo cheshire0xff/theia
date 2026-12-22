@@ -913,8 +913,11 @@ image's folder, and Keep moves the one worth keeping next to the image.
   notice says why in the warning tone, and Keep can be pressed again.
   A tool that has an `output` but says it wrote other files, as the
   DLSS 5 tool writes a PNG for an SDR image, has those files kept, under
-  their own names (asked for on 2026-12-22). For several, the tooltip
-  says "Move its 3 files next to the image".
+  their own names (asked for on 2026-12-22). Such a name can be another
+  file's, so nothing is replaced: when it is taken, the file gets a
+  number, "shot (2).png", which the detail shows. For several, the
+  tooltip says "Move its 3 files next to the image". Theia closed while
+  files move finishes moving them.
 - **Cleaning up:** when Theia starts, it deletes the files in its
   temporary folder that are more than a week old, and the folders that
   leaves empty. A file's age counts from when it was written there, not

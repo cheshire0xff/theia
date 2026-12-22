@@ -278,8 +278,10 @@ be a result.
 * **Keep.** When the dialog sent the tool to the temporary folder, Keep
   moves every named file that is in the folder of the `${output}` it got,
   or in a folder inside that, to the same place next to the image, under
-  its own name. A file the tool wrote elsewhere stays there. If one of
-  them would replace the image itself, Keep moves nothing and says so.
+  its own name. A file the tool wrote elsewhere stays there. Only the
+  `${output}` itself replaces a file of its name. A name the tool picked
+  can be another file's, or the image's own, so when it is taken, the
+  file gets a number: `shot (2).png`.
 * **Name only what this run wrote.** Theia doesn't check that a named
   file is new, so a file an earlier run left counts as written.
 
@@ -358,4 +360,5 @@ note = "Visual Enhancer's Style 0, 1 or 2"
 * **Its file** is named in `THEIA_RESULT`, so an SDR image's PNG opens in
   Compare and can be kept from the temporary folder too, and a run at the
   same settings counts as written although the file keeps the image's
-  modified time.
+  modified time. The PNG isn't the `output` above, so one kept again at
+  the same settings gets a number and doesn't replace the first.

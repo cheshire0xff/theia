@@ -1029,6 +1029,7 @@ mod tests {
                 .join("conversions-sdr-jpeg")
                 .join("a q95.jpg"),
             to: kept,
+            replaces: true,
             done: state == Keeping::Kept,
         };
         RunView {

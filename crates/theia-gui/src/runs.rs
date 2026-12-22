@@ -26,7 +26,8 @@
 //! where its file would have gone next to the image, and Keep moves it
 //! there, on a thread of its own; then the run's output is that file. When
 //! the tool said what it wrote, Keep moves those files, under their own
-//! names.
+//! names; one whose name is taken gets a number, as only the output Theia
+//! named replaces a file.
 
 use std::collections::VecDeque;
 use std::io::Read;
@@ -34,13 +35,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
 
 use crate::folder::file_name;
 use crate::temp_folder::{self, Move};
-use crate::tools::{Prepared, same_file};
+use crate::tools::Prepared;
 
 /// How often a run checks whether its tool has ended, and wakes the window
 /// for new lines.
@@ -163,6 +165,7 @@ impl Shared {
                 .map(|(from, to)| Move {
                     from: from.to_owned(),
                     to: to.to_owned(),
+                    replaces: true,
                     done: false,
                 })
                 .into_iter()
@@ -238,6 +241,9 @@ pub struct Runs {
     /// here rather than on their run, so closing a notice while its file
     /// moves doesn't lose the move.
     kept: Arc<Mutex<Vec<(PathBuf, PathBuf)>>>,
+    /// The threads Keep moves files on, so closing Theia waits for them,
+    /// also for those whose notice was closed.
+    keeps: Vec<JoinHandle<()>>,
 }
 
 impl Runs {
@@ -248,6 +254,7 @@ impl Runs {
             next_id: 1,
             wake,
             kept: Arc::default(),
+            keeps: Vec::new(),
         }
     }
 
@@ -449,19 +456,19 @@ impl Runs {
         state.keeping = Keeping::Moving;
         let files = state.moves.clone();
         drop(state);
-        let input = run.input.clone();
         let shared = Arc::clone(&run.shared);
         let kept = Arc::clone(&self.kept);
         let wake = Arc::clone(&self.wake);
         let thread = std::thread::Builder::new()
             .name("theia-keep".to_owned())
             .spawn(move || {
-                let moved = move_all(&files, &input, |index| {
+                let moved = move_all(&files, |index, to| {
                     // Before the run says it moved, so the move is there
                     // for whoever sees it.
-                    let file = &files[index];
-                    lock(&kept).push((file.from.clone(), file.to.clone()));
-                    lock(&shared).moves[index].done = true;
+                    lock(&kept).push((files[index].from.clone(), to.clone()));
+                    let file = &mut lock(&shared).moves[index];
+                    file.to = to;
+                    file.done = true;
                 });
                 lock(&shared).keeping = match moved {
                     Ok(()) => Keeping::Kept,
@@ -469,9 +476,15 @@ impl Runs {
                 };
                 wake();
             });
-        if let Err(error) = thread {
-            lock(&run.shared).keeping =
-                Keeping::Failed(format!("Couldn't start moving it: {error}"));
+        match thread {
+            Ok(thread) => {
+                self.keeps.retain(|thread| !thread.is_finished());
+                self.keeps.push(thread);
+            }
+            Err(error) => {
+                lock(&run.shared).keeping =
+                    Keeping::Failed(format!("Couldn't start moving it: {error}"));
+            }
         }
     }
 
@@ -515,23 +528,31 @@ impl Runs {
 }
 
 impl Runs {
-    /// Wait until every run has ended, reading what each prints, as Theia
-    /// does once its window has closed: closing Theia leaves running tools
-    /// to finish their work.
-    pub fn wait_for_all(&self) {
+    /// Wait until every run has ended, reading what each prints, and Keep
+    /// has moved its files, as Theia does once its window has closed:
+    /// closing Theia leaves running tools to finish their work. A move cut
+    /// short would leave files in the temporary folder, which Theia deletes
+    /// after a week.
+    pub fn wait_for_all(&mut self) {
         let going = self
             .runs
             .iter()
             .filter(|run| lock(&run.shared).end.is_none())
             .count();
-        if going == 0 {
-            return;
+        if going > 0 {
+            info!(going, "the window closed: waiting for tools still running");
+            while self.any_running() {
+                std::thread::sleep(POLL);
+            }
+            info!("the tools have ended");
         }
-        info!(going, "the window closed: waiting for tools still running");
-        while self.any_running() {
-            std::thread::sleep(POLL);
+        for thread in self.keeps.drain(..) {
+            if !thread.is_finished() {
+                info!("the window closed: waiting for Keep to move its files");
+            }
+            // One that panicked has nothing left to wait for.
+            let _ = thread.join();
         }
-        info!("the tools have ended");
     }
 }
 
@@ -599,27 +620,19 @@ fn start_detached(prepared: &Prepared) -> Result<(), String> {
 }
 
 /// Move the files that haven't moved yet, telling `moved` the index of
-/// each that does. One that can't move doesn't hold the others back; the
-/// error is the first one's. Nothing moves when a file would land on the
-/// image itself: a tool can name its file as it likes, and Theia never
-/// lets one replace the image.
-fn move_all(files: &[Move], input: &Path, mut moved: impl FnMut(usize)) -> Result<(), String> {
-    if let Some(file) = files.iter().find(|file| same_file(&file.to, input)) {
-        return Err(format!(
-            "{} would replace the image itself.",
-            file_name(&file.from)
-        ));
-    }
+/// each that does and where it went. One that can't move doesn't hold the
+/// others back; the error is the first one's.
+fn move_all(files: &[Move], mut moved: impl FnMut(usize, PathBuf)) -> Result<(), String> {
     let mut failed = Ok(());
     for (index, file) in files.iter().enumerate().filter(|(_, file)| !file.done) {
-        let (from, to) = (file.from.display(), file.to.display());
-        match temp_folder::move_file(&file.from, &file.to) {
-            Ok(()) => {
-                info!(%from, %to, "kept");
-                moved(index);
+        let from = file.from.display();
+        match temp_folder::move_file(&file.from, &file.to, file.replaces) {
+            Ok(to) => {
+                info!(%from, to = %to.display(), "kept");
+                moved(index, to);
             }
             Err(error) => {
-                warn!(%from, %to, %error, "couldn't keep it");
+                warn!(%from, to = %file.to.display(), %error, "couldn't keep it");
                 failed = failed.and_then(|()| {
                     Err(if files.len() > 1 {
                         format!("{}: {error}", file_name(&file.from))
@@ -1453,6 +1466,7 @@ mod tests {
                 files: vec![Move {
                     from: trial.clone(),
                     to: kept.clone(),
+                    replaces: true,
                     done: false
                 }],
                 state: Keeping::Ready
@@ -1607,20 +1621,20 @@ mod tests {
     fn keep_moves_the_files_that_are_left() {
         let folder = std::env::temp_dir().join(format!("theia keep left {}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
-        let input = folder.join("shot.jxr");
         let sent = folder.join("temp");
         std::fs::create_dir_all(&sent).unwrap();
         let files: Vec<Move> = ["a.png", "b.png"]
             .map(|name| Move {
                 from: sent.join(name),
                 to: folder.join("kept").join(name),
+                replaces: false,
                 done: false,
             })
             .into();
         // a.png isn't there yet.
         std::fs::write(&files[1].from, b"b").unwrap();
         let mut moved = Vec::new();
-        let error = move_all(&files, &input, |index| moved.push(index)).unwrap_err();
+        let error = move_all(&files, |index, _| moved.push(index)).unwrap_err();
         assert!(error.starts_with("a.png: "), "{error}");
         assert_eq!(moved, [1]);
         assert!(files[1].to.is_file());
@@ -1629,37 +1643,97 @@ mod tests {
         let mut left = files.clone();
         left[1].done = true;
         moved.clear();
-        move_all(&left, &input, |index| moved.push(index)).unwrap();
+        move_all(&left, |index, _| moved.push(index)).unwrap();
         assert_eq!(moved, [0]);
         assert!(files[0].to.is_file());
         let _ = std::fs::remove_dir_all(&folder);
     }
 
-    /// A tool that names its file as the image is named: Keep would replace
-    /// the image, so nothing moves.
+    /// A name a tool picks can be another file's next to the image, such as
+    /// a result kept before or the image itself. Keep replaces neither: the
+    /// file gets a number, and Compare follows it. The output Theia named
+    /// is replaced, as writing it next to the image again would.
     #[test]
-    fn keep_never_replaces_the_image() {
-        let folder = std::env::temp_dir().join(format!("theia keep image {}", std::process::id()));
+    fn keep_replaces_only_the_output_theia_named() {
+        let folder = std::env::temp_dir().join(format!("theia keep taken {}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         let sent = folder.join("temp").join("Game");
-        std::fs::create_dir_all(&sent).unwrap();
-        std::fs::create_dir_all(folder.join("Game")).unwrap();
-        let input = folder.join("Game").join("shot.png");
+        let place = folder.join("Game");
+        std::fs::create_dir_all(&place).unwrap();
+        let input = place.join("shot.png");
         std::fs::write(&input, b"image").unwrap();
-        let written = ["other.png", "shot.png"].map(|name| sent.join(name));
-        for path in &written {
-            std::fs::write(path, b"tool").unwrap();
+        std::fs::write(place.join("shot.avif"), b"older").unwrap();
+        let mut runs = runs();
+        for (written, kept) in [
+            ("shot.png", "shot (2).png"),
+            ("shot.png", "shot (3).png"),
+            ("shot.avif", "shot.avif"),
+        ] {
+            let written = sent.join(written);
+            let kept = place.join(kept);
+            let view = run_to_end(
+                &mut runs,
+                Prepared {
+                    input: input.clone(),
+                    keep_to: Some(place.join("shot.avif")),
+                    ..prepared(
+                        &reporting(&folder, Some(&written), &written),
+                        Some(sent.join("shot.avif")),
+                    )
+                },
+            );
+            assert_eq!(view.end, Some(End::Done), "{:?}", runs.printed(view.id));
+            runs.keep(view.id);
+            assert_eq!(keep_of(&runs, view.id).state, Keeping::Kept);
+            assert_eq!(
+                runs.paths(view.id),
+                Some((input.clone(), Some(kept.clone())))
+            );
+            assert_eq!(std::fs::read(&input).unwrap(), b"image");
+            assert_eq!(std::fs::read(&kept).unwrap().trim_ascii(), b"made");
+            assert_eq!(runs.take_kept(), [(written, kept)]);
         }
-        let files = temp_folder::moves(
-            &sent.join("shot.avif"),
-            &folder.join("Game").join("shot.avif"),
-            &written,
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Theia closed right after Keep, and its notice too: the files still
+    /// move, all of them.
+    #[test]
+    fn closing_waits_for_keep() {
+        let folder = std::env::temp_dir().join(format!("theia keep close {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let (sent, place) = (folder.join("temp"), folder.join("kept"));
+        std::fs::create_dir_all(&sent).unwrap();
+        // Enough of them that they can't have moved by the time it closes.
+        let files: Vec<Move> = (0..100)
+            .map(|number| {
+                let name = format!("{number}.png");
+                std::fs::write(sent.join(&name), b"tile").unwrap();
+                Move {
+                    from: sent.join(&name),
+                    to: place.join(&name),
+                    replaces: false,
+                    done: false,
+                }
+            })
+            .collect();
+        let mut runs = runs();
+        runs.start_built_in(
+            "Tiles",
+            &folder.join("shot.jxr"),
+            files[0].from.clone(),
+            Some(files[0].to.clone()),
+            Box::new(|_| Ok(())),
         );
-        assert_eq!(files.len(), 2);
-        let error = move_all(&files, &input, |_| panic!("nothing moves")).unwrap_err();
-        assert_eq!(error, "shot.png would replace the image itself.");
-        assert_eq!(std::fs::read(&input).unwrap(), b"image");
-        assert!(written.iter().all(|path| path.is_file()));
+        let id = runs.views()[0].id;
+        end_of(&runs, id);
+        lock(&runs.runs[0].shared).moves = files.clone();
+        runs.keep(id);
+        runs.dismiss(id);
+        runs.wait_for_all();
+        let left = files.iter().filter(|file| !file.to.is_file()).count();
+        assert_eq!(left, 0, "files that didn't move");
+        assert_eq!(runs.take_kept().len(), files.len());
         let _ = std::fs::remove_dir_all(&folder);
     }
 

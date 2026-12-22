@@ -1271,6 +1271,7 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         files: vec![crate::temp_folder::Move {
             from: in_temp.clone(),
             to: trial.clone(),
+            replaces: true,
             done: state == crate::runs::Keeping::Kept,
         }],
         state,
