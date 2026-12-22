@@ -321,7 +321,7 @@ workaround in [research/HDR_FINDINGS.md](research/HDR_FINDINGS.md), whose
 [[tool]]
 name = "DLSS 5, keeping HDR"
 command = 'uv run --script C:/theia/scripts/dlss5_hdr.py ${input} ${output} --ve C:/Tools/VisualEnhancer/VE_CLI.exe --hdrshot C:/Tools/HDRShot/hdrshot-cli.exe'
-output = "${input.dir}/conversions-dlss5/${input.stem} strength${strength} style${style}.avif"
+output = "${input.dir}/conversions-dlss5/${input.stem} strength${strength} style${style} passes${passes}.avif"
 
 [[tool.setting]]
 key = "strength"
@@ -340,6 +340,14 @@ default = 0
 min = 0
 max = 2
 note = "Visual Enhancer's Style 0, 1 or 2"
+
+[[tool.setting]]
+key = "passes"
+label = "Passes"
+default = 1
+min = 1
+max = 4
+note = "How many times DLSS 5 runs"
 ```
 
 * **An HDR image** is decoded by hdrshot, made SDR with hdrshot's curve
@@ -357,6 +365,10 @@ note = "Visual Enhancer's Style 0, 1 or 2"
   names, only numbers, and change the image more than strength does:
   Style 1 is much darker than 0 and 2. Preset B, Visual Enhancer's
   default, is always used.
+* **Passes,** 1 to 4, run DLSS 5 again on its own result. Each pass changes
+  the image about as much as the first, so 4 is a heavy look, and they take
+  next to no extra time. Visual Enhancer's command line has no flag for
+  them, only its preset files do, so the tool writes such a file for it.
 * **Its file** is named in `THEIA_RESULT`, so an SDR image's PNG opens in
   Compare and can be kept from the temporary folder too, and a run at the
   same settings counts as written although the file keeps the image's

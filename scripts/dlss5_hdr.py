@@ -6,7 +6,8 @@
 keeping it HDR. Made for Theia's tools file; see docs/PLUGINS.md.
 
     uv run --script dlss5_hdr.py <image> <output.avif>
-        [--strength 100] [--style 0] [--ve VE_CLI.exe] [--hdrshot hdrshot-cli]
+        [--strength 100] [--style 0] [--passes 1]
+        [--ve VE_CLI.exe] [--hdrshot hdrshot-cli]
 
 Visual Enhancer (Merserk; Windows and an NVIDIA RTX card) reads and writes
 only SDR. So for an HDR image this script:
@@ -17,7 +18,8 @@ only SDR. So for an HDR image this script:
    white, light below 75% of white stays as it is, and a curve above that
    brings the image's 99.9th percentile to white. The curve works on each
    pixel's brightest channel and scales all three alike, so hues are kept;
-3. runs DLSS 5 on it with Visual Enhancer's VE_CLI;
+3. runs DLSS 5 on it with Visual Enhancer's VE_CLI, once or up to four
+   times in a row;
 4. changes each channel of the HDR image by the factor DLSS 5 changed its
    SDR light by. Near white the change fades out and the original is
    kept: DLSS 5 can't brighten what is white already, and darkens what
@@ -63,8 +65,14 @@ FADE = (0.90, 0.99)
 # Light added to both SDR images before dividing one by the other, so
 # noise near black isn't blown up: 0.004 of white is 0.8 nits.
 EPSILON = 0.004
-# The most DLSS 5 may brighten or darken a pixel, as a factor.
+# The most one pass of DLSS 5 may brighten or darken a channel, as a factor.
+# Two passes may do it twice over, and so on: a limit that didn't grow
+# would cut one channel and not the others, and color the shadows.
 MOST = 4.0
+
+# Visual Enhancer has no flag for its passes, only a setting in a preset
+# file. v27.5 reads those files up to this version.
+PRESET_VERSION = 50
 
 # ITU-R BT.2087: linear Rec.709 to linear Rec.2020.
 REC709_TO_REC2020 = np.array(
@@ -120,6 +128,13 @@ def main() -> int:
         choices=(0, 1, 2),
         help="Visual Enhancer's style: 0, 1 or 2",
     )
+    parser.add_argument(
+        "--passes",
+        type=int,
+        default=1,
+        choices=(1, 2, 3, 4),
+        help="how many times DLSS 5 runs, each time on the last result",
+    )
     parser.add_argument("--ve", help="VE_CLI.exe, if it isn't on PATH")
     parser.add_argument("--hdrshot", help="hdrshot-cli, if it isn't on PATH")
     arguments = parser.parse_args()
@@ -142,7 +157,7 @@ def run(arguments: argparse.Namespace) -> Path:
         raise Failed(f"There's no image at {source}.")
     ve = program(arguments.ve, "VE_CLI", "Visual Enhancer's VE_CLI")
     hdrshot = program(arguments.hdrshot, "hdrshot-cli", "hdrshot-cli")
-    dlss = Dlss(ve, arguments.strength, arguments.style)
+    dlss = Dlss(ve, arguments.strength, arguments.style, arguments.passes)
     # A WebP is always SDR, as the format holds only 8 bits, and hdrshot
     # doesn't read it; Visual Enhancer does.
     hdr = source.suffix.lower() != ".webp" and is_hdr(hdrshot, source)
@@ -205,7 +220,7 @@ def convert_hdr(
         )
 
     say("Carrying DLSS 5's change over to the HDR image")
-    gain = hdr_gain(light, toned, sdr, rendered)
+    gain = hdr_gain(light, toned, sdr, rendered, MOST**dlss.passes)
     # Only the change is converted back to Rec.2020, so a pixel DLSS 5
     # left alone keeps its light exactly.
     change = (light * (gain - 1)) @ REC709_TO_REC2020.T.astype(np.float32)
@@ -232,11 +247,15 @@ def convert_hdr(
 
 
 def hdr_gain(
-    light: np.ndarray, toned: np.ndarray, sdr: np.ndarray, rendered: np.ndarray
+    light: np.ndarray,
+    toned: np.ndarray,
+    sdr: np.ndarray,
+    rendered: np.ndarray,
+    most: float,
 ) -> np.ndarray:
     """What to multiply each channel of `light` by: the factor DLSS 5
-    changed that channel's SDR light by, faded out where the SDR image
-    (`toned`, its brightest channel) was near white."""
+    changed that channel's SDR light by, `most` at the most, faded out
+    where the SDR image (`toned`, its brightest channel) was near white."""
     before = SRGB_LIGHT[sdr]
     after = SRGB_LIGHT[rendered]
     factor = (after + EPSILON) / (before + EPSILON)
@@ -244,7 +263,7 @@ def hdr_gain(
     # A channel below 0 is a color outside Rec.709, which the SDR image
     # clipped: DLSS 5 never saw it, so it stays.
     factor = np.where(light > 0, factor, np.float32(1))
-    gain = np.clip(factor, 1 / MOST, MOST)
+    gain = np.clip(factor, 1 / most, most)
     keep = 1 - smoothstep(FADE[0], FADE[1], toned)
     return np.exp(keep[..., None] * np.log(gain)).astype(np.float32)
 
@@ -266,15 +285,37 @@ class Curve:
 
 
 class Dlss:
-    """Visual Enhancer's DLSS 5 neural rendering, at a strength and style."""
+    """Visual Enhancer's DLSS 5 neural rendering, at a strength and style,
+    run a number of times."""
 
-    def __init__(self, ve: str, strength: int, style: int) -> None:
+    def __init__(self, ve: str, strength: int, style: int, passes: int) -> None:
         self.ve = ve
         self.strength = strength
         self.style = style
+        self.passes = passes
 
     def __str__(self) -> str:
-        return f"strength {self.strength}%, style {self.style}"
+        times = "1 pass" if self.passes == 1 else f"{self.passes} passes"
+        return f"strength {self.strength}%, style {self.style}, {times}"
+
+    def preset(self, path: Path) -> list[str]:
+        """The flags for the passes: a preset file, written to `path`. One
+        pass is what Visual Enhancer does without one."""
+        if self.passes == 1:
+            return []
+        # A preset turns off every step it doesn't name. Flags override it.
+        settings = {
+            "image_enabled_stages": ["neural_model"],
+            "nr_passes": self.passes,
+        }
+        preset = {
+            "format": "dlss5-visual-enhancer-settings-preset",
+            "schema_version": PRESET_VERSION,
+            "name": "Theia",
+            "settings": settings,
+        }
+        path.write_text(json.dumps(preset), encoding="utf-8")
+        return ["--preset", str(path)]
 
     def render(self, source: Path, output: Path) -> None:
         # Preset B is Visual Enhancer's own; it is named so a change to
@@ -284,6 +325,7 @@ class Dlss:
              "--format", "png", "--bit-depth", "8",
              "--strength", f"{self.strength / 100:g}",
              "--style", str(self.style), "--nr-preset", "b",
+             *self.preset(output.with_suffix(".json")),
              "--quiet", "--json"],
             "Visual Enhancer couldn't run DLSS 5",
         )  # fmt: skip

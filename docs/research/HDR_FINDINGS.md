@@ -353,6 +353,19 @@ Last of Us, Ghost of Tsushima and Uncharted captures in
   On the Last of Us image they differ from each other by 5 to 6 codes on
   average, presets A and B by 3, strength 2 from 1 by 4, and 0.5 from 1
   by 2. So the tool names the preset, style and strength each time.
+* **Passes:** Visual Enhancer can run DLSS 5 up to four times in a row,
+  each time on the last result. VE_CLI has no flag for it, only `nr_passes`
+  in a preset file (`--preset`). The file is JSON with `format`
+  `dlss5-visual-enhancer-settings-preset`, a `name`, a `schema_version`
+  (v27.5 reads 1 to 50, and the list of steps counts from 9 on) and
+  `settings`. Those need `image_enabled_stages: ["neural_model"]`, as a
+  preset turns off every step it doesn't name. The strength and style
+  flags still count. One pass by preset is the same, pixel for pixel, as
+  VE_CLI without one, although the app was at 2 here. Each pass changes
+  the image about as much as the first: a 4K JPEG by 4.9, 10.3, 15.6 and
+  20.0 codes on average for one to four, each in about 2.4 seconds, and
+  the Horizon capture by a median of 7.6% for one, 14.7% for two and 26.9%
+  for four.
 * **Bit depth:** `--bit-depth 16` writes 8-bit values; every value is a
   multiple of 257.
 * **Overwriting:** VE_CLI refuses to write over an existing file ("Output
@@ -385,6 +398,12 @@ How the tool differs from the workaround:
 4. **Colors outside Rec.709,** whose channel the SDR image clipped, keep
    that channel; only the change goes back to Rec.2020, so a pixel DLSS 5
    left alone keeps its light exactly.
+5. **A limit on the factor,** four times up or down for each pass. One
+   pass hardly ever reaches it (0.02% of the Horizon image). At four
+   passes a limit that didn't grow would cut 4 to 15% of the pixels, one
+   channel more than the others, and leave dark areas yellow or green
+   where DLSS 5 made them grey. Growing, it leaves those pixels 7 to 10
+   codes from DLSS 5's output instead of 14 to 16.
 
 Checked by making the result SDR again with the same curve: below the
 knee, where 75 to 100% of the pixels are, it is 1 to 2 codes from
