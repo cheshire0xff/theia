@@ -345,8 +345,10 @@ runs in HDR and its peak luminance:
   Threading) wakes the viewer. Without the protocol the readings are
   unknown and the surface alone decides.
 
-A known Windows issue with dragging between monitors that use different
-scaling is documented in the [README](../README.md).
+On Windows a window that moves to a monitor with another scale goes where
+Windows suggests. winit 0.30 nudges it elsewhere, which fights a drag, so
+`scale_change.rs` hooks the window's messages; the
+[README](../README.md) says more.
 
 ### External Tools
 

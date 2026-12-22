@@ -41,6 +41,7 @@ use crate::recycle::{Done, Recycle};
 use crate::remembered::{self, Remembered};
 use crate::repaint_loop::{self, RepaintLoop};
 use crate::runs::Runs;
+use crate::scale_change;
 use crate::session::{Page, Session};
 use crate::theme::{self, Accent, tone};
 use crate::thumbs::{self, Cache, Entry, Facts, Stamp};
@@ -266,6 +267,7 @@ impl ApplicationHandler<AppEvent> for App {
                 .expect("failed to create the window"),
         );
         title_bar::tint(&window, tone::PAGE);
+        scale_change::follow_windows(&window);
         // The display first: it decides which surface to ask for.
         let proxy = self.proxy.clone();
         let mut display_reader = DisplayReader::new(&window, move || {

@@ -24,6 +24,7 @@ mod remembered;
 mod repaint_loop;
 mod reveal;
 mod runs;
+mod scale_change;
 #[cfg(test)]
 mod screenshots;
 mod session;
