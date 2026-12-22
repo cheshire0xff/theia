@@ -12,7 +12,7 @@ resolver = "3"
 # One version for every crate, which About and --version show: bump it
 # here.
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 
 # Decoders such as rav1d are many times slower unoptimized, which makes debug
 # builds of the viewer unusable on 4K images. Optimize dependencies, and

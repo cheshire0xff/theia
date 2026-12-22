@@ -3363,7 +3363,7 @@ dependencies = [
 
 [[package]]
 name = "theia-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "theia-codecs",
@@ -3373,7 +3373,7 @@ dependencies = [
 
 [[package]]
 name = "theia-codecs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "half",
  "image",
@@ -3387,11 +3387,11 @@ dependencies = [
 
 [[package]]
 name = "theia-core"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "theia-gui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "egui",
@@ -3424,7 +3424,7 @@ dependencies = [
 
 [[package]]
 name = "theia-plugins"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jiff",
  "jpeg-encoder",
@@ -3436,7 +3436,7 @@ dependencies = [
 
 [[package]]
 name = "theia-render-wgpu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ash",
  "bytemuck",
