@@ -1268,7 +1268,11 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         .join(format!("{stem} q95 white203 peak800.jpg"));
     let in_temp = crate::temp_folder::redirect(&shooter.about.temp_folder, &trial, &input);
     let keep = |state| crate::runs::Keep {
-        to: trial.clone(),
+        files: vec![crate::temp_folder::Move {
+            from: in_temp.clone(),
+            to: trial.clone(),
+            done: state == crate::runs::Keeping::Kept,
+        }],
         state,
     };
     shooter.runs = vec![
@@ -1278,7 +1282,7 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         },
         RunView {
             keep: Some(keep(crate::runs::Keeping::Ready)),
-            ..run(6, "SDR JPEG", Some(in_temp), Some(End::Done))
+            ..run(6, "SDR JPEG", Some(in_temp.clone()), Some(End::Done))
         },
     ];
     shooter.shoot("tools-notices-temp", &mut session, size, 1.0, Vec::new());

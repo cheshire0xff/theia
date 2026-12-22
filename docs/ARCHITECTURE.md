@@ -443,12 +443,20 @@ image, for trying settings. `temp_folder.rs` holds what that needs:
 * **Which tools:** only one with a dialog, whose command writes through
   `${output}` and which Theia waits for. `tools::temp_blocked` says why
   another can't, and the dialog shows that in place of the choice.
+* **Files a tool names** in its result file can differ from its output in
+  name and type. When the run ends, `temp_folder::moves` works out on the
+  run's thread where each belongs: the folder of the output stands for
+  the folder it would have had next to the image, and a file in it, or in
+  a folder inside it, keeps its place and its name.
 * **Keep:** a run there knows where its file would have gone. Keep, on
   its notice or K, moves the file there, replacing a file of that name,
   through a copy when the two are on different drives, as `/tmp` often is
-  on Linux. The app then has the session follow the file, in the images
-  stepped through and in the comparison, and reads both places again. It
-  does so even when the notice was closed while the file moved.
+  on Linux. Of several files, one that can't move doesn't hold the others
+  back, and Keep pressed again moves what is left. Nothing moves when a
+  file would replace the image itself. The app then has the session
+  follow each file, in the images stepped through and in the comparison,
+  and reads both places again. It does so even when the notice was closed
+  while the file moved.
 * **Cleaning:** at each start, files older than a week go, then the
   folders that leaves empty. A file's age is its newest time: modified,
   created, and on Linux changed, since hdrshot gives its file the

@@ -4,8 +4,9 @@
 //! without filling the image's folder. Its files go under Theia's folder
 //! in the system's temporary folder, then the image's folder's name, then
 //! the folder they would have next to the image. Keep, on the run's
-//! notice, moves one next to the image ([`move_file`]), and Theia deletes
-//! those older than a week when it starts ([`clean`]).
+//! notice, moves what the run wrote next to the image ([`moves`],
+//! [`move_file`]), and Theia deletes files older than a week when it
+//! starts ([`clean`]).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use tracing::{info, warn};
+
+use crate::tools::same_file;
 
 /// How long a file stays in the temporary folder: Theia deletes it at the
 /// first start after that.
@@ -86,6 +89,50 @@ pub fn redirect(root: &Path, output: &Path, input: &Path) -> PathBuf {
         }
     }
     path
+}
+
+/// A file Keep moves from the temporary folder next to the image.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Move {
+    /// Where the run wrote it.
+    pub from: PathBuf,
+    /// Its place next to the image.
+    pub to: PathBuf,
+    /// Moved already.
+    pub done: bool,
+}
+
+/// What Keep moves for a run that said it wrote `files`, whose names and
+/// types can differ from the `output` it was given. `output` is in the
+/// temporary folder, in place of `next` next to the image, so a file in
+/// `output`'s folder, or in a folder inside that, goes to the same place
+/// in `next`'s folder, under its own name. A file elsewhere isn't among
+/// them: it stays where the tool put it. This asks the disk, so it isn't
+/// for the UI thread.
+pub fn moves(output: &Path, next: &Path, files: &[PathBuf]) -> Vec<Move> {
+    let (Some(sent), Some(place)) = (output.parent(), next.parent()) else {
+        return Vec::new();
+    };
+    let mut moves: Vec<Move> = Vec::new();
+    for file in files {
+        // Compared as the disk does, since a tool can write a path another
+        // way: in other letter case on Windows, or through a link.
+        let inside = file
+            .ancestors()
+            .skip(1)
+            .find(|folder| same_file(folder, sent))
+            .and_then(|folder| file.strip_prefix(folder).ok());
+        if let Some(inside) = inside
+            && !moves.iter().any(|other| same_file(&other.from, file))
+        {
+            moves.push(Move {
+                from: file.clone(),
+                to: place.join(inside),
+                done: false,
+            });
+        }
+    }
+    moves
 }
 
 /// A folder in the temporary folder as the dialog shows it: from the
@@ -406,6 +453,43 @@ mod tests {
                 .join("upscaled")
                 .join("shot.png")
         );
+    }
+
+    /// A tool can name its files itself: each goes to the place its folder
+    /// stands for, under its own name.
+    #[test]
+    fn files_a_tool_names_have_a_place_next_to_the_image() {
+        let sent = Path::new("temp").join("Theia").join("Game").join("dlss5");
+        let place = Path::new("shots").join("Game").join("dlss5");
+        let places = |files: &[PathBuf]| -> Vec<(PathBuf, PathBuf)> {
+            moves(&sent.join("shot.avif"), &place.join("shot.avif"), files)
+                .into_iter()
+                .map(|file| (file.from, file.to))
+                .collect()
+        };
+        // Another type, another name, and a folder of its own.
+        for name in ["shot.avif", "shot.png", "shot x2.png", "masks/shot.png"] {
+            assert_eq!(
+                places(&[sent.join(name)]),
+                [(sent.join(name), place.join(name))]
+            );
+        }
+        // One elsewhere stays there, and one named twice moves once.
+        let elsewhere = Path::new("temp").join("Theia").join("log.txt");
+        let png = sent.join("shot.png");
+        assert_eq!(places(std::slice::from_ref(&elsewhere)), []);
+        assert_eq!(
+            places(&[png.clone(), elsewhere, png.clone()]),
+            [(png, place.join("shot.png"))]
+        );
+        // The same folder, written another way.
+        if cfg!(windows) {
+            let shouted = PathBuf::from(r"TEMP\theia\GAME\DLSS5\shot.png");
+            assert_eq!(
+                places(std::slice::from_ref(&shouted)),
+                [(shouted, place.join("shot.png"))]
+            );
+        }
     }
 
     #[test]

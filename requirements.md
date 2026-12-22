@@ -357,8 +357,8 @@ Opened since:
   to leave running rather than a wait.
 * **Tools without settings can't use the temporary folder (FR-7.6,
   2026-12-22).** Write to is in the dialog, and a tool that runs at once
-  has none. Nor can a tool that names its own files, a detached one, or
-  one whose command doesn't use `${output}`: Theia can't move what they
+  has none. Nor can a tool with no `output`, a detached one, or one
+  whose command doesn't use `${output}`: Theia can't move what they
   write. A switch for the whole Tools menu would cover the first kind;
   it needs a mockup.
 * **The temporary folder on Linux is in `/tmp` (FR-7.6).** Many

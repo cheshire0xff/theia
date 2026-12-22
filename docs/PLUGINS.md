@@ -233,8 +233,9 @@ a window of its own.
 Its dialog can send its file to the temporary folder, for trying
 settings, if the command writes through `${output}` (or `${output.dir}`
 and the like) and the tool isn't detached: Theia moves the output there
-and fills in that path. A tool that names its own files can't go there,
-as Theia can't move what it doesn't know of.
+and fills in that path. A tool with no `output` can't go there, as Theia
+has no path to send there. One that has an `output` can still name its
+files itself, in the result file below.
 
 ## The Python Plugins
 
@@ -274,6 +275,11 @@ be a result.
 * **Success** is exit code 0, every named file there, and none of them
   the image itself. Otherwise the notice says the tool finished without
   writing its output, and the log says which file was missing.
+* **Keep.** When the dialog sent the tool to the temporary folder, Keep
+  moves every named file that is in the folder of the `${output}` it got,
+  or in a folder inside that, to the same place next to the image, under
+  its own name. A file the tool wrote elsewhere stays there. If one of
+  them would replace the image itself, Keep moves nothing and says so.
 * **Name only what this run wrote.** Theia doesn't check that a named
   file is new, so a file an earlier run left counts as written.
 
@@ -350,5 +356,6 @@ note = "Visual Enhancer's Style 0, 1 or 2"
   Style 1 is much darker than 0 and 2. Preset B, Visual Enhancer's
   default, is always used.
 * **Its file** is named in `THEIA_RESULT`, so an SDR image's PNG opens in
-  Compare too, and a run at the same settings counts as written although
-  the file keeps the image's modified time.
+  Compare and can be kept from the temporary folder too, and a run at the
+  same settings counts as written although the file keeps the image's
+  modified time.
