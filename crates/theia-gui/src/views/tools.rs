@@ -530,21 +530,22 @@ fn heading(run: &RunView) -> Heading {
         (short.display().to_string(), output.display().to_string())
     });
     // A file in the temporary folder says so, by its name; once kept, where
-    // it went next to the image.
-    let output = match (&run.keep, output) {
-        (Some(keep), Some((short, full))) if keep.state == Keeping::Kept => {
-            Some((format!("Kept next to the image: {short}"), full))
+    // it went next to the image. A tool can also write one elsewhere, which
+    // Keep doesn't move.
+    let output = output.map(|(short, full)| {
+        let kept = run.keep.iter().flat_map(|keep| &keep.files).find(|file| {
+            let place = if file.done { &file.to } else { &file.from };
+            Some(place) == run.output.as_ref()
+        });
+        match kept {
+            Some(file) if file.done => (format!("Kept next to the image: {short}"), full),
+            Some(file) => (
+                format!("In the temporary folder: {}", folder::file_name(&file.from)),
+                full,
+            ),
+            None => (short, full),
         }
-        (Some(_), Some((_, full))) => {
-            let name = run
-                .output
-                .as_deref()
-                .map(folder::file_name)
-                .unwrap_or_default();
-            Some((format!("In the temporary folder: {name}"), full))
-        }
-        (_, output) => output,
-    };
+    });
     let ((detail, full), icon, title) = match &run.end {
         None => (input, None, run.name.clone()),
         Some(End::Done) => (
@@ -761,15 +762,18 @@ fn notice(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, width: f32) {
                         }
                     });
                 }
-                if let Some(Keep {
-                    state: Keeping::Failed(why),
-                    ..
-                }) = &run.keep
+                if let Some(keep) = &run.keep
+                    && let Keeping::Failed(why) = &keep.state
                 {
+                    let what = if keep.files.len() > 1 {
+                        "every file"
+                    } else {
+                        "it"
+                    };
                     ui.add(
                         egui::Label::new(
                             egui::RichText::new(format!(
-                                "Couldn't move it next to the image: {why}"
+                                "Couldn't move {what} next to the image: {why}"
                             ))
                             .size(theme::SMALL)
                             .color(tone::WARN),
@@ -794,13 +798,18 @@ fn notice(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, width: f32) {
     });
 }
 
-/// Keep (K): move the run's file from the temporary folder next to the
-/// image, where it would have gone. Once moved it reads Kept, muted, and
+/// Keep (K): move the run's files from the temporary folder next to the
+/// image, where they would have gone. Once moved it reads Kept, muted, and
 /// stays in place, so the buttons beside it don't move.
 fn keep_button(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, keep: &Keep) {
+    let what = match keep.files.len() {
+        0 | 1 => "it".to_owned(),
+        several => format!("its {several} files"),
+    };
     let into = keep
-        .to
-        .parent()
+        .files
+        .first()
+        .and_then(|file| file.to.parent())
         .zip(run.input.parent())
         .and_then(|(folder, base)| folder.strip_prefix(base).ok())
         .filter(|inside| !inside.as_os_str().is_empty())
@@ -810,10 +819,12 @@ fn keep_button(ui: &mut Ui, frame: &mut Frame<'_>, run: &RunView, keep: &Keep) {
         Keeping::Kept => {
             muted_button(ui, "Kept").on_hover_text(format!("Moved next to the image{into}"))
         }
-        Keeping::Moving => muted_button(ui, "Keep").on_hover_text("Moving it next to the image…"),
+        Keeping::Moving => {
+            muted_button(ui, "Keep").on_hover_text(format!("Moving {what} next to the image…"))
+        }
         Keeping::Ready | Keeping::Failed(_) => {
             let response = widgets::text_button(ui, frame.accent, "Keep", None)
-                .on_hover_text(format!("Move it next to the image{into} (K)"));
+                .on_hover_text(format!("Move {what} next to the image{into} (K)"));
             if response.clicked() {
                 frame.actions.push(Action::KeepRun(run.id));
             }
@@ -989,6 +1000,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::temp_folder::Move;
 
     fn run(end: Option<End>) -> RunView {
         RunView {
@@ -1011,17 +1023,22 @@ mod tests {
         let kept = PathBuf::from("shots")
             .join("conversions-sdr-jpeg")
             .join("a q95.jpg");
-        let output = match state {
-            Keeping::Kept => kept.clone(),
-            _ => PathBuf::from("temp")
+        let file = Move {
+            from: PathBuf::from("temp")
                 .join("shots")
                 .join("conversions-sdr-jpeg")
                 .join("a q95.jpg"),
+            to: kept,
+            replaces: true,
+            done: state == Keeping::Kept,
         };
         RunView {
             name: "SDR JPEG".to_owned(),
-            output: Some(output),
-            keep: Some(Keep { to: kept, state }),
+            output: Some(if file.done { &file.to } else { &file.from }.clone()),
+            keep: Some(Keep {
+                files: vec![file],
+                state,
+            }),
             ..run(Some(End::Done))
         }
     }
@@ -1068,6 +1085,12 @@ mod tests {
                     .display()
             )
         );
+        // The first file named is elsewhere, and Keep moves another one.
+        let elsewhere = RunView {
+            output: Some(PathBuf::from("shots").join("a x2.png")),
+            ..trial(Keeping::Ready)
+        };
+        assert_eq!(heading(&elsewhere).detail, "a x2.png");
         assert!(can_keep(&trial(Keeping::Ready)));
         assert!(can_keep(&trial(Keeping::Failed("in use".to_owned()))));
         assert!(!can_keep(&trial(Keeping::Moving)));

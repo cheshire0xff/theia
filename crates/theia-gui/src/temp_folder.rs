@@ -4,8 +4,9 @@
 //! without filling the image's folder. Its files go under Theia's folder
 //! in the system's temporary folder, then the image's folder's name, then
 //! the folder they would have next to the image. Keep, on the run's
-//! notice, moves one next to the image ([`move_file`]), and Theia deletes
-//! those older than a week when it starts ([`clean`]).
+//! notice, moves what the run wrote next to the image ([`moves`],
+//! [`move_file`]), and Theia deletes files older than a week when it
+//! starts ([`clean`]).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use tracing::{info, warn};
+
+use crate::tools::same_file;
 
 /// How long a file stays in the temporary folder: Theia deletes it at the
 /// first start after that.
@@ -86,6 +89,62 @@ pub fn redirect(root: &Path, output: &Path, input: &Path) -> PathBuf {
         }
     }
     path
+}
+
+/// A file Keep moves from the temporary folder next to the image.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Move {
+    /// Where the run wrote it.
+    pub from: PathBuf,
+    /// Its place next to the image; once moved, where it went.
+    pub to: PathBuf,
+    /// Whether it replaces a file of that name, as writing next to the
+    /// image would. Only the run's own output does, as Theia made its name.
+    /// A name the tool picked can be another file's, so that one gets a
+    /// free name instead.
+    pub replaces: bool,
+    /// Moved already.
+    pub done: bool,
+}
+
+/// What Keep moves for a run that said it wrote `files`, whose names and
+/// types can differ from the `output` it was given. `output` is in the
+/// temporary folder, in place of `next` next to the image, so a file in
+/// `output`'s folder, or in a folder inside that, goes to the same place
+/// in `next`'s folder, under its own name. `output` itself goes to `next`,
+/// and only it replaces a file there. A file elsewhere isn't among them: it
+/// stays where the tool put it. This asks the disk, so it isn't for the UI
+/// thread.
+pub fn moves(output: &Path, next: &Path, files: &[PathBuf]) -> Vec<Move> {
+    let (Some(sent), Some(place)) = (output.parent(), next.parent()) else {
+        return Vec::new();
+    };
+    let mut moves: Vec<Move> = Vec::new();
+    for file in files {
+        // Compared as the disk does, since a tool can write a path another
+        // way: in other letter case on Windows, or through a link.
+        let inside = file
+            .ancestors()
+            .skip(1)
+            .find(|folder| same_file(folder, sent))
+            .and_then(|folder| file.strip_prefix(folder).ok());
+        if let Some(inside) = inside
+            && !moves.iter().any(|other| same_file(&other.from, file))
+        {
+            let replaces = same_file(file, output);
+            moves.push(Move {
+                from: file.clone(),
+                to: if replaces {
+                    next.to_owned()
+                } else {
+                    place.join(inside)
+                },
+                replaces,
+                done: false,
+            });
+        }
+    }
+    moves
 }
 
 /// A folder in the temporary folder as the dialog shows it: from the
@@ -251,40 +310,78 @@ pub fn clean_in_background(root: PathBuf) {
     }
 }
 
-/// Move the file `from` to `to`, making its folder, and replacing a file
-/// that is there. Across drives, where a rename can't go, it is copied and
-/// the original deleted.
-pub fn move_file(from: &Path, to: &Path) -> io::Result<()> {
+/// Move the file `from` to `to`, making its folder, and return where it
+/// went. A file that is there is replaced only when it `replaces`;
+/// otherwise this one goes to a free name beside it. Across drives, where a
+/// rename can't go, it is copied and the original deleted.
+pub fn move_file(from: &Path, to: &Path, replaces: bool) -> io::Result<PathBuf> {
     if let Some(folder) = to.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    match std::fs::rename(from, to) {
+    match rename(from, to, replaces) {
         // Windows' ERROR_NOT_SAME_DEVICE, should it not be read as such.
         Err(error)
             if error.kind() == io::ErrorKind::CrossesDevices
                 || (cfg!(windows) && error.raw_os_error() == Some(17)) =>
         {
-            copy_then_delete(from, to)
+            copy_then_delete(from, to, replaces)
         }
         moved => moved,
     }
 }
 
+/// Rename `from` to `to`, or to a free name when it doesn't replace a file.
+/// The free name is looked for right before the rename, so after a copy
+/// that took a while, a file made meanwhile is seen.
+fn rename(from: &Path, to: &Path, replaces: bool) -> io::Result<PathBuf> {
+    let to = if replaces {
+        to.to_owned()
+    } else {
+        free_name(to)?
+    };
+    std::fs::rename(from, &to)?;
+    Ok(to)
+}
+
+/// `path`, or when something has that name, the first free one of
+/// "shot (2).png", "shot (3).png" and so on, as Explorer names them. A name
+/// counts as free only when the disk says nothing is there: any other
+/// answer is an error, rather than a file replaced.
+fn free_name(path: &Path) -> io::Result<PathBuf> {
+    let mut free = path.to_owned();
+    for number in 2_u32.. {
+        match free.symlink_metadata() {
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => break,
+            Err(error) => return Err(error),
+        }
+        let mut name = path.file_stem().unwrap_or_default().to_owned();
+        name.push(format!(" ({number})"));
+        if let Some(extension) = path.extension() {
+            name.push(".");
+            name.push(extension);
+        }
+        free.set_file_name(name);
+    }
+    Ok(free)
+}
+
 /// Copy `from` to `to` through a file beside it, so a copy cut short never
 /// has the file's name, then delete `from`. When `from` can't be deleted
 /// the copy still counts: the original goes with the week's cleaning.
-fn copy_then_delete(from: &Path, to: &Path) -> io::Result<()> {
+fn copy_then_delete(from: &Path, to: &Path, replaces: bool) -> io::Result<PathBuf> {
     let mut part = to.as_os_str().to_owned();
     part.push(".part");
     let part = PathBuf::from(part);
-    if let Err(error) = std::fs::copy(from, &part).and_then(|_| std::fs::rename(&part, to)) {
-        let _ = std::fs::remove_file(&part);
-        return Err(error);
-    }
+    let to = std::fs::copy(from, &part)
+        .and_then(|_| rename(&part, to, replaces))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&part);
+        })?;
     if let Err(error) = std::fs::remove_file(from) {
         warn!(path = %from.display(), %error, "kept a copy, but couldn't delete the original");
     }
-    Ok(())
+    Ok(to)
 }
 
 /// What About shows of the folder: measured on a thread of its own, at
@@ -408,6 +505,54 @@ mod tests {
         );
     }
 
+    /// A tool can name its files itself: each goes to the place its folder
+    /// stands for, under its own name.
+    #[test]
+    fn files_a_tool_names_have_a_place_next_to_the_image() {
+        let sent = Path::new("temp").join("Theia").join("Game").join("dlss5");
+        let place = Path::new("shots").join("Game").join("dlss5");
+        let places = |files: &[PathBuf]| -> Vec<(PathBuf, PathBuf)> {
+            moves(&sent.join("shot.avif"), &place.join("shot.avif"), files)
+                .into_iter()
+                .map(|file| (file.from, file.to))
+                .collect()
+        };
+        // Another type, another name, and a folder of its own.
+        for name in ["shot.avif", "shot.png", "shot x2.png", "masks/shot.png"] {
+            assert_eq!(
+                places(&[sent.join(name)]),
+                [(sent.join(name), place.join(name))]
+            );
+        }
+        // One elsewhere stays there, and one named twice moves once.
+        let elsewhere = Path::new("temp").join("Theia").join("log.txt");
+        let png = sent.join("shot.png");
+        assert_eq!(places(std::slice::from_ref(&elsewhere)), []);
+        assert_eq!(
+            places(&[png.clone(), elsewhere, png.clone()]),
+            [(png, place.join("shot.png"))]
+        );
+        // Only the output it was given replaces a file there.
+        let output = sent.join("shot.avif");
+        let replaces: Vec<bool> = moves(
+            &output,
+            &place.join("shot.avif"),
+            &[output.clone(), sent.join("shot.png")],
+        )
+        .iter()
+        .map(|file| file.replaces)
+        .collect();
+        assert_eq!(replaces, [true, false]);
+        // The same folder, written another way.
+        if cfg!(windows) {
+            let shouted = PathBuf::from(r"TEMP\theia\GAME\DLSS5\shot.png");
+            assert_eq!(
+                places(std::slice::from_ref(&shouted)),
+                [(shouted, place.join("shot.png"))]
+            );
+        }
+    }
+
     #[test]
     fn the_dialog_shows_the_folder_from_temp_on_windows() {
         let root = Path::new(r"C:\Users\me\AppData\Local\Temp\Theia");
@@ -496,20 +641,55 @@ mod tests {
             .join("Game")
             .join("conversions-sdr-jpeg")
             .join("shot.jpg");
-        move_file(&from, &to).unwrap();
+        assert_eq!(move_file(&from, &to, true).unwrap(), to);
         assert!(!from.exists());
         assert_eq!(std::fs::read(&to).unwrap(), [7, 7, 7]);
         // Again, over the file from the first run.
         let again = scratch.file("temp/Game/conversions-sdr-jpeg/shot.jpg", 5);
-        move_file(&again, &to).unwrap();
+        assert_eq!(move_file(&again, &to, true).unwrap(), to);
         assert_eq!(std::fs::read(&to).unwrap().len(), 5);
         // Across drives it is copied, then deleted, with nothing left over.
         let third = scratch.file("temp/Game/conversions-sdr-jpeg/shot.jpg", 8);
-        copy_then_delete(&third, &to).unwrap();
+        assert_eq!(copy_then_delete(&third, &to, true).unwrap(), to);
         assert!(!third.exists());
         assert_eq!(std::fs::read(&to).unwrap().len(), 8);
         assert!(!to.with_extension("jpg.part").exists());
         // A file that isn't there says so.
-        assert!(move_file(&third, &to).is_err());
+        assert!(move_file(&third, &to, true).is_err());
+    }
+
+    /// A name a tool picked can be another file's, which stays: the file
+    /// moved gets a number.
+    #[test]
+    fn a_taken_name_gets_a_number() {
+        let scratch = Scratch::new("taken");
+        let game = scratch.0.join("Game");
+        let from = "temp/Game/shot.png";
+        let to = game.join("shot.png");
+        for (name, bytes) in [("shot.png", 1), ("shot (2).png", 2), ("shot (3).png", 3)] {
+            let moved = move_file(&scratch.file(from, bytes), &to, false).unwrap();
+            assert_eq!(moved, game.join(name));
+        }
+        // Across drives too, with nothing left over.
+        let fourth = scratch.file(from, 4);
+        let moved = copy_then_delete(&fourth, &to, false).unwrap();
+        assert_eq!(moved, game.join("shot (4).png"));
+        assert!(!fourth.exists());
+        assert!(!game.join("shot.png.part").exists());
+        for (name, bytes) in [
+            ("shot.png", 1),
+            ("shot (2).png", 2),
+            ("shot (3).png", 3),
+            ("shot (4).png", 4),
+        ] {
+            assert_eq!(std::fs::read(game.join(name)).unwrap().len(), bytes);
+        }
+        // A folder's name is taken too, and a name can have no extension.
+        std::fs::create_dir(game.join("masks")).unwrap();
+        let masks = scratch.file("temp/Game/masks", 5);
+        assert_eq!(
+            move_file(&masks, &game.join("masks"), false).unwrap(),
+            game.join("masks (2)")
+        );
     }
 }

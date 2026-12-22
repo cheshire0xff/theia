@@ -163,9 +163,10 @@ impl App {
 
     /// After the window has closed, wait for tools still running. Theia
     /// reads what they print: were it to end, their next line would end
-    /// them, half done (SIGPIPE on Linux, a broken pipe on Windows).
+    /// them, half done (SIGPIPE on Linux, a broken pipe on Windows). Files
+    /// Keep is still moving are waited for too.
     pub fn finish_tools(&mut self) {
-        if let Some(runs) = self.closed_runs.take() {
+        if let Some(mut runs) = self.closed_runs.take() {
             runs.wait_for_all();
         }
     }

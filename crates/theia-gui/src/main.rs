@@ -123,7 +123,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     );
     let ran = event_loop.run_app(&mut app);
-    // The window is gone; tools still running keep their output read.
+    // The window is gone; tools still running keep their output read, and
+    // Keep finishes its moves.
     app.finish_tools();
     ran?;
 

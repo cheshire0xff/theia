@@ -886,8 +886,9 @@ image's folder, and Keep moves the one worth keeping next to the image.
   under the image's folder's name. Its command gets the new path in
   `${output}` and `${output.dir}`. Some tools can't move, so both
   choices are greyed, neither picked, and the note says why:
-  - one that names its own files (THEIA_RESULT): "Enhance names its own
-    files, so they go where its command puts them.";
+  - one that names its own files (THEIA_RESULT) and has no `output`:
+    "Enhance names its own files, so they go where its command puts
+    them.";
   - one that opens in its own window: Theia doesn't wait for it, so its
     notice has no Keep;
   - one whose command doesn't use `${output}`, which wouldn't know of
@@ -910,6 +911,13 @@ image's folder, and Keep moves the one worth keeping next to the image.
   follow the file, as do the comparison and the images being stepped
   through. K keeps the newest notice's file. If the move fails, the
   notice says why in the warning tone, and Keep can be pressed again.
+  A tool that has an `output` but says it wrote other files, as the
+  DLSS 5 tool writes a PNG for an SDR image, has those files kept, under
+  their own names (asked for on 2026-12-22). Such a name can be another
+  file's, so nothing is replaced: when it is taken, the file gets a
+  number, "shot (2).png", which the detail shows. For several, the
+  tooltip says "Move its 3 files next to the image". Theia closed while
+  files move finishes moving them.
 - **Cleaning up:** when Theia starts, it deletes the files in its
   temporary folder that are more than a week old, and the folders that
   leaves empty. A file's age counts from when it was written there, not

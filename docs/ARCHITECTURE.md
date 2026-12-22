@@ -384,7 +384,9 @@ library tile. Anything more complex is a script the command runs.
   ends the tool and what it started: a job object on Windows, a process
   group on Linux. Tools still running when Theia's window closes are
   left to finish: the process stays, without its window, reading what
-  they print until they end. Each run gets an empty result file in the
+  they print until they end. It waits for files Keep is moving too, as a
+  move cut short would leave some in the temporary folder, to be deleted
+  after a week. Each run gets an empty result file in the
   temporary folder, named in `THEIA_RESULT`, where the tool can write
   `output=<path>` lines; the files named take the place of its output.
   A plugin runs through the same runs, as a function on a thread rather
@@ -443,12 +445,21 @@ image, for trying settings. `temp_folder.rs` holds what that needs:
 * **Which tools:** only one with a dialog, whose command writes through
   `${output}` and which Theia waits for. `tools::temp_blocked` says why
   another can't, and the dialog shows that in place of the choice.
+* **Files a tool names** in its result file can differ from its output in
+  name and type. When the run ends, `temp_folder::moves` works out on the
+  run's thread where each belongs: the folder of the output stands for
+  the folder it would have had next to the image, and a file in it, or in
+  a folder inside it, keeps its place and its name.
 * **Keep:** a run there knows where its file would have gone. Keep, on
-  its notice or K, moves the file there, replacing a file of that name,
-  through a copy when the two are on different drives, as `/tmp` often is
-  on Linux. The app then has the session follow the file, in the images
-  stepped through and in the comparison, and reads both places again. It
-  does so even when the notice was closed while the file moved.
+  its notice or K, moves the file there, through a copy when the two are
+  on different drives, as `/tmp` often is on Linux. Only the output
+  Theia named replaces a file of its name. A name the tool picked can be
+  another file's, or the image's own, so when it is taken, the file gets
+  a number, "shot (2).png". Of several files, one that can't move doesn't
+  hold the others back, and Keep pressed again moves what is left. The
+  app then has the session follow each file, in the images stepped
+  through and in the comparison, and reads both places again. It does so
+  even when the notice was closed while the file moved.
 * **Cleaning:** at each start, files older than a week go, then the
   folders that leaves empty. A file's age is its newest time: modified,
   created, and on Linux changed, since hdrshot gives its file the

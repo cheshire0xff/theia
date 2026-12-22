@@ -338,7 +338,89 @@ Result: a valid PQ AVIF (MaxCLL 881), mean 92.9 nits versus 95.5, median
 per-pixel change 12%, no visible artifacts. Limitation: DLSS never sees the
 HDR data, so its changes to highlights that were compressed in SDR carry over
 only approximately. This is a natural candidate for a Theia custom command
-(FR-7.1).
+(FR-7.1), and became one on 2026-12-22: see The Tool below.
+
+### The Tool
+
+Done on 2026-12-22 with Visual Enhancer v27.5 on an RTX 5090, driver
+621.47. `scripts/dlss5_hdr.py` is the workaround as a tool for Theia's
+tools file ([PLUGINS.md](../PLUGINS.md) shows its entry). Measured on the
+Last of Us, Ghost of Tsushima and Uncharted captures in
+`experiments\tonemap-looks-test`:
+
+* **VE_CLI's defaults** are Preset B, Style 0 and strength 1, whatever the
+  app is set to (it was at Style 2 here). The styles have only numbers.
+  On the Last of Us image they differ from each other by 5 to 6 codes on
+  average, presets A and B by 3, strength 2 from 1 by 4, and 0.5 from 1
+  by 2. So the tool names the preset, style and strength each time.
+* **Passes:** Visual Enhancer can run DLSS 5 up to four times in a row,
+  each time on the last result. VE_CLI has no flag for it, only `nr_passes`
+  in a preset file (`--preset`). The file is JSON with `format`
+  `dlss5-visual-enhancer-settings-preset`, a `name`, a `schema_version`
+  (v27.5 reads 1 to 50, and the list of steps counts from 9 on) and
+  `settings`. Those need `image_enabled_stages: ["neural_model"]`, as a
+  preset turns off every step it doesn't name. The strength and style
+  flags still count. One pass by preset is the same, pixel for pixel, as
+  VE_CLI without one, although the app was at 2 here. Each pass changes
+  the image about as much as the first: a 4K JPEG by 4.9, 10.3, 15.6 and
+  20.0 codes on average for one to four, each in about 2.4 seconds, and
+  the Horizon capture by a median of 7.6% for one, 14.7% for two and 26.9%
+  for four.
+* **Bit depth:** `--bit-depth 16` writes 8-bit values; every value is a
+  multiple of 257.
+* **Overwriting:** VE_CLI refuses to write over an existing file ("Output
+  already exists"), so the tool renders into a new temporary folder.
+* **Time:** the first render after a while took 14 seconds for a 4K image,
+  the next ones 2. The whole tool takes 10 to 16 seconds for a 4K image.
+* **What DLSS 5 does to light** (Style 0, the median change of each
+  pixel's brightest channel, by its SDR level): in the two sunlit images
+  it lifts the darkest levels (below 5% of white) by 4 and 16%, and dims
+  everything above half of white by 4 to 9%. On Uncharted that dimming is
+  even: above 85% of white, eight pixels in ten dim by 5 to 8%. The dark
+  Last of Us image has almost nothing above half of white; its darkest
+  levels dim by 4%, and white that is blown out in the SDR image (all
+  above 203 nits there) dims by 29%.
+
+How the tool differs from the workaround:
+
+1. **Its own SDR image,** made with hdrshot's curve (identity up to 75% of
+   white, an extended Reinhard curve bringing the 99.9th percentile of the
+   brightest channel to white, all three channels scaled alike). Making it
+   itself lets it know which pixels the curve squeezed.
+2. **The plain factor, also above the knee.** Undoing the curve for
+   DLSS 5's change would make the SDR of the result match DLSS 5's output
+   there too, but it would multiply the even 4 to 9% dimming by up to four
+   in the highlights and dull them. Carried over as a factor, the dimming
+   is even in the HDR image too.
+3. **A smooth fade** from 0.90 to 0.99 of white (brightest channel, linear)
+   instead of a hard cut at 0.98, so no edge shows where it starts. About 1%
+   of a sunlit image is kept as it was, and 7 to 17% fades.
+4. **Colors outside Rec.709,** whose channel the SDR image clipped, keep
+   that channel; only the change goes back to Rec.2020, so a pixel DLSS 5
+   left alone keeps its light exactly.
+5. **A limit on the factor,** four times up or down for each pass. One
+   pass hardly ever reaches it (0.02% of the Horizon image). At four
+   passes a limit that didn't grow would cut 4 to 15% of the pixels, one
+   channel more than the others, and leave dark areas yellow or green
+   where DLSS 5 made them grey. Growing, it leaves those pixels 7 to 10
+   codes from DLSS 5's output instead of 14 to 16.
+
+Checked by making the result SDR again with the same curve: below the
+knee, where 75 to 100% of the pixels are, it is 1 to 2 codes from
+DLSS 5's output on average, mostly from the damping near black (the 0.004
+added before dividing). Between the knee and the fade it is 3 to 4 codes
+off, as the curve isn't undone. The AVIF is within 1.3% (median
+luminance) of the image the tool computed, as AVIF at quality 98 is.
+
+The comparison folder is `experiments\dlss5-test`: four scenes with
+people (Horizon, Where Winds Meet, Cyberpunk neon, the FF7 sunset), each
+through the tool at Styles 0, 1 and 2, strength 100%, then the original
+as AVIF q98, so flipping shows only what DLSS 5 changed. Style 1 darkens
+most: Horizon's average light went from 64.7 to 51.3 nits, against 62.2
+and 61.2 for Styles 0 and 2. Crops showed no edge where the fade starts
+and no broken pixels; on faces DLSS 5 adds skin texture and darkens them.
+Style 0, Visual Enhancer's own, stays the tool's default: the owner's
+choice on 2026-12-22.
 
 ## Scripts
 
