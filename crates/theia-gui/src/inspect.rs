@@ -654,7 +654,8 @@ pub fn file_size(bytes: u64) -> String {
     }
 }
 
-fn capitalized(text: &str) -> String {
+/// An error as the views show it, with its first letter in upper case.
+pub fn capitalized(text: &str) -> String {
     let mut chars = text.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),

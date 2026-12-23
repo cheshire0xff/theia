@@ -127,9 +127,6 @@ pub struct Frame<'a> {
     /// Whether a control had keyboard focus when the frame began. Then the
     /// arrow keys move the focus and Esc only lets go of it.
     pub control_focused: bool,
-    /// A problem to show on the library's start page, such as a file that
-    /// couldn't be opened.
-    pub notice: Option<&'a str>,
     pub actions: Vec<Action>,
     /// Where the image goes this frame, in physical pixels.
     pub image_area: Option<Area>,
@@ -236,7 +233,6 @@ impl<'a> Frame<'a> {
             system_sdr_white: false,
             fullscreen: false,
             control_focused: false,
-            notice: None,
             actions: Vec::new(),
             image_area: None,
             compared: HashMap::new(),

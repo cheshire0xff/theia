@@ -1,6 +1,5 @@
 //! What the user has open and how they are looking at it.
 
-use std::io;
 use std::path::{Path, PathBuf};
 
 use theia_core::color::{ProfilePreset, Viewing};
@@ -201,38 +200,26 @@ impl Session {
         self.files.get(self.index).map(PathBuf::as_path)
     }
 
-    /// Open a file, or a folder at its first image, in the image view.
-    pub fn open(&mut self, path: &Path) -> io::Result<()> {
-        if path.is_dir() {
-            let files = folder::list_images(path)?;
-            if files.is_empty() {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("{} has no images Theia can open", path.display()),
-                ));
+    /// Open an image in the image view, among those of its folder.
+    pub fn open(&mut self, path: &Path) {
+        let parent = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty());
+        let mut files = match parent {
+            Some(parent) => folder::list_images(parent).unwrap_or_default(),
+            None => Vec::new(),
+        };
+        // An unlisted file, such as one with an unusual extension, is still
+        // opened on its own.
+        let index = match files.iter().position(|file| same_file(file, path)) {
+            Some(index) => index,
+            None => {
+                files = vec![path.to_owned()];
+                0
             }
-            self.set_files(Some(path.to_owned()), files, 0);
-        } else {
-            let parent = path
-                .parent()
-                .filter(|parent| !parent.as_os_str().is_empty());
-            let mut files = match parent {
-                Some(parent) => folder::list_images(parent).unwrap_or_default(),
-                None => Vec::new(),
-            };
-            // An unlisted file, such as one with an unusual extension, is
-            // still opened on its own.
-            let index = match files.iter().position(|file| same_file(file, path)) {
-                Some(index) => index,
-                None => {
-                    files = vec![path.to_owned()];
-                    0
-                }
-            };
-            self.set_files(parent.map(Path::to_owned), files, index);
-        }
+        };
+        self.set_files(parent.map(Path::to_owned), files, index);
         self.page = Page::Image;
-        Ok(())
     }
 
     /// Show `files[index]` in the image view, stepping through `files`, as

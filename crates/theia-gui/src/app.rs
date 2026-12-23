@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui_winit::State as EguiWinitState;
@@ -198,9 +198,6 @@ struct Running {
     dropped: Vec<PathBuf>,
     /// When egui wants the next frame, if not on the next input.
     repaint_at: Option<Instant>,
-    /// An error to show on the library's start page, such as a file that
-    /// couldn't be opened.
-    notice: Option<String>,
     library: Library,
     /// Where the library is kept between runs, and what was saved last.
     library_file: Option<PathBuf>,
@@ -360,20 +357,16 @@ impl ApplicationHandler<AppEvent> for App {
                 ToolsFile::load(path)
             })
             .unwrap_or_default();
-        let proxy = Mutex::new(self.proxy.clone());
+        let proxy = self.proxy.clone();
         let runs = Runs::new(Arc::new(move || {
-            if let Ok(proxy) = proxy.lock() {
-                proxy.send_event(AppEvent::Ran).ok();
-            }
+            proxy.send_event(AppEvent::Ran).ok();
         }));
         let remembered = dirs::config_dir()
             .map(|dir| Remembered::load(dir.join(remembered::FILE_NAME)))
             .unwrap_or_default();
-        let proxy = Mutex::new(self.proxy.clone());
+        let proxy = self.proxy.clone();
         let recycle = Recycle::new(Arc::new(move || {
-            if let Ok(proxy) = proxy.lock() {
-                proxy.send_event(AppEvent::Recycled).ok();
-            }
+            proxy.send_event(AppEvent::Recycled).ok();
         }));
         let index_asked = index_key(&library);
         let mut running = Running {
@@ -397,7 +390,6 @@ impl ApplicationHandler<AppEvent> for App {
             fullscreen: false,
             dropped: Vec::new(),
             repaint_at: None,
-            notice: None,
             library,
             library_file,
             library_saved,
@@ -664,25 +656,15 @@ impl Running {
     fn open(&mut self, path: &Path) {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
         if path.is_dir() {
-            self.notice = None;
             self.library.visit(&path);
             self.session.page = Page::Library;
             return;
         }
-        match self.session.open(&path) {
-            Ok(()) => {
-                self.notice = None;
-                if let Some(parent) = path.parent() {
-                    self.library.visit(parent);
-                }
-                self.request_wanted();
-            }
-            Err(error) => {
-                warn!(path = %path.display(), %error, "could not open");
-                self.notice = Some(error.to_string());
-                self.session.page = Page::Library;
-            }
+        self.session.open(&path);
+        if let Some(parent) = path.parent() {
+            self.library.visit(parent);
         }
+        self.request_wanted();
     }
 
     /// The library's place, read again because it changed on disk.
@@ -1187,7 +1169,6 @@ impl Running {
                 && self.display.sdr_white_nits.is_some(),
             fullscreen: self.fullscreen,
             control_focused: self.egui.memory(|memory| memory.focused().is_some()),
-            notice: self.notice.as_deref(),
             tools: &self.tools,
             runs: &runs,
             recycled: recycled.as_ref(),
@@ -1404,7 +1385,6 @@ impl Running {
                     dialog = dialog.set_directory(folder);
                 }
                 if let Some(path) = dialog.pick_folder() {
-                    self.notice = None;
                     self.library.open_folder(&path);
                     self.session.page = Page::Library;
                 }
@@ -1506,7 +1486,7 @@ impl Running {
         write_to: WriteTo,
     ) {
         self.remembered
-            .save(plugin.section(), values, &[(WriteTo::KEY, write_to.text())]);
+            .save(plugin.command(), values, &[(WriteTo::KEY, write_to.text())]);
         let next = plugin.output(input, values);
         let (output, keep_to) = match write_to {
             WriteTo::Next => (next, None),

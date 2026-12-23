@@ -229,6 +229,7 @@ fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Wakes the window, from the thread of a run or of the Recycle Bin's moves.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// The runs started, newest last, until each is dismissed.

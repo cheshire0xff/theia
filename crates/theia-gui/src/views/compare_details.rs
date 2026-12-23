@@ -10,7 +10,7 @@ use theia_core::color::PixelReading;
 
 use super::details::{self, VALUE_HEADINGS, heading, muted_note, section};
 use super::{Action, Current, Frame, Stats, compare::count_text};
-use crate::compare::{Comparison, MAX_CANDIDATES, MAX_IMAGES, letter};
+use crate::compare::{Comparison, MAX_CANDIDATES, MAX_IMAGES, letter, name_end};
 use crate::folder;
 use crate::icons::Icon;
 use crate::inspect::{self, PixelTable};
@@ -109,7 +109,7 @@ fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) 
             muted_note(
                 ui,
                 match current {
-                    Current::Failed(error) => details::capitalized(error),
+                    Current::Failed(error) => inspect::capitalized(error),
                     _ => "Loading…".to_owned(),
                 },
             );
@@ -557,7 +557,7 @@ fn image_facts(
             );
             fact(ui, inspect::color_line(image));
         }
-        Current::Failed(error) => fact(ui, details::capitalized(error)),
+        Current::Failed(error) => fact(ui, inspect::capitalized(error)),
         Current::Loading | Current::None => fact(ui, "Loading…".to_owned()),
     }
 }
@@ -640,10 +640,7 @@ fn folder_row(ui: &mut Ui, path: &std::path::Path) -> bool {
     let format_galley = ui
         .painter()
         .layout_no_wrap(format, theme::text(theme::SMALL), tone::MUTED);
-    let tail = match name.rfind(" - ") {
-        Some(at) if at + 3 < name.len() => format!("…{}", &name[at + 3..]),
-        _ => name.clone(),
-    };
+    let tail = name_end(&name);
     let mut job =
         egui::text::LayoutJob::simple_singleline(tail, theme::text(theme::BODY), tone::TEXT);
     job.wrap = egui::text::TextWrapping::truncate_at_width(

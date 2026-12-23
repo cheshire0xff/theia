@@ -17,8 +17,8 @@ use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
 use egui::{
     Align, Align2, Color32, CornerRadius, CursorIcon, Event, EventFilter, Frame as Panel, Id, Key,
-    Layout, Margin, Modifiers, Rect, Response, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui,
-    Vec2, pos2, vec2,
+    Layout, Margin, Modifiers, Rect, Response, RichText, Sense, Stroke, TextEdit, Ui, Vec2, pos2,
+    vec2,
 };
 use theia_plugins::{Page, Setting, Values};
 
@@ -65,7 +65,7 @@ pub fn open(frame: &mut Frame<'_>, target: Target, input: PathBuf) {
 /// write there writes next to the image.
 pub fn write_to(frame: &Frame<'_>, target: Target) -> WriteTo {
     let section = match target {
-        Target::Plugin(plugin) => plugin.section().to_owned(),
+        Target::Plugin(plugin) => plugin.command().to_owned(),
         Target::Tool(index) => match frame.tools.tools.get(index) {
             Some(tool) if tools::temp_blocked(tool).is_none() => {
                 remembered::tool_section(&tool.name)
@@ -773,14 +773,7 @@ fn action_button(ui: &mut Ui, accent: Accent, label: &str, blocked: Option<&str>
     ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
     ui.painter()
         .galley(rect.center() - galley.size() / 2.0, galley, color);
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(4),
-            Stroke::new(2.0, accent.color),
-            StrokeKind::Outside,
-        );
-    }
+    widgets::focus_ring(ui, response.has_focus(), rect, 4, accent);
     match blocked {
         None => response
             .on_hover_text(format!("{label} (Enter)"))

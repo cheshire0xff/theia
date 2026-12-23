@@ -19,11 +19,12 @@ use super::tools::explorer_label;
 use super::top_bar::{self, Tab};
 use super::{Action, Frame, Thumb, ThumbDraw};
 use crate::icons::Icon;
+use crate::inspect;
 use crate::library::{self, FolderTile, ImageFile, Kind, Place, Sort, TILE_WIDTHS};
 use crate::session::Missing;
 use crate::theme::{self, Accent, tone};
 use crate::viewport::Area;
-use crate::widgets;
+use crate::widgets::{self, text_width};
 
 /// Between tiles, each way.
 const GAP: f32 = 12.0;
@@ -651,14 +652,7 @@ fn sort_menu(ui: &mut Ui, accent: Accent, sort: &mut Sort, home: bool) {
         ),
         tone::MUTED,
     );
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(4),
-            Stroke::new(2.0, accent.color),
-            StrokeKind::Outside,
-        );
-    }
+    widgets::focus_ring(ui, response.has_focus(), rect, 4, accent);
     egui::Popup::menu(&response).width(180.0).show(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for choice in Sort::ALL {
@@ -932,14 +926,7 @@ fn path_trail(ui: &mut Ui, frame: &mut Frame<'_>, reserve: f32) {
                 tone::MUTED
             },
         );
-        if home.has_focus() {
-            ui.painter().rect_stroke(
-                rect,
-                CornerRadius::same(4),
-                Stroke::new(2.0, accent.color),
-                StrokeKind::Outside,
-            );
-        }
+        widgets::focus_ring(ui, home.has_focus(), rect, 4, accent);
         if home.clicked() {
             frame.library.go(Place::Home);
             return;
@@ -1203,10 +1190,6 @@ fn start_panel(ui: &mut Ui, frame: &mut Frame<'_>) {
                 theme::text(theme::SMALL),
                 tone::MUTED,
             );
-            if let Some(notice) = frame.notice {
-                ui.add_space(12.0);
-                ui.label(egui::RichText::new(notice).color(tone::WARN));
-            }
         });
     });
 }
@@ -1227,7 +1210,7 @@ fn body(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
         message(
             ui,
             "Can't read this folder",
-            &widgets_capitalized(error),
+            &inspect::capitalized(error),
             accent,
             &[],
         );
@@ -1275,15 +1258,6 @@ fn body(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
         return;
     }
     grid(ui, frame, tiles);
-}
-
-/// The first letter of an error in upper case.
-fn widgets_capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
 }
 
 /// A centered message with accent buttons side by side. Returns the
@@ -2265,13 +2239,6 @@ fn styled(name: &str, range: Option<std::ops::Range<usize>>, width: f32) -> Layo
     job
 }
 
-fn text_width(ui: &Ui, text: &str, font: &egui::FontId) -> f32 {
-    ui.painter()
-        .layout_no_wrap(text.to_owned(), font.clone(), tone::TEXT)
-        .size()
-        .x
-}
-
 /// A name cut in the middle to fit `width`, keeping its start and end:
 /// "Cyberpunk 2077 Screen…12.18.20.56".
 fn cut_middle(ui: &Ui, name: &str, font: &egui::FontId, width: f32) -> String {
@@ -2558,14 +2525,7 @@ fn bar_button(ui: &mut Ui, accent: Accent, label: &str, icon: Icon, main: bool) 
         font,
         color,
     );
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(4),
-            Stroke::new(2.0, accent.color),
-            StrokeKind::Outside,
-        );
-    }
+    widgets::focus_ring(ui, response.has_focus(), rect, 4, accent);
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 

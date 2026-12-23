@@ -1135,14 +1135,7 @@ pub fn solid(ui: &mut Ui, accent: Accent, label: &str) -> Response {
         galley,
         accent.on_accent,
     );
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(4),
-            Stroke::new(2.0, accent.color),
-            StrokeKind::Outside,
-        );
-    }
+    widgets::focus_ring(ui, response.has_focus(), rect, 4, accent);
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -1895,7 +1888,7 @@ mod tests {
         session.page = Page::Image;
         let mut views = Views::new();
         views.remembered.save(
-            Plugin::SdrJpeg.section(),
+            Plugin::SdrJpeg.command(),
             &Default::default(),
             &[(WriteTo::KEY, "temp")],
         );

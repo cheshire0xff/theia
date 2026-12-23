@@ -11,7 +11,7 @@ use crate::theme::{self, Accent, tone};
 /// The 2 px accent ring around a control with keyboard focus. egui moves
 /// focus to these controls only with Tab and the arrow keys, never with a
 /// click, so the ring shows only when focus moved by key.
-fn focus_ring(ui: &Ui, focused: bool, rect: Rect, radius: u8, accent: Accent) {
+pub fn focus_ring(ui: &Ui, focused: bool, rect: Rect, radius: u8, accent: Accent) {
     if focused {
         ui.painter().rect_stroke(
             rect,

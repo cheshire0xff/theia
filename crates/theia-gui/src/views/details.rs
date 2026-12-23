@@ -239,7 +239,7 @@ pub(super) fn histogram_section(
                 histogram::legend(ui, accent, marks(frame));
             }
             Stats::Measuring => muted_note(ui, "Measuring…"),
-            Stats::Failed(error) => muted_note(ui, capitalized(error)),
+            Stats::Failed(error) => muted_note(ui, inspect::capitalized(error)),
         }
     });
 }
@@ -276,7 +276,7 @@ pub(super) fn statistics_section(
                 return;
             }
             Stats::Failed(error) => {
-                muted_note(ui, capitalized(error));
+                muted_note(ui, inspect::capitalized(error));
                 return;
             }
         };
@@ -487,14 +487,7 @@ fn unpin_button(ui: &mut Ui, accent: Accent, number: u8, center: egui::Pos2) -> 
         ui.painter()
             .rect_filled(button, CornerRadius::same(4), tone::HOVER);
     }
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            button,
-            CornerRadius::same(4),
-            Stroke::new(2.0, accent.color),
-            StrokeKind::Outside,
-        );
-    }
+    widgets::focus_ring(ui, response.has_focus(), button, 4, accent);
     Icon::Close.paint(
         ui,
         Rect::from_center_size(button.center(), vec2(14.0, 14.0)),
@@ -622,14 +615,6 @@ fn value_table(ui: &mut Ui, rows: &[(&str, [String; 3], Option<f32>)]) {
             theme::numbers(),
             color,
         );
-    }
-}
-
-pub(super) fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
     }
 }
 

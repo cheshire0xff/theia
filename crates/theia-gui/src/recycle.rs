@@ -6,16 +6,13 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use tracing::{info, warn};
 
 use crate::folder;
+use crate::runs::Wake;
 use crate::tools::same_file;
-
-/// Wakes the window when a move is done.
-pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// What the system's trash is called here, as Explorer and Dolphin say.
 pub fn bin_name() -> &'static str {
@@ -354,6 +351,7 @@ fn has_bin(_path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     use super::*;

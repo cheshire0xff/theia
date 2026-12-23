@@ -23,7 +23,7 @@ use crate::remembered::{self, Remembered};
 use crate::session::SettingsTab;
 use crate::theme::{self, Accent, tone};
 use crate::tools::{self, Tool};
-use crate::widgets::{self, TabStyle};
+use crate::widgets::{self, TabStyle, text_width};
 
 /// The page's column at its widest.
 const MAX_WIDTH: f32 = 1120.0;
@@ -267,7 +267,7 @@ fn section_heading(
         tone::TEXT,
     );
     copy.is_some_and(|label| {
-        let button_width = text_width(ui, label, theme::text(theme::BODY)) + 16.0;
+        let button_width = text_width(ui, label, &theme::text(theme::BODY)) + 16.0;
         let button = Rect::from_min_max(pos2(line.right() - button_width, line.top()), line.max);
         widgets::text_button_in(
             ui,
@@ -302,8 +302,8 @@ fn about_row(ui: &mut Ui, accent: Accent, row: &Row, copied: bool, width: f32) -
     // Copy path keeps its width when it says "Copied".
     let buttons = row.folder.as_ref().map(|_| {
         (
-            text_width(ui, "Open folder", body.clone()) + 16.0,
-            (text_width(ui, "Copy path", body.clone()) + 16.0).max(84.0),
+            text_width(ui, "Open folder", &body) + 16.0,
+            (text_width(ui, "Copy path", &body) + 16.0).max(84.0),
         )
     });
     let buttons_width = buttons.map_or(0.0, |(open, copy)| open + 8.0 + copy + PAD);
@@ -485,9 +485,9 @@ fn file_row(ui: &mut Ui, frame: &mut Frame<'_>, width: f32) {
         .unwrap_or_else(|| "No config folder: the tools file can't be kept".to_owned());
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        let buttons = text_width(ui, "Edit tools file", theme::strong(theme::BODY))
+        let buttons = text_width(ui, "Edit tools file", &theme::strong(theme::BODY))
             + 32.0
-            + text_width(ui, explorer_label(), theme::text(theme::BODY))
+            + text_width(ui, explorer_label(), &theme::text(theme::BODY))
             + 32.0;
         let field_width = (width - buttons).max(160.0);
         let (rect, response) = ui.allocate_exact_size(vec2(field_width, 34.0), Sense::hover());
@@ -522,13 +522,6 @@ fn file_row(ui: &mut Ui, frame: &mut Frame<'_>, width: f32) {
             }
         }
     });
-}
-
-fn text_width(ui: &Ui, text: &str, font: egui::FontId) -> f32 {
-    ui.painter()
-        .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER)
-        .size()
-        .x
 }
 
 /// A warning with its icon, wrapped.
