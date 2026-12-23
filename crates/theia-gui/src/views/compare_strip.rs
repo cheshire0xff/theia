@@ -527,8 +527,9 @@ mod tests {
         window.settle();
         window.session.page = Page::Compare;
         comparison(&mut window).toggle_candidate(1);
-        let drawn = window.frame(Vec::new());
-        assert_eq!(drawn.preview(LAKES[1]).0.size(), SMALL);
+        let at_once = window.frame(Vec::new()).preview(LAKES[1]);
+        assert_eq!(at_once.0.height(), SMALL.y);
+        assert_eq!(at_once, window.settle().preview(LAKES[1]));
     }
 
     /// Opening and folding, the row never jumps and no preview passes
@@ -559,12 +560,19 @@ mod tests {
         window.press(Key::V);
         assert!(window.frame(Vec::new()).goes_on, "it opens");
         assert!(!window.settle().goes_on);
-        // One that comes on screen grows, and the ones after it make room.
-        let start = window.settle().preview(LAKES[5]).0.left();
+        // One that goes off the screen shrinks, and the ones after it close
+        // up by as much. How much depends on the caption, so on the font.
+        let width = |drawn: &Drawn| drawn.preview(LAKES[1]).0.width();
+        let left = |drawn: &Drawn| drawn.preview(LAKES[5]).0.left();
+        let start = window.settle();
         comparison(&mut window).toggle_candidate(1);
         let drawn = window.frame(Vec::new());
-        assert!(drawn.goes_on && drawn.preview(LAKES[5]).0.left() < start);
+        assert!(drawn.goes_on && left(&drawn) < left(&start));
         let end = window.settle();
-        assert!(!end.goes_on && end.preview(LAKES[5]).0.left() == start - 15.0);
+        assert!(!end.goes_on);
+        let shrunk = width(&start) - width(&end);
+        let moved = left(&start) - left(&end);
+        assert!(shrunk >= 5.0, "{shrunk}");
+        assert!((moved - shrunk).abs() <= 1.0, "{moved} for {shrunk}");
     }
 }
