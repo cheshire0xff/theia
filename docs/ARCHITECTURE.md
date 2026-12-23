@@ -431,6 +431,13 @@ Windows suggests. winit 0.30 nudges it elsewhere, which fights a drag, so
 `scale_change.rs` hooks the window's messages; the
 [README](../README.md) says more.
 
+On Windows the window stays hidden until its first frame is drawn (since
+2026-12-23). Windows would show it at once, and white, for the half
+second the graphics card takes to get ready. It asks a hidden window for
+no frames, so the app draws the first one by itself, then shows the
+window, even if that frame was skipped. WARP finishes a frame later than
+a graphics card, so there a short white flash is left.
+
 ### External Tools
 
 Built in step 8. A tool is a command line in `tools.toml`, in the config
