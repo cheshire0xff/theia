@@ -385,6 +385,10 @@ library tile. Anything more complex is a script the command runs.
   flags, and checks the output isn't the image. No shell runs a command,
   so a path with spaces, `'` or `&` stays one argument. It has no UI, so
   tests cover it all.
+* `launch.rs` starts what a menu or the dialog asks for, a tool or a
+  plugin (see below). It saves what the dialog chose for the next time and
+  starts the run, or has a notice say why it can't. It needs no window, so
+  its tests start real runs.
 * `runs.rs` starts a prepared tool in the image's folder and follows it on
   the tool threads above. Success is exit 0 with the output written: its
   size, modified time or change time differs from before the run. Stop
@@ -446,7 +450,9 @@ image, for trying settings. `temp_folder.rs` holds what that needs:
   the image's folder's name, then the file's path from the image's
   folder, as it would be next to the image, so Keep knows where each
   belongs. Images from two folders with the same name share one there:
-  see requirements.md's Known Gaps.
+  see requirements.md's Known Gaps. A run's `Destination` holds its file's
+  path and, in the temporary folder, where Keep moves it. No run starts
+  when either is the image itself.
 * **Remembered** in `plugins.toml`, as `write-to = 'temp'` in the
   plugin's or tool's section, saved with its settings when it runs.
 * **Which tools:** only one with a dialog, whose command writes through

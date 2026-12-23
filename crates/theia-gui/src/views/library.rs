@@ -20,6 +20,7 @@ use super::top_bar::{self, Tab};
 use super::{Action, Frame, Thumb, ThumbDraw};
 use crate::icons::Icon;
 use crate::inspect;
+use crate::launch::Target;
 use crate::library::{self, FolderTile, ImageFile, Kind, Place, Sort, TILE_WIDTHS};
 use crate::session::Missing;
 use crate::theme::{self, Accent, tone};
@@ -1310,7 +1311,7 @@ enum TileAction {
     /// Remove from Recent.
     ForgetRecent,
     /// One of Theia's plugins, or a tool.
-    Pick(super::tools::Entry),
+    Pick(Target),
     MoveToBin,
 }
 
@@ -1450,7 +1451,7 @@ fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
                 }
                 frame.library.forget_recent(tile.path());
             }
-            TileAction::Pick(entry) => super::tools::pick(frame, entry, tile.path().to_owned()),
+            TileAction::Pick(target) => super::tools::pick(frame, target, tile.path().to_owned()),
             TileAction::MoveToBin => {
                 if let Some(at) = tiles.position(tile.path()) {
                     focus_past(frame.library, tiles, at);
@@ -1753,21 +1754,21 @@ fn image_tile(
         }
         // Theia's plugins and the tools, as in the image view's ⋯ menu
         // (since 2026-12-06; the plugins since step 10b).
-        for (index, entry) in super::tools::entries(file).into_iter().enumerate() {
+        for (index, target) in super::tools::targets(file).into_iter().enumerate() {
             if index == 0 || index == crate::builtins::Plugin::ALL.len() {
                 menu_separator(ui);
             }
-            let name = super::tools::entry_name(file, entry);
+            let name = super::tools::row_name(file, target);
             let item = menu_item(ui, accent, &name, None, false);
             // A tool with a problem doesn't run; its tooltip says why.
-            let problem = match entry {
-                super::tools::Entry::Tool(tool) => file.tools[tool].problem.as_ref(),
-                super::tools::Entry::Plugin(_) => None,
+            let problem = match target {
+                Target::Tool(tool) => file.tools[tool].problem.as_ref(),
+                Target::Plugin(_) => None,
             };
             if let Some(problem) = problem {
                 item.on_hover_text(format!("Can't run: {problem}"));
             } else if item.clicked() {
-                action = Some(TileAction::Pick(entry));
+                action = Some(TileAction::Pick(target));
                 ui.close();
             }
         }

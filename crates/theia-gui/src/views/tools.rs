@@ -19,9 +19,10 @@ use super::{Action, Frame, dialog, recycle, top_bar};
 use crate::builtins::Plugin;
 use crate::folder;
 use crate::icons::Icon;
+use crate::launch::{Launch, Target};
 use crate::recycle::bin_name;
 use crate::runs::{End, Keep, Keeping, RunView};
-use crate::session::{Page, Target};
+use crate::session::Page;
 use crate::temp_folder::WriteTo;
 use crate::theme::{self, Accent, tone};
 use crate::tools::{self, Tool};
@@ -68,27 +69,19 @@ pub fn toggle_menu(ctx: &Context) {
     }
 }
 
-/// A plugin's or a tool's row, in the ⋯ menu and in the library's
-/// right-click menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Entry {
-    Plugin(Plugin),
-    /// A tool, by its place in the tools file.
-    Tool(usize),
-}
-
-/// The menus' rows in order: Theia's own plugins, then the tools, but for
-/// the lines of the Python plugins the built-in ones replace.
-pub fn entries(file: &tools::ToolsFile) -> Vec<Entry> {
+/// What the rows of the ⋯ menu and of the library's right-click menu
+/// stand for, in order: Theia's own plugins, then the tools, but for the
+/// lines of the Python plugins the built-in ones replace.
+pub fn targets(file: &tools::ToolsFile) -> Vec<Target> {
     Plugin::ALL
         .into_iter()
-        .map(Entry::Plugin)
+        .map(Target::Plugin)
         .chain(
             file.tools
                 .iter()
                 .enumerate()
                 .filter(|(_, tool)| tool.is_listed())
-                .map(|(index, _)| Entry::Tool(index)),
+                .map(|(index, _)| Target::Tool(index)),
         )
         .collect()
 }
@@ -96,21 +89,19 @@ pub fn entries(file: &tools::ToolsFile) -> Vec<Entry> {
 /// Do what a row does for `input`: a plugin, or a tool that asks for
 /// settings, opens the dialog; another tool runs. A tool with a problem
 /// does nothing; its row says why.
-pub fn pick(frame: &mut Frame<'_>, entry: Entry, input: PathBuf) {
-    match entry {
-        Entry::Plugin(plugin) => dialog::open(frame, Target::Plugin(plugin), input),
-        Entry::Tool(index) => match frame.tools.tools.get(index) {
-            Some(tool) if tool.can_run() && tool.asks() => {
-                dialog::open(frame, Target::Tool(index), input);
-            }
+pub fn pick(frame: &mut Frame<'_>, target: Target, input: PathBuf) {
+    match target {
+        Target::Plugin(_) => dialog::open(frame, target, input),
+        Target::Tool(index) => match frame.tools.tools.get(index) {
+            Some(tool) if tool.can_run() && tool.asks() => dialog::open(frame, target, input),
             // With no dialog there is no Write to: it writes where its
             // output says.
-            Some(tool) if tool.can_run() => frame.actions.push(Action::RunTool {
-                tool: index,
+            Some(tool) if tool.can_run() => frame.actions.push(Action::Run(Launch {
+                target,
                 input,
                 values: Default::default(),
                 write_to: WriteTo::Next,
-            }),
+            })),
             _ => {}
         },
     }
@@ -119,19 +110,19 @@ pub fn pick(frame: &mut Frame<'_>, entry: Entry, input: PathBuf) {
 /// The menu's row at `index` on the image view's image, as a click in the
 /// menu or its number key does.
 pub fn run(frame: &mut Frame<'_>, index: usize) {
-    if let Some(entry) = entries(frame.tools).get(index).copied()
+    if let Some(target) = targets(frame.tools).get(index).copied()
         && let Some(input) = frame.session.current()
     {
         let input = input.to_owned();
-        pick(frame, entry, input);
+        pick(frame, target, input);
     }
 }
 
 /// A row's name: "SDR JPEG…", or a tool's, with "…" when it asks first.
-pub fn entry_name(file: &tools::ToolsFile, entry: Entry) -> String {
-    match entry {
-        Entry::Plugin(plugin) => format!("{}…", plugin.name()),
-        Entry::Tool(index) => {
+pub fn row_name(file: &tools::ToolsFile, target: Target) -> String {
+    match target {
+        Target::Plugin(plugin) => format!("{}…", plugin.name()),
+        Target::Tool(index) => {
             let tool = &file.tools[index];
             if tool.asks() {
                 format!("{}…", tool.name)
@@ -245,8 +236,8 @@ fn tool_rows(ui: &mut Ui, frame: &mut Frame<'_>) {
     let accent = frame.accent;
     let file = frame.tools;
     let input = frame.session.current().map(Path::to_owned);
-    let entries = entries(file);
-    for (index, entry) in entries.iter().enumerate() {
+    let targets = targets(file);
+    for (index, target) in targets.iter().copied().enumerate() {
         if index == Plugin::ALL.len() {
             separator(ui);
             if let Some(problem) = &file.problem {
@@ -257,37 +248,26 @@ fn tool_rows(ui: &mut Ui, frame: &mut Frame<'_>) {
                 );
             }
         }
-        let clicked = match *entry {
-            Entry::Plugin(plugin) => {
-                let write_to = dialog::write_to(frame, Target::Plugin(plugin));
-                plugin_row(ui, accent, plugin, index, write_to).clicked()
-            }
-            Entry::Tool(tool) => {
-                let name = entry_name(file, *entry);
-                // Only a tool with a dialog has Write to.
-                let write_to = if file.tools[tool].asks() {
-                    dialog::write_to(frame, Target::Tool(tool))
-                } else {
-                    WriteTo::Next
-                };
-                tool_row(
-                    ui,
-                    accent,
-                    &file.tools[tool],
-                    &name,
-                    index,
-                    input.as_deref(),
-                    write_to,
-                )
-                .clicked()
-            }
+        let name = row_name(file, target);
+        let write_to = dialog::write_to(frame, target);
+        let row = match target {
+            Target::Plugin(plugin) => plugin_row(ui, accent, plugin, &name, index, write_to),
+            Target::Tool(tool) => tool_row(
+                ui,
+                accent,
+                &file.tools[tool],
+                &name,
+                index,
+                input.as_deref(),
+                write_to,
+            ),
         };
-        if clicked {
+        if row.clicked() {
             run(frame, index);
             ui.close();
         }
     }
-    if entries.len() == Plugin::ALL.len() {
+    if targets.len() == Plugin::ALL.len() {
         separator(ui);
         match &file.problem {
             Some(problem) => note(
@@ -380,6 +360,7 @@ fn plugin_row(
     ui: &mut Ui,
     accent: Accent,
     plugin: Plugin,
+    name: &str,
     index: usize,
     write_to: WriteTo,
 ) -> Response {
@@ -392,7 +373,7 @@ fn plugin_row(
         ui,
         accent,
         MenuRow {
-            name: &format!("{}…", plugin.name()),
+            name,
             under: &under,
             under_color: tone::MUTED,
             key: Some(key),
@@ -1475,6 +1456,14 @@ mod tests {
         crate::tools::ToolsFile::parse(&(1..=count).map(tool).collect::<String>())
     }
 
+    /// The plugin or tool the views asked to run.
+    fn launched(actions: &[Action]) -> Option<&Launch> {
+        actions.iter().find_map(|action| match action {
+            Action::Run(launch) => Some(launch),
+            _ => None,
+        })
+    }
+
     /// A right-click on the image opens the ⋯ menu at the pointer, in full
     /// screen too. Its first rows are for the image's file; each closes it,
     /// as the keys and a click elsewhere do.
@@ -1522,7 +1511,7 @@ mod tests {
             open(&mut views, &mut session);
             let actions = views.frame(&mut session, &tools, Some(Key::Num5));
             assert!(
-                matches!(actions[..], [Action::RunTool { tool: 1, .. }]),
+                matches!(&actions[..], [Action::Run(launch)] if launch.target == Target::Tool(1)),
                 "{actions:?}"
             );
             assert!(!menu_open(&views.ctx));
@@ -1691,20 +1680,9 @@ mod tests {
         session.page = Page::Image;
         let mut views = Views::new();
         let ran = |actions: &[Action]| {
-            actions.iter().find_map(|action| match action {
-                Action::RunTool {
-                    tool,
-                    input,
-                    values,
-                    ..
-                } => Some((*tool, input.clone(), values.clone())),
-                _ => None,
-            })
-        };
-        let plugin_ran = |actions: &[Action]| {
-            actions.iter().find_map(|action| match action {
-                Action::RunPlugin { plugin, values, .. } => Some((*plugin, values.clone())),
-                _ => None,
+            launched(actions).map(|launch| {
+                assert_eq!(launch.input, input);
+                (launch.target, launch.values.clone())
             })
         };
         // Icons load in the first frames.
@@ -1719,7 +1697,7 @@ mod tests {
 
         views.frame(&mut session, &tools, Some(Key::T));
         let actions = views.frame(&mut session, &tools, Some(Key::Num5));
-        assert_eq!(ran(&actions), Some((2, input.clone(), Default::default())));
+        assert_eq!(ran(&actions), Some((Target::Tool(2), Default::default())));
         assert!(!Popup::is_id_open(&views.ctx, menu_id()));
 
         // 1: SDR JPEG's dialog, at its defaults; Enter converts.
@@ -1730,11 +1708,12 @@ mod tests {
         assert_eq!(dialog.input, input);
         views.frame(&mut session, &tools, None);
         let actions = views.frame(&mut session, &tools, Some(Key::Enter));
-        let (plugin, values) = plugin_ran(&actions).expect("it converts");
-        assert_eq!(plugin, Plugin::SdrJpeg);
         assert_eq!(
-            values,
-            theia_plugins::sdr_jpeg::Settings::default().values()
+            ran(&actions),
+            Some((
+                Target::Plugin(Plugin::SdrJpeg),
+                theia_plugins::sdr_jpeg::Settings::default().values()
+            ))
         );
         assert!(session.dialog.is_none());
 
@@ -1754,9 +1733,9 @@ mod tests {
         views.frame(&mut session, &tools, None);
         let actions = views.frame(&mut session, &tools, Some(Key::Enter));
         assert_eq!(
-            plugin_ran(&actions),
+            ran(&actions),
             Some((
-                Plugin::UltraHdr,
+                Target::Plugin(Plugin::UltraHdr),
                 theia_plugins::ultra_hdr::Settings::default().values()
             ))
         );
@@ -1772,9 +1751,9 @@ mod tests {
         views.frame(&mut session, &tools, None);
         let actions = views.frame(&mut session, &tools, Some(Key::Enter));
         assert_eq!(
-            plugin_ran(&actions),
+            ran(&actions),
             Some((
-                Plugin::SdrToHdr,
+                Target::Plugin(Plugin::SdrToHdr),
                 theia_plugins::sdr_to_hdr::Settings::default().values()
             ))
         );
@@ -1791,8 +1770,7 @@ mod tests {
         assert_eq!(
             ran(&actions),
             Some((
-                3,
-                input.clone(),
+                Target::Tool(3),
                 theia_plugins::Values::from([("scale".to_owned(), 2)])
             ))
         );
@@ -1849,18 +1827,9 @@ mod tests {
         assert_eq!(dialog.values["quality"], 8, "80s is no value");
         views.events(&mut session, &tools, vec![press(Key::Backspace)]);
         let actions = views.frame(&mut session, &tools, Some(Key::Enter));
-        let values = actions
-            .iter()
-            .find_map(|action| match action {
-                Action::RunPlugin {
-                    plugin: Plugin::SdrJpeg,
-                    values,
-                    ..
-                } => Some(values.clone()),
-                _ => None,
-            })
-            .expect("Enter converts");
-        assert_eq!(values["quality"], 80);
+        let launch = launched(&actions).expect("Enter converts");
+        assert_eq!(launch.target, Target::Plugin(Plugin::SdrJpeg));
+        assert_eq!(launch.values["quality"], 80);
         // Out of the dialog, S is SDR preview again.
         views.frame(&mut session, &tools, Some(Key::S));
         assert!(session.viewing.sdr_preview);
@@ -1897,14 +1866,7 @@ mod tests {
             &Default::default(),
             &[(WriteTo::KEY, "temp")],
         );
-        let written_to = |actions: &[Action]| {
-            actions.iter().find_map(|action| match action {
-                Action::RunPlugin { write_to, .. } | Action::RunTool { write_to, .. } => {
-                    Some(*write_to)
-                }
-                _ => None,
-            })
-        };
+        let written_to = |actions: &[Action]| launched(actions).map(|launch| launch.write_to);
         views.frame(&mut session, &tools, None);
         views.frame(&mut session, &tools, None);
 

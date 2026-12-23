@@ -27,9 +27,10 @@ use super::{Action, Frame};
 use crate::builtins;
 use crate::folder;
 use crate::icons::Icon;
+use crate::launch::{Launch, Target};
 use crate::remembered;
-use crate::session::{Dialog, Target};
-use crate::temp_folder::{self, WriteTo};
+use crate::session::Dialog;
+use crate::temp_folder::{self, Destination, WriteTo};
 use crate::theme::{self, Accent, tone};
 use crate::tools;
 use crate::widgets;
@@ -62,12 +63,12 @@ pub fn open(frame: &mut Frame<'_>, target: Target, input: PathBuf) {
 
 /// Where the plugin or tool of `target` writes, as its dialog last chose:
 /// next to the image unless it was the temporary folder. A tool that can't
-/// write there writes next to the image.
+/// write there, or has no dialog, writes next to the image.
 pub fn write_to(frame: &Frame<'_>, target: Target) -> WriteTo {
     let section = match target {
         Target::Plugin(plugin) => plugin.command().to_owned(),
         Target::Tool(index) => match frame.tools.tools.get(index) {
-            Some(tool) if tools::temp_blocked(tool).is_none() => {
+            Some(tool) if tool.asks() && tools::temp_blocked(tool).is_none() => {
                 remembered::tool_section(&tool.name)
             }
             _ => return WriteTo::Next,
@@ -185,20 +186,12 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>, held: Vec<Event>) {
     }
     if run && shown.blocked.is_none() {
         commit(&mut dialog, &shown.page);
-        frame.actions.push(match dialog.target {
-            Target::Plugin(plugin) => Action::RunPlugin {
-                plugin,
-                input: dialog.input.clone(),
-                values: shown_values(&dialog, &shown.page),
-                write_to: dialog.write_to,
-            },
-            Target::Tool(tool) => Action::RunTool {
-                tool,
-                input: dialog.input.clone(),
-                values: shown_values(&dialog, &shown.page),
-                write_to: dialog.write_to,
-            },
-        });
+        frame.actions.push(Action::Run(Launch {
+            target: dialog.target,
+            values: shown_values(&dialog, &shown.page),
+            input: dialog.input,
+            write_to: dialog.write_to,
+        }));
         return;
     }
     frame.session.dialog = Some(dialog);
@@ -485,8 +478,8 @@ fn next_output(frame: &Frame<'_>, dialog: &Dialog, shown: &Shown) -> NextOutput 
 
 /// The temporary folder, when the dialog writes there.
 fn temp_root<'a>(frame: &'a Frame<'_>, dialog: &Dialog, shown: &Shown) -> Option<&'a Path> {
-    (dialog.write_to == WriteTo::Temp && shown.temp_blocked.is_none())
-        .then_some(frame.about.temp_folder.as_path())
+    let temp = dialog.write_to.temp(&frame.about.temp_folder);
+    temp.filter(|_| shown.temp_blocked.is_none())
 }
 
 /// Write to: next to the image or the temporary folder, in the style of
@@ -605,12 +598,8 @@ fn output_box(
     inner: f32,
 ) {
     let temp = temp_root(frame, dialog, shown);
-    let output = next.map(|next| {
-        next.map(|next| match temp {
-            Some(root) => temp_folder::redirect(root, &next, &dialog.input),
-            None => next,
-        })
-    });
+    let output =
+        next.map(|next| next.map(|next| Destination::new(next, temp, &dialog.input).output));
     Panel::NONE
         .fill(tone::PANEL)
         .corner_radius(CornerRadius::same(4))

@@ -1223,18 +1223,16 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         target,
         input: input.clone(),
         values: match target {
-            crate::session::Target::Plugin(plugin) => {
-                plugin.start(&crate::remembered::Remembered::default())
-            }
-            crate::session::Target::Tool(_) => tool_defaults.clone(),
+            Target::Plugin(plugin) => plugin.start(&crate::remembered::Remembered::default()),
+            Target::Tool(_) => tool_defaults.clone(),
         },
         texts: Default::default(),
         copied: false,
         write_to: crate::temp_folder::WriteTo::Next,
     };
     use crate::builtins::Plugin;
-    use crate::session::Target;
-    use crate::temp_folder::WriteTo;
+    use crate::launch::Target;
+    use crate::temp_folder::{Destination, WriteTo};
     session.dialog = Some(dialog(Target::Plugin(Plugin::SdrJpeg)));
     shooter.shoot("plugin-sdr-jpeg", &mut session, size, 1.0, Vec::new());
     // Write to (approved on 2026-12-22): the temporary folder.
@@ -1324,7 +1322,8 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
     let trial = folder
         .join("conversions-sdr-jpeg")
         .join(format!("{stem} q95 white203 peak800.jpg"));
-    let in_temp = crate::temp_folder::redirect(&shooter.about.temp_folder, &trial, &input);
+    let temp = Some(shooter.about.temp_folder.as_path());
+    let in_temp = Destination::new(trial.clone(), temp, &input).output;
     let keep = |state| crate::runs::Keep {
         files: vec![crate::temp_folder::Move {
             from: in_temp.clone(),

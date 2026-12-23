@@ -17,6 +17,7 @@ mod icons;
 mod indexer;
 mod inspect;
 mod instance;
+mod launch;
 mod library;
 mod loader;
 mod recycle;

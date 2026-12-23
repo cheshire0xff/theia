@@ -24,6 +24,8 @@ use std::time::SystemTime;
 
 use theia_plugins::{Setting, Values};
 
+use crate::temp_folder::Destination;
+
 /// The tools file's name, in the config folder next to `library.txt`.
 pub const FILE_NAME: &str = "tools.toml";
 
@@ -540,21 +542,22 @@ fn check(command: &str, output: Option<&str>, settings: &[Setting]) -> Result<()
         }
     }
     let program = &words[0];
-    if placeholders(program, &keys).is_ok_and(|found| found.is_empty())
-        && find_program(program).is_none()
-    {
-        return Err(not_found(program));
+    if placeholders(program, &keys).is_ok_and(|found| found.is_empty()) {
+        program_path(program)?;
     }
     Ok(())
 }
 
-/// What Settings and the run say about a program that isn't there.
-fn not_found(program: &str) -> String {
-    if Path::new(program).components().count() > 1 {
-        format!("Not found: {program}")
-    } else {
-        format!("Not found: {program} isn't on PATH. Give its full path.")
-    }
+/// A command's program by its full path, or what Settings and the run say
+/// when it isn't there.
+fn program_path(program: &str) -> Result<PathBuf, String> {
+    find_program(program).ok_or_else(|| {
+        if Path::new(program).components().count() > 1 {
+            format!("Not found: {program}")
+        } else {
+            format!("Not found: {program} isn't on PATH. Give its full path.")
+        }
+    })
 }
 
 /// Why a command can't be split.
@@ -875,10 +878,8 @@ pub struct Prepared {
     pub program: PathBuf,
     pub args: Vec<OsString>,
     pub input: PathBuf,
-    pub output: Option<PathBuf>,
-    /// For an output in the temporary folder: where it would have gone,
-    /// next to the image, and where Keep moves it.
-    pub keep_to: Option<PathBuf>,
+    /// Where it writes, for a tool that names its output.
+    pub destination: Option<Destination>,
     pub detached: bool,
 }
 
@@ -925,7 +926,7 @@ pub struct Preview {
 
 /// The tool's settings at `chosen`, each kept in its range, or at its
 /// default where `chosen` has none. Keys it doesn't ask for are left out.
-pub fn values_for(tool: &Tool, chosen: &Values) -> Values {
+fn values_for(tool: &Tool, chosen: &Values) -> Values {
     tool.page().start(|key| chosen.get(key).copied())
 }
 
@@ -973,12 +974,38 @@ pub fn output_for(tool: &Tool, input: &Path, chosen: &Values) -> Result<Option<P
     Ok(Some(normalize(Path::new(&filled), input.parent())))
 }
 
-/// The tool for `input` at the settings `chosen`: its program found, its
-/// words filled in, its settings' flags added, and its output checked.
-/// With `temp`, the temporary folder, its output goes there instead, as
-/// [`crate::temp_folder::redirect`] places it, when the tool can write
-/// there ([`temp_blocked`]). It refuses to run when the output, or where
-/// Keep would move it, is the image itself.
+/// The words of the tool's command for `input`, its program first, each
+/// with whether it was filled in. The flags its settings add come last, and
+/// count as filled in, as a placeholder does.
+fn filled_words(
+    tool: &Tool,
+    input: &Path,
+    output: Option<&Path>,
+    chosen: &Values,
+) -> Result<Vec<(OsString, bool)>, String> {
+    let plugins = plugins_folder();
+    let values = values_for(tool, chosen);
+    let paths = Paths {
+        input,
+        output,
+        plugins: plugins.as_deref(),
+        values: &values,
+    };
+    let words = split(&tool.command).map_err(|error| error.to_string())?;
+    let mut filled = Vec::with_capacity(words.len());
+    for word in &words {
+        filled.push(fill(word, paths).map_err(|error| error.to_string())?);
+    }
+    let flags = added_flags(tool, &values);
+    filled.extend(flags.into_iter().map(|flag| (OsString::from(flag), true)));
+    Ok(filled)
+}
+
+/// The tool for `input` at the settings `chosen`: its command filled in,
+/// its program found and its output checked. With `temp`, the temporary
+/// folder, its output goes there instead, when the tool can write there
+/// ([`temp_blocked`]). It refuses to run when the output, or where Keep
+/// would move it, is the image itself.
 pub fn prepare(
     tool: &Tool,
     input: &Path,
@@ -988,80 +1015,40 @@ pub fn prepare(
     if let Some(problem) = &tool.problem {
         return Err(problem.clone());
     }
-    let next = output_for(tool, input, chosen)?;
-    let (output, keep_to) = match (temp.filter(|_| temp_blocked(tool).is_none()), next) {
-        (Some(root), Some(next)) => (
-            Some(crate::temp_folder::redirect(root, &next, input)),
-            Some(next),
-        ),
-        (_, next) => (next, None),
-    };
-    if let Some(path) = output
-        .iter()
-        .chain(&keep_to)
-        .find(|path| same_file(path, input))
-    {
+    let temp = temp.filter(|_| temp_blocked(tool).is_none());
+    let destination =
+        output_for(tool, input, chosen)?.map(|next| Destination::new(next, temp, input));
+    if let Some(path) = destination.as_ref().and_then(|to| to.over_image(input)) {
         return Err(format!(
             "Its output is the image itself, {}. Theia never lets a tool write over it.",
             path.display()
         ));
     }
-    let plugins = plugins_folder();
-    let values = values_for(tool, chosen);
-    let paths = Paths {
-        input,
-        output: output.as_deref(),
-        plugins: plugins.as_deref(),
-        values: &values,
-    };
-    let words = split(&tool.command).map_err(|error| error.to_string())?;
-    let mut filled = Vec::with_capacity(words.len());
-    for word in &words {
-        filled.push(fill(word, paths).map_err(|error| error.to_string())?.0);
-    }
-    filled.extend(added_flags(tool, &values).into_iter().map(OsString::from));
-    let program_word = filled.remove(0);
-    let program_text = program_word.to_string_lossy();
-    let program = find_program(&program_text).ok_or_else(|| not_found(&program_text))?;
+    let output = destination.as_ref().map(|to| to.output.as_path());
+    let mut args = filled_words(tool, input, output, chosen)?;
+    let (program, _) = args.remove(0);
     Ok(Prepared {
         name: tool.name.clone(),
-        program,
-        args: filled,
+        program: program_path(&program.to_string_lossy())?,
+        args: args.into_iter().map(|(arg, _)| arg).collect(),
         input: input.to_owned(),
-        output,
-        keep_to,
+        destination,
         detached: tool.detached,
     })
 }
 
 /// What the tool's command becomes for `input`, at the settings `chosen`,
-/// for Settings. The flags its settings add are filled in, as a
-/// placeholder is.
+/// for Settings.
 pub fn preview(tool: &Tool, input: &Path, chosen: &Values) -> Result<Preview, String> {
     let output = output_for(tool, input, chosen)?;
-    let plugins = plugins_folder();
-    let values = values_for(tool, chosen);
-    let paths = Paths {
-        input,
-        output: output.as_deref(),
-        plugins: plugins.as_deref(),
-        values: &values,
-    };
-    let words = split(&tool.command).map_err(|error| error.to_string())?;
-    let mut args = Vec::with_capacity(words.len());
-    for word in &words {
-        let (text, any) = fill(word, paths).map_err(|error| error.to_string())?;
-        args.push((text.to_string_lossy().into_owned(), any));
-    }
-    args.extend(
-        added_flags(tool, &values)
-            .into_iter()
-            .map(|flag| (flag, true)),
-    );
+    let mut args = filled_words(tool, input, output.as_deref(), chosen)?;
     let (program, _) = args.remove(0);
     Ok(Preview {
-        program: find_program(&program).ok_or_else(|| not_found(&program)),
-        args,
+        program: program_path(&program.to_string_lossy()),
+        args: args
+            .into_iter()
+            .map(|(arg, filled)| (arg.to_string_lossy().into_owned(), filled))
+            .collect(),
         output,
     })
 }
@@ -1440,18 +1427,19 @@ max = 10
         // Out of range is kept in range; missing is the default.
         let chosen = Values::from([("scale".to_owned(), 9)]);
         let prepared = prepare(upscale, &input, &chosen, None).unwrap();
-        assert_eq!(
-            prepared.output.as_deref().unwrap().file_name().unwrap(),
-            "a x4.png"
-        );
-        assert_eq!(prepared.keep_to, None);
+        let next = prepared.destination.clone().unwrap();
+        assert_eq!(next.output.file_name().unwrap(), "a x4.png");
+        assert_eq!(next.keep_to, None);
         // In the temporary folder, under the image's folder's name; Keep
         // moves it to where it would have been.
         let root = std::path::absolute(Path::new("temp").join("Theia")).unwrap();
         let trial = prepare(upscale, &input, &chosen, Some(&root)).unwrap();
         let trial_output = root.join("shots").join("upscaled").join("a x4.png");
-        assert_eq!(trial.output.as_deref(), Some(trial_output.as_path()));
-        assert_eq!(trial.keep_to, prepared.output);
+        let expected = Destination {
+            output: trial_output.clone(),
+            keep_to: Some(next.output),
+        };
+        assert_eq!(trial.destination, Some(expected));
         // The command's ${output}, after ${input}, --model and m.
         assert_eq!(Path::new(&trial.args[3]), trial_output);
         let args: Vec<String> = prepared

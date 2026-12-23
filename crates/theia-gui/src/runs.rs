@@ -41,7 +41,7 @@ use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
 use crate::folder::file_name;
-use crate::temp_folder::{self, Move};
+use crate::temp_folder::{self, Destination, Move};
 use crate::tools::Prepared;
 
 /// How often a run checks whether its tool has ended, and wakes the window
@@ -156,20 +156,18 @@ struct Shared {
 }
 
 impl Shared {
-    /// The state of a run that starts, writing `output`. `keep_to` is
-    /// where Keep moves that, when it is in the temporary folder.
-    fn starting(output: Option<&Path>, keep_to: Option<&Path>) -> Self {
+    /// The state of a run that starts, writing to `destination`.
+    fn starting(destination: Option<&Destination>) -> Self {
+        let keep = destination.and_then(|destination| {
+            Some(Move {
+                from: destination.output.clone(),
+                to: destination.keep_to.clone()?,
+                replaces: true,
+                done: false,
+            })
+        });
         Self {
-            moves: output
-                .zip(keep_to)
-                .map(|(from, to)| Move {
-                    from: from.to_owned(),
-                    to: to.to_owned(),
-                    replaces: true,
-                    done: false,
-                })
-                .into_iter()
-                .collect(),
+            moves: keep.into_iter().collect(),
             ..Self::default()
         }
     }
@@ -270,15 +268,13 @@ impl Runs {
         }
         let id = self.next_id;
         self.next_id += 1;
-        let shared = Arc::new(Mutex::new(Shared::starting(
-            prepared.output.as_deref(),
-            prepared.keep_to.as_deref(),
-        )));
+        let destination = prepared.destination.as_ref();
+        let shared = Arc::new(Mutex::new(Shared::starting(destination)));
         let run = Run {
             id,
             name: prepared.name.clone(),
             input: prepared.input.clone(),
-            output: prepared.output.clone(),
+            output: destination.map(|destination| destination.output.clone()),
             started: Instant::now(),
             shared: Arc::clone(&shared),
             told: false,
@@ -314,29 +310,24 @@ impl Runs {
         });
     }
 
-    /// Run a built-in plugin's `work` on `input`, which writes `output`.
-    /// Its notice follows it as a tool's does. `keep_to` is where Keep
-    /// moves an output in the temporary folder.
+    /// Run a built-in plugin's `work` on `input`, which writes to
+    /// `destination`. Its notice follows it as a tool's does.
     pub fn start_built_in(
         &mut self,
         name: &str,
         input: &Path,
-        output: PathBuf,
-        keep_to: Option<PathBuf>,
+        destination: Destination,
         work: Work,
     ) {
         let id = self.next_id;
         self.next_id += 1;
-        let shared = Arc::new(Mutex::new(Shared::starting(
-            Some(&output),
-            keep_to.as_deref(),
-        )));
+        let shared = Arc::new(Mutex::new(Shared::starting(Some(&destination))));
         let stop = Arc::new(AtomicBool::new(false));
         let run = Run {
             id,
             name: name.to_owned(),
             input: input.to_owned(),
-            output: Some(output),
+            output: Some(destination.output),
             started: Instant::now(),
             shared: Arc::clone(&shared),
             told: false,
@@ -657,7 +648,9 @@ fn start_run(
     shared: Arc<Mutex<Shared>>,
     wake: Wake,
 ) -> Result<(), String> {
-    if let Some(folder) = prepared.output.as_deref().and_then(Path::parent)
+    let destination = prepared.destination.clone();
+    let output = destination.as_ref().map(|to| to.output.as_path());
+    if let Some(folder) = output.and_then(Path::parent)
         && let Err(error) = std::fs::create_dir_all(folder)
     {
         return Err(format!(
@@ -666,7 +659,7 @@ fn start_run(
         ));
     }
     // An output an earlier run left must change to count as written.
-    let before = prepared.output.as_deref().and_then(Stamp::of);
+    let before = output.and_then(Stamp::of);
     let mut command = command(prepared);
     let result = ResultFile::make();
     if let Some(result) = &result {
@@ -714,14 +707,12 @@ fn start_run(
             .spawn(move || read_lines(stream, &shared, is_error))
             .map_err(|error| format!("Couldn't start reading its output: {error}"))?;
     }
-    let output = prepared.output.clone();
-    let keep_to = prepared.keep_to.clone();
     let input = prepared.input.clone();
     let name = prepared.name.clone();
     std::thread::Builder::new()
         .name("theia-tool-wait".to_owned())
         .spawn(move || {
-            let expected = output.as_deref().map(|output| (output, before));
+            let expected = destination.as_ref().map(|to| (to.output.as_path(), before));
             let mut end = wait(&mut child, &tree, &shared, &wake, expected);
             let reported = result
                 .map(|result| result.take(input.parent()))
@@ -730,11 +721,9 @@ fn start_run(
                 end = reported_end(end, &reported, &input);
             }
             // Keep moves what the tool said it wrote, in place of its output.
-            let moves = output
-                .as_deref()
-                .zip(keep_to.as_deref())
+            let moves = destination
                 .filter(|_| !reported.is_empty())
-                .map(|(output, next)| temp_folder::moves(output, next, &reported));
+                .and_then(|to| Some(temp_folder::moves(&to.output, &to.keep_to?, &reported)));
             info!(tool = %name, ?end, ?reported, "ended");
             let mut state = lock(&shared);
             // The notice shows this until it is closed; the log keeps it.
@@ -1278,9 +1267,24 @@ mod tests {
             program: crate::tools::find_program(program).unwrap(),
             args: vec![OsString::from(flag), OsString::from(script)],
             input: std::env::temp_dir().join("theia-tests-input.png"),
-            output,
-            keep_to: None,
+            destination: output.as_deref().map(beside),
             detached: false,
+        }
+    }
+
+    /// An output next to the image.
+    fn beside(output: &Path) -> Destination {
+        Destination {
+            output: output.to_owned(),
+            keep_to: None,
+        }
+    }
+
+    /// An output in the temporary folder, which Keep moves to `keep_to`.
+    fn in_temp(output: &Path, keep_to: &Path) -> Destination {
+        Destination {
+            output: output.to_owned(),
+            keep_to: Some(keep_to.to_owned()),
         }
     }
 
@@ -1331,8 +1335,7 @@ mod tests {
         runs.start_built_in(
             "SDR JPEG",
             &input,
-            output.clone(),
-            None,
+            beside(&output),
             Box::new(move |job| {
                 job.say("Tone mapping");
                 std::fs::write(&written, b"jpeg").unwrap();
@@ -1351,8 +1354,7 @@ mod tests {
         runs.start_built_in(
             "SDR JPEG",
             &input,
-            output.clone(),
-            None,
+            beside(&output),
             Box::new(|job| {
                 loop {
                     job.check()?;
@@ -1368,8 +1370,7 @@ mod tests {
         runs.start_built_in(
             "Ultra HDR",
             &input,
-            output.clone(),
-            None,
+            beside(&output),
             Box::new(|_| {
                 Err(theia_plugins::Error::Write(
                     "Couldn't write the file: no space left".to_owned(),
@@ -1387,8 +1388,7 @@ mod tests {
         runs.start_built_in(
             "SDR JPEG",
             &input,
-            output.clone(),
-            None,
+            beside(&output),
             Box::new(|_| Err(theia_plugins::Error::NotHdr)),
         );
         let id = runs.views().last().unwrap().id;
@@ -1401,8 +1401,7 @@ mod tests {
         runs.start_built_in(
             "SDR to HDR",
             &input,
-            output.clone(),
-            None,
+            beside(&output),
             Box::new(|_| Err(theia_plugins::Error::NotSdr)),
         );
         let id = runs.views().last().unwrap().id;
@@ -1451,8 +1450,7 @@ mod tests {
         runs.start_built_in(
             "SDR JPEG",
             &input,
-            trial.clone(),
-            Some(kept.clone()),
+            in_temp(&trial, &kept),
             Box::new(move |_| {
                 std::fs::create_dir_all(written.parent().unwrap()).unwrap();
                 std::fs::write(&written, b"jpeg").unwrap();
@@ -1494,8 +1492,7 @@ mod tests {
         runs.start_built_in(
             "SDR JPEG",
             &input,
-            trial.clone(),
-            Some(kept.clone()),
+            in_temp(&trial, &kept),
             Box::new(|_| Ok(())),
         );
         let id = runs.views().last().unwrap().id;
@@ -1505,7 +1502,7 @@ mod tests {
         assert!(runs.take_kept().is_empty());
 
         // A run next to the image has no Keep.
-        runs.start_built_in("SDR JPEG", &input, kept.clone(), None, Box::new(|_| Ok(())));
+        runs.start_built_in("SDR JPEG", &input, beside(&kept), Box::new(|_| Ok(())));
         let id = runs.views().last().unwrap().id;
         assert_eq!(end_of(&runs, id).keep, None);
         let _ = std::fs::remove_dir_all(&folder);
@@ -1532,8 +1529,7 @@ mod tests {
         runs.start_built_in(
             "SDR JPEG",
             &input,
-            trial.clone(),
-            Some(kept.clone()),
+            in_temp(&trial, &kept),
             Box::new(move |_| {
                 std::fs::create_dir_all(written.parent().unwrap()).unwrap();
                 std::fs::write(&written, b"jpeg").unwrap();
@@ -1581,11 +1577,8 @@ mod tests {
             &mut runs,
             Prepared {
                 input: input.clone(),
-                keep_to: Some(place.join("shot.avif")),
-                ..prepared(
-                    &reporting(&folder, Some(&written), &written),
-                    Some(sent.join("shot.avif")),
-                )
+                destination: Some(in_temp(&sent.join("shot.avif"), &place.join("shot.avif"))),
+                ..prepared(&reporting(&folder, Some(&written), &written), None)
             },
         );
         assert_eq!(view.end, Some(End::Done), "{:?}", runs.printed(view.id));
@@ -1604,11 +1597,8 @@ mod tests {
         let view = run_to_end(
             &mut runs,
             Prepared {
-                keep_to: Some(place.join("shot.avif")),
-                ..prepared(
-                    &reporting(&folder, Some(&elsewhere), &elsewhere),
-                    Some(sent.join("shot.avif")),
-                )
+                destination: Some(in_temp(&sent.join("shot.avif"), &place.join("shot.avif"))),
+                ..prepared(&reporting(&folder, Some(&elsewhere), &elsewhere), None)
             },
         );
         assert_eq!(view.end, Some(End::Done), "{:?}", runs.printed(view.id));
@@ -1676,11 +1666,8 @@ mod tests {
                 &mut runs,
                 Prepared {
                     input: input.clone(),
-                    keep_to: Some(place.join("shot.avif")),
-                    ..prepared(
-                        &reporting(&folder, Some(&written), &written),
-                        Some(sent.join("shot.avif")),
-                    )
+                    destination: Some(in_temp(&sent.join("shot.avif"), &place.join("shot.avif"))),
+                    ..prepared(&reporting(&folder, Some(&written), &written), None)
                 },
             );
             assert_eq!(view.end, Some(End::Done), "{:?}", runs.printed(view.id));
@@ -1722,8 +1709,7 @@ mod tests {
         runs.start_built_in(
             "Tiles",
             &folder.join("shot.jxr"),
-            files[0].from.clone(),
-            Some(files[0].to.clone()),
+            in_temp(&files[0].from, &files[0].to),
             Box::new(|_| Ok(())),
         );
         let id = runs.views()[0].id;

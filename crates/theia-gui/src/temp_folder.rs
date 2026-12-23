@@ -54,6 +54,11 @@ impl WriteTo {
             Self::Temp => "temp",
         }
     }
+
+    /// The temporary folder at `root`, when the file goes there.
+    pub fn temp(self, root: &Path) -> Option<&Path> {
+        (self == Self::Temp).then_some(root)
+    }
 }
 
 /// Theia's folder in the system's temporary folder: `%TEMP%\Theia` on
@@ -62,13 +67,48 @@ pub fn root() -> PathBuf {
     std::env::temp_dir().join(if cfg!(windows) { "Theia" } else { "theia" })
 }
 
+/// Where a run writes its file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Destination {
+    pub output: PathBuf,
+    /// For an output in the temporary folder: where it would have gone,
+    /// next to the image, and where Keep moves it.
+    pub keep_to: Option<PathBuf>,
+}
+
+impl Destination {
+    /// For a run on `input` whose file is `next` next to the image: there,
+    /// or with `temp`, the temporary folder, where it goes in that.
+    pub fn new(next: PathBuf, temp: Option<&Path>, input: &Path) -> Self {
+        match temp {
+            Some(root) => Self {
+                output: redirect(root, &next, input),
+                keep_to: Some(next),
+            },
+            None => Self {
+                output: next,
+                keep_to: None,
+            },
+        }
+    }
+
+    /// The image itself, where the run or Keep would write over it: then
+    /// the run must not start.
+    pub fn over_image(&self, input: &Path) -> Option<&Path> {
+        std::iter::once(&self.output)
+            .chain(&self.keep_to)
+            .map(PathBuf::as_path)
+            .find(|path| same_file(path, input))
+    }
+}
+
 /// Where a run on `input` writes in the temporary folder at `root`, in
 /// place of `output` next to the image: under the image's folder's name,
 /// so images of the same name from folders with different names don't
 /// meet, the same path as from the image's folder. Two folders with the
 /// same name share one (requirements.md, Known Gaps). An output outside
 /// the image's folder keeps its own folder's name and its file name.
-pub fn redirect(root: &Path, output: &Path, input: &Path) -> PathBuf {
+fn redirect(root: &Path, output: &Path, input: &Path) -> PathBuf {
     let base = input.parent();
     let mut path = root.to_owned();
     if let Some(name) = base.and_then(Path::file_name) {
@@ -503,6 +543,28 @@ mod tests {
                 .join("upscaled")
                 .join("shot.png")
         );
+    }
+
+    /// A run writes next to the image, or into the temporary folder, from
+    /// where Keep moves its file. Either way it says when that would be over
+    /// the image.
+    #[test]
+    fn a_destination_says_when_it_is_the_image() {
+        let root = Path::new("temp").join("Theia");
+        let input = Path::new("shots").join("Game").join("shot.png");
+        let next = Path::new("shots").join("Game").join("out").join("shot.png");
+        let trial = root.join("Game").join("out").join("shot.png");
+        let beside = Destination::new(next.clone(), None, &input);
+        assert_eq!((&beside.output, &beside.keep_to), (&next, &None));
+        assert_eq!(beside.over_image(&input), None);
+        let sent = Destination::new(next.clone(), Some(&root), &input);
+        assert_eq!((&sent.output, &sent.keep_to), (&trial, &Some(next)));
+        assert_eq!(sent.over_image(&input), None);
+
+        for temp in [None, Some(root.as_path())] {
+            let over = Destination::new(input.clone(), temp, &input);
+            assert_eq!(over.over_image(&input), Some(input.as_path()));
+        }
     }
 
     /// A tool can name its files itself: each goes to the place its folder

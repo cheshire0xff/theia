@@ -28,7 +28,6 @@ use winit::window::{Fullscreen, WindowAttributes, WindowId};
 
 use crate::about::{self, About, Build, Reporter};
 use crate::app_icon;
-use crate::builtins::Plugin;
 use crate::compare::{self, Alignment};
 use crate::display_info::{DisplayInfo, DisplayReader};
 use crate::front;
@@ -43,7 +42,7 @@ use crate::repaint_loop::{self, RepaintLoop};
 use crate::runs::Runs;
 use crate::scale_change;
 use crate::session::{Page, Session, SettingsTab};
-use crate::temp_folder::{self, WriteTo};
+use crate::temp_folder;
 use crate::theme::{self, Accent, tone};
 use crate::thumbs::{self, Cache, Entry, Facts, Stamp};
 use crate::timings::{self, FrameParts, Timings};
@@ -1411,37 +1410,12 @@ impl Running {
                     .set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
             }
             Action::ShowInExplorer(paths) => reveal::show_in_file_manager(paths),
-            Action::RunTool {
-                tool,
-                input,
-                values,
-                write_to,
-            } => {
-                if let Some(tool) = self.tools.tools.get(tool) {
-                    if tool.asks() {
-                        let values = tools::values_for(tool, &values);
-                        self.remembered.save(
-                            &remembered::tool_section(&tool.name),
-                            &values,
-                            &[(WriteTo::KEY, write_to.text())],
-                        );
-                    }
-                    // Only a tool with a dialog can be sent to the
-                    // temporary folder.
-                    let temp = (write_to == WriteTo::Temp && tool.asks())
-                        .then_some(self.about.temp_folder.as_path());
-                    match tools::prepare(tool, &input, &values, temp) {
-                        Ok(prepared) => self.runs.start(prepared),
-                        Err(why) => self.runs.not_started(&tool.name, &input, why),
-                    }
-                }
-            }
-            Action::RunPlugin {
-                plugin,
-                input,
-                values,
-                write_to,
-            } => self.run_plugin(plugin, &input, &values, write_to),
+            Action::Run(launch) => launch.start(
+                &self.tools,
+                &self.about.temp_folder,
+                &mut self.remembered,
+                &mut self.runs,
+            ),
             Action::StopRun(id) => self.runs.stop(id),
             Action::DismissRun(id) => self.runs.dismiss(id),
             Action::CompareRun(id) => {
@@ -1472,45 +1446,6 @@ impl Running {
             Action::DismissRecycled => self.recycle.dismiss(),
         }
         self.redraw("action");
-    }
-
-    /// Run one of Theia's own plugins on `input` (step 10b), remembering
-    /// the values and where it writes for the next time. Into the
-    /// temporary folder, the run knows where its file would have gone next
-    /// to the image, for Keep.
-    fn run_plugin(
-        &mut self,
-        plugin: Plugin,
-        input: &Path,
-        values: &theia_plugins::Values,
-        write_to: WriteTo,
-    ) {
-        self.remembered
-            .save(plugin.command(), values, &[(WriteTo::KEY, write_to.text())]);
-        let next = plugin.output(input, values);
-        let (output, keep_to) = match write_to {
-            WriteTo::Next => (next, None),
-            WriteTo::Temp => (
-                temp_folder::redirect(&self.about.temp_folder, &next, input),
-                Some(next),
-            ),
-        };
-        if tools::same_file(&output, input)
-            || keep_to
-                .as_deref()
-                .is_some_and(|to| tools::same_file(to, input))
-        {
-            self.runs.not_started(
-                plugin.name(),
-                input,
-                "Its file would be the image itself.".to_owned(),
-            );
-            return;
-        }
-        info!(plugin = plugin.name(), input = %input.display(), output = %output.display(), ?values, "converting");
-        let work = plugin.work(input, &output, values);
-        self.runs
-            .start_built_in(plugin.name(), input, output, keep_to, work);
     }
 
     /// Read the tools file again when it changed on disk, looking at most

@@ -139,19 +139,10 @@ pub struct Session {
     pub dialog: Option<Dialog>,
 }
 
-/// What a plugin dialog asks for: a built-in plugin's settings, or those
-/// a tool of tools.toml declares.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Target {
-    Plugin(crate::builtins::Plugin),
-    /// A tool, by its place in the tools file.
-    Tool(usize),
-}
-
 /// The plugin dialog's state (views/dialog.rs).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dialog {
-    pub target: Target,
+    pub target: crate::launch::Target,
     /// The image it runs on.
     pub input: PathBuf,
     /// Each setting's value, by key.

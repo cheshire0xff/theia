@@ -22,6 +22,7 @@ use std::path::PathBuf;
 use theia_codecs::Analysis;
 use theia_core::color::{ColorDescription, Output};
 
+use crate::launch::Launch;
 use crate::library::Library;
 use crate::loader::LoadedImage;
 use crate::runs::RunView;
@@ -165,23 +166,8 @@ pub enum Action {
     SetFullscreen(bool),
     /// Show files or folders in the file manager, selected.
     ShowInExplorer(Vec<PathBuf>),
-    /// Run a tool, by its place in the tools file, on an image, at the
-    /// values of its settings (none for a tool that asks for none), next to
-    /// the image or into the temporary folder.
-    RunTool {
-        tool: usize,
-        input: PathBuf,
-        values: theia_plugins::Values,
-        write_to: crate::temp_folder::WriteTo,
-    },
-    /// Run one of Theia's own plugins on an image, at these values (step
-    /// 10b), next to the image or into the temporary folder.
-    RunPlugin {
-        plugin: crate::builtins::Plugin,
-        input: PathBuf,
-        values: theia_plugins::Values,
-        write_to: crate::temp_folder::WriteTo,
-    },
+    /// Run one of Theia's own plugins or a tool on an image.
+    Run(Launch),
     /// End a run's tool.
     StopRun(u64),
     /// Close a run's notice.
