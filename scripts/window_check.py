@@ -94,7 +94,12 @@ class LinuxDesktop:
         sway = subprocess.Popen(["sway", "--config", "/dev/null"])
         atexit.register(sway.terminate)
         os.environ["WAYLAND_DISPLAY"] = "wayland-1"  # The name sway tries first.
-        wait_until((session / "wayland-1").exists, "sway didn't start")
+        wait_until((session / "sway").exists, "sway didn't start")
+        # A keyboard that stays plugged in. Without one, a key is lost when
+        # Theia is too busy to notice the keyboard it comes from. This one is
+        # unplugged before its own key would come.
+        keyboard = subprocess.Popen(["wtype", "-s", "600000", "-k", "Escape"])
+        atexit.register(keyboard.terminate)
 
     def title(self) -> str:
         """The window's title, or nothing before it opens."""
@@ -103,8 +108,7 @@ class LinuxDesktop:
         return found[1] if found else ""
 
     def press(self, key: str) -> None:
-        # Each call plugs in a keyboard, which Theia needs a moment to notice.
-        subprocess.run(["wtype", "-s", "200", "-k", key], check=True)
+        subprocess.run(["wtype", "-k", key], check=True)
 
     def close(self) -> None:
         subprocess.run(["swaymsg", "kill"], check=True)
