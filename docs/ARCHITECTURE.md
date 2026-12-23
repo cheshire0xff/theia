@@ -159,7 +159,8 @@ for both, by `Appearance` in the GUI's `inspect.rs`.
   through them. The marks are the comparison, one list kept when the folder
   changes. Each image can be scaled and offset to line up with the
   others. With nothing marked, it compares an image with its other format,
-  such as a converted file against its original.
+  such as a converted file against its original. Its strip has previews of
+  the comparison's images.
 * **Settings:** a view of its own behind the gear at the top bar's right
   end, under the same top bar, with two tabs: Tools, the tools file, and
   since 2026-12-22 About, the build, the display and graphics card, and
@@ -172,13 +173,16 @@ view adds its own controls. The image and compare views share the zoom
 button and HDR | SDR (`views/controls.rs`). Every control says how wide it
 gets before it is drawn, in any state, so a view can choose what fits the
 window's width and then hold still. `views/bar_tests.rs` checks both bars
-at each width, with the fonts of both systems, and the image view's with
-its strip open and folded.
+at each width, with the fonts of both systems and the strip open and
+folded.
 
-`views/strip.rs` draws the image view's strip, and the page tone behind
-the bar too, as the folded line lies on the bar's edge. Its previews are
-drawn beneath the UI, as the library's tiles are, so the page tone is a
-mesh with a hole for each. `versions.rs` finds the versions of a shot from
+`views/strip.rs` draws the strip: the row, the line it folds into, how the
+film moves, and the page tone behind the bar too, as the folded line lies
+on the bar's edge. What a film shows, and what a click on it does, comes
+from its view through the `Film` trait. The image view's is in the same
+file, and Compare's is in `views/compare_strip.rs`. The previews are drawn
+beneath the UI, as the library's tiles are, so the page tone is a mesh with
+a hole for each. `versions.rs` finds the versions of a shot from
 the names alone, with no UI. The session finds them again when the image or
 the folder's files change: about 1 ms in a folder of 10,000 images
 (2026-12-23). When each file was written, which puts renders in order,
@@ -287,17 +291,18 @@ Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
     entry written since adds to that count, which Settings' About shows.
   * **On the GPU:** about 256 MB of thumbnail textures beyond those on
     screen, the longest unseen let go first. The strip's previews count
-    as on screen. In a window 1440 points wide that is up to 16 while it
-    is open. Folded, it is one for each piece of the line: at most 189,
-    about 110 MB, and at most 589, about 350 MB, in a window 3840 points
-    wide. The line of a bigger folder has no pictures.
+    as on screen: in Compare at most 8, and in the image view up to 16 in a
+    window 1440 points wide while it is open. Folded, it is one for each
+    piece of the line: at most 189, about 110 MB, and at most 589, about
+    350 MB, in a window 3840 points wide. The line of a bigger folder has
+    no pictures.
   * **Go to folder's covers** are small SDR pictures made from the
     thumbnails, clipped at SDR white: its list floats over the library,
     where thumbnails drawn beneath the UI can't show. 64 are kept beyond
     those shown.
 * **Library.** The library's folders, the visits, the last 50 folders
-  visited, the place, the sort, Names, the tile size and whether the image
-  view's strip is open are kept in
+  visited, the place, the sort, Names, the tile size and whether the strip
+  is open, in the image view and in Compare, are kept in
   `%APPDATA%\Theia\library.txt`, plain `key=value` lines. A visit stays
   while a recent folder is in it or the place is, so a visit's subfolders
   keep their top; a recent folder outside both is dropped.
@@ -308,9 +313,10 @@ The viewer renders with `wgpu`. One image pass draws each visible image; in
 the compare view each pane's pass is clipped by a scissor rectangle, and the
 split clips its two at the divider. The views only say where images go, and
 `draw.rs` says how each is drawn there, for the window and for the headless
-screenshots alike. The strip's previews get only a share of their light, the
-less the further they are from the image on screen. The shader takes it off
-last, after SDR's limit or look, so white dims as well. The uniform buffer
+screenshots alike. The strip's previews get only a share of their light: in
+the image view the less the further they are from the image on screen, and
+in Compare those that aren't on screen. The shader takes it off last, after
+SDR's limit or look, so white dims as well. The uniform buffer
 shared by Rust and WGSL must keep identical layouts on both sides, and a
 test checks its size and offsets.
 

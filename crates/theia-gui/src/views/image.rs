@@ -24,7 +24,7 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
     keys(ui.ctx(), frame);
     // Full screen has neither the bar nor the strip.
     let strip = (!frame.fullscreen).then(|| {
-        let strip = Strip::new(ui, frame);
+        let strip = Strip::new(ui, "image", frame.library.strip_open);
         top_bar(ui, frame);
         strip.make_room(ui);
         strip

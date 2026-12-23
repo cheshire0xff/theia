@@ -4,6 +4,7 @@
 mod bar_tests;
 mod compare;
 mod compare_details;
+mod compare_strip;
 mod controls;
 mod details;
 pub mod dialog;

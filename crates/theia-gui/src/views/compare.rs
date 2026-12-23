@@ -1,7 +1,7 @@
 //! The compare view (FR-6): the comparison's candidates in a split, side by
 //! side or a 2×2 grid, or one at a time while flipping, with a bar above
-//! each image, one shared zoom and pan, and the details sidebar. See
-//! docs/design/README.md, Compare View.
+//! each image, one shared zoom and pan, the strip under the top bar, and the
+//! details sidebar. See docs/design/README.md, Compare View.
 
 use std::path::Path;
 
@@ -12,12 +12,13 @@ use egui::{
 };
 
 use super::controls::{self, SwitchSize};
+use super::strip::Strip;
 use super::tools::explorer_label;
 use super::top_bar::{self, BUTTON, Bar, GAP as BAR_GAP, Tab, Under};
-use super::{Action, Current, Frame, PaneDraw, compare_details, details};
+use super::{Action, Current, Frame, PaneDraw, compare_details, compare_strip, details};
 use crate::compare::{Alignment, Comparison, Layout, letter};
 use crate::icons::Icon;
-use crate::session::CompareTab;
+use crate::session::{CompareTab, Session};
 use crate::theme::{self, Accent, tone};
 use crate::viewport::{Area, KEY_STEP, Viewport, WHEEL_STEP};
 use crate::widgets::{self, Choice};
@@ -41,9 +42,13 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
         return;
     };
     keys(ui.ctx(), frame, &mut comparison);
-    if !frame.fullscreen {
+    // Full screen has neither the bar nor the strip.
+    let strip = (!frame.fullscreen).then(|| {
+        let strip = Strip::new(ui, "compare", frame.library.compare_strip_open);
         top_bar(ui, frame, &mut comparison);
-    }
+        strip.make_room(ui);
+        strip
+    });
     if frame.session.compare_details_open {
         egui::Panel::right("details")
             .resizable(true)
@@ -63,6 +68,9 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
     }
     // The panes are placed; what changes after this shows next frame.
     let placed = comparison.clone();
+    if let Some(strip) = strip {
+        compare_strip::show(&strip, ui, frame, &mut comparison);
+    }
     if let (Some(index), Some(anchor)) = (comparison.options, anchor) {
         options_box(
             ui.ctx(),
@@ -121,6 +129,10 @@ fn keys(ctx: &Context, frame: &mut Frame<'_>, comparison: &mut Comparison) {
     if pressed(Key::S) {
         controls::toggle_preview(frame);
     }
+    // In full screen the strip is hidden, so it isn't folded unseen.
+    if !frame.fullscreen && pressed(Key::V) {
+        frame.library.compare_strip_open = !frame.library.compare_strip_open;
+    }
     if pressed(Key::E) {
         frame.session.viewing.exposure_stops = 0.0;
     }
@@ -162,7 +174,8 @@ const LONGEST_COUNT: &str = "4 of 8 images";
 
 fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
     let accent = frame.accent;
-    let count = count_text(comparison);
+    // The open strip has the images themselves.
+    let count = (!frame.library.compare_strip_open).then(|| count_text(comparison));
     let compare = top_bar::Compare {
         marks: comparison.images.len(),
         missing: None,
@@ -172,14 +185,16 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
         frame,
         Some(Tab::Compare),
         compare,
-        Under::Nothing,
+        Under::Strip,
         |ui, _| {
             // Only where it fits: the Compare tab's badge has the count too.
-            let width = widgets::text_width(ui, &count, &theme::text(theme::BODY));
-            ui.available_width() >= width + BAR_GAP
-                && widgets::text_button(ui, accent, &count, None)
-                    .on_hover_text("The images in this comparison")
-                    .clicked()
+            count.is_some_and(|count| {
+                let width = widgets::text_width(ui, &count, &theme::text(theme::BODY));
+                ui.available_width() >= width + BAR_GAP
+                    && widgets::text_button(ui, accent, &count, None)
+                        .on_hover_text("The images in this comparison")
+                        .clicked()
+            })
         },
         |ui, frame, bar| bar_controls(ui, frame, comparison, bar),
     );
@@ -190,10 +205,12 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
 }
 
 /// The bar's right side, laid out right to left from the gear: Details, HDR
-/// | SDR, the zoom button and the layouts. Where the window has no room for
-/// it all beside the longest count, the groups move closer, and the zoom
-/// button's percent and "SDR, clipped" shorten. As in the image view, only
-/// the window's width decides, so nothing else moves the controls.
+/// | SDR and the zoom button, then the layouts while the strip is folded.
+/// Where the window has no room for it all beside the longest count, the
+/// groups move closer, and the zoom button's percent and "SDR, clipped"
+/// shorten. As in the image view, only the window's width decides, and
+/// whether the strip is open and has the layouts, so nothing else moves the
+/// controls.
 fn bar_controls(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison, bar: Bar) {
     let accent = frame.accent;
     let wide_gap = 2.0 * BAR_GAP;
@@ -201,11 +218,16 @@ fn bar_controls(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison,
         BUTTON,
         controls::switch_width(ui, SwitchSize::Full, true),
         controls::zoom_width(ui, true),
-        widgets::joined_width(&[LAYOUT_WIDTH; 4]),
     ];
     let controls: f32 = groups.iter().map(|group| group + wide_gap).sum();
-    let count = widgets::text_width(ui, LONGEST_COUNT, &theme::text(theme::BODY));
-    let wide = !bar.narrow && bar.room >= count + BAR_GAP + controls;
+    let folded = !frame.library.compare_strip_open;
+    let wide = if folded {
+        let layouts = widgets::joined_width(&[LAYOUT_WIDTH; 4]) + wide_gap;
+        let count = widgets::text_width(ui, LONGEST_COUNT, &theme::text(theme::BODY));
+        !bar.narrow && bar.room >= count + BAR_GAP + controls + layouts
+    } else {
+        bar.room >= controls
+    };
     let next_group = |ui: &mut Ui| ui.add_space(if wide { wide_gap - BAR_GAP } else { 0.0 });
 
     next_group(ui);
@@ -227,17 +249,19 @@ fn bar_controls(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison,
     let viewport = &mut comparison.viewport;
     controls::zoom_button(ui, accent, viewport, placed, wide, "an image");
 
-    next_group(ui);
-    layout_choice(ui, accent, comparison);
+    if folded {
+        next_group(ui);
+        layout_choice(ui, accent, comparison);
+    }
 }
 
-/// A layout's button in the bar.
+/// A layout's button.
 const LAYOUT_WIDTH: f32 = 38.0;
 
 /// Split, Side by side and Grid, then Flip, as icons in one group. The lit
 /// one is what shows: Flip while flipping. A layout needing more candidates
 /// than there are can't be picked.
-fn layout_choice(ui: &mut Ui, accent: Accent, comparison: &mut Comparison) {
+pub(super) fn layout_choice(ui: &mut Ui, accent: Accent, comparison: &mut Comparison) {
     let count = comparison.candidates().len();
     let shown = comparison.layout_shown();
     let choice = |tooltip, usable| Choice {
@@ -750,6 +774,13 @@ fn pane_message(ui: &mut Ui, area: Rect, title: &str, detail: Option<&str>) {
     );
 }
 
+/// Open the Images tab with the folder's images to add.
+pub(super) fn show_adding(session: &mut Session) {
+    session.compare_details_open = true;
+    session.compare_tab = CompareTab::Images;
+    session.compare_adding = true;
+}
+
 /// The grid's fourth cell with three candidates: it adds an image.
 fn empty_cell(ui: &mut Ui, frame: &mut Frame<'_>, cell: Rect) {
     let response = ui
@@ -774,10 +805,7 @@ fn empty_cell(ui: &mut Ui, frame: &mut Frame<'_>, cell: Rect) {
         tone::MUTED,
     );
     if response.clicked() {
-        let session = &mut *frame.session;
-        session.compare_details_open = true;
-        session.compare_tab = CompareTab::Images;
-        session.compare_adding = true;
+        show_adding(frame.session);
     }
 }
 
@@ -1527,7 +1555,11 @@ mod tests {
             let mut panes = Vec::new();
             let mut actions = Vec::new();
             let session = &mut self.session;
-            let mut library = Library::default();
+            // Without the strip's row, which has its own tests.
+            let mut library = Library {
+                compare_strip_open: false,
+                ..Library::default()
+            };
             let thumbs = HashMap::new();
             let mut output = self.ctx.run_ui(input, |ui| {
                 let compared: HashMap<PathBuf, Compared<'_>> = images

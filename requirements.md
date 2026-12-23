@@ -181,7 +181,8 @@ sharing (section 7).
 * **FR-6.1 (Compare Layouts):** Compare up to 8 chosen images, showing up to 4
   at once: two with an interactive split divider, side by side, or in a 2×2
   grid, and flip through them in one place. Let the user choose which images
-  are shown, and label and align each one.
+  are shown, and label and align each one. A strip of previews under the top
+  bar has all of them, and a click brings one on screen (2026-12-23).
 * **FR-6.2 (Synchronized Viewport):** Lock zoom and pan across all images.
 * **FR-6.3 (Conversion Check):** Compare a converted HDR AVIF or Ultra HDR
   JPEG against its JPEG XR original to confirm conversion kept brightness and
@@ -373,10 +374,6 @@ Opened since:
   first, then read what Theia writes there or plant links that make it
   overwrite the user's files. A folder of the user's own, such as one
   in `~/.cache/theia`, would end both.
-* **The strip isn't in the compare view yet (FR-4.6, 2026-12-23).** Its
-  look there is approved: the comparison's images as previews, with the
-  layouts beside them in place of the top bar. Until it is built, V does
-  nothing there.
 * **Versions are looked for in one folder (FR-4.6, 2026-12-23).** A
   conversion in its own `conversions-…` folder isn't found as a version of
   its original. The run's notice compares the two.

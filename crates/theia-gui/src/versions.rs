@@ -212,12 +212,17 @@ fn letter(name: &str) -> Option<char> {
 /// what follows it: "20.17.42" of `Game 2026.12.18 - 20.17.42.07.jxr`. Beside
 /// the same shot in another format, its own format follows.
 pub fn caption_in_folder(files: &[PathBuf], index: usize) -> String {
-    let path = &files[index];
+    let beside = [index.checked_sub(1), index.checked_add(1)];
+    let beside = beside.into_iter().filter_map(|index| files.get(index?));
+    caption_beside(&files[index], beside)
+}
+
+/// The caption an image has in its folder, beside `others` from anywhere.
+pub fn caption_beside<'a>(path: &Path, others: impl IntoIterator<Item = &'a PathBuf>) -> String {
     let shot = name(path);
     let mut caption = time_after_date(&shot).unwrap_or_else(|| shot.to_string());
-    let beside = [index.checked_sub(1), index.checked_add(1)];
-    let mut beside = beside.into_iter().filter_map(|index| files.get(index?));
-    if beside.any(|other| name(other) == shot) {
+    let mut others = others.into_iter();
+    if others.any(|other| name(other) == shot && other.extension() != path.extension()) {
         add_format(&mut caption, path);
     }
     caption

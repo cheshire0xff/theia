@@ -49,7 +49,6 @@ pub struct Bar {
 pub enum Under {
     /// A line, as in the library.
     Line,
-    Nothing,
     /// The strip, whose previews show through the bar's lower edge while it
     /// is folded. It paints the page tone behind the bar, around them.
     Strip,

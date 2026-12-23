@@ -323,13 +323,12 @@ Approved on 2026-12-05.
 
 ### The Strip
 
-Approved on 2026-12-23, and built in the image view the same day. Compare's
-is not built yet: until then its bar has its count and buttons, and V does
-nothing there. A row under the top bar of the image and compare views: the
-pictures at hand as a film of small previews, and the controls that go with
-them (decision 13). It folds into a thin line on the bar's edge. In the
-image view it is where the versions of a shot are: the same view in other
-renders, the variants of a comparison set, one shot in two formats.
+Approved on 2026-12-23, and built the same day. A row under the top bar of
+the image and compare views: the pictures at hand as a film of small
+previews, and the controls that go with them (decision 13). It folds into a
+thin line on the bar's edge. In the image view it is where the versions of a
+shot are: the same view in other renders, the variants of a comparison set,
+one shot in two formats.
 
 - **Open,** as it starts, it is 72 px high on the page tone, with no line
   between it and the bar.
@@ -396,18 +395,30 @@ renders, the variants of a comparison set, one shot in two formats.
   for conversions in their own `conversions-…` folders were drawn first and
   left out, to keep this small.
 - **In Compare:**
-  - **At the left end** are the layouts, Flip and Difference, which leave
-    the bar while the strip is open. So does the count, as the images are
-    right there. Where the tabs are only icons, Difference is under the
-    layouts.
+  - **At the left end** are the layouts and Flip, which leave the bar while
+    the strip is open. So does the count, as the images are right there.
+    Difference, which will show how two images differ and isn't built yet,
+    has its place here too: after Flip, or under the layouts where the tabs
+    are only icons.
   - **The film** is the comparison's images in their order, each with its
     letter, and stays still. Those on screen are in white rings, with white
     discs, as above the images. The others are at half brightness, with
-    grey discs.
-  - **A click** in Split puts an image on the right. In Side by side and
+    grey discs. All of them are always there: where they don't fit, the
+    widest previews give way first.
+  - **Captions** are the labels, or else the names, as short as in the
+    folder's film. Where two images have the same name, the format or the
+    folder follows: "shot · PNG (Run 2)".
+  - **A click** in Split puts an image on the right. The split then stays,
+    also where it only followed the two candidates. In Side by side and
     Grid it takes one off the screen or brings it back, as the eye in the
-    Images tab does. In Flip it shows that one.
-  - **Last is +,** which adds an image, as Add in the Images tab does.
+    Images tab does. In Flip it shows that one. The tooltip has the letter,
+    the file's name and what a click does: "C: run19_lake.png", "Click to
+    show it on the right".
+  - **With four candidates,** an image left out takes the last one's place
+    in Split and Flip, but not the split's left one's. In Side by side and
+    Grid one has to go off the screen first, and the tooltip says so.
+  - **Last is +,** while there are fewer than 8 images. It adds one, as Add
+    in the Images tab does.
 - **Folded,** it takes no height, and the bar has the pager, or Compare's
   buttons, again. What is left is a line 3 px high on the bar's own lower
   edge, from where the film starts to the right margin.
@@ -420,13 +431,15 @@ renders, the variants of a comparison set, one shot in two formats.
     share the whole line, 2 px apart. Where each would get less than 4 px,
     as in a big folder, it is a plain line with the place lit.
   - Pointed at, it grows to 9 px, and its tooltip says what it is:
-    "Versions of this shot: 12 of 42. Click to open the strip (V)".
+    "Versions of this shot: 12 of 42. Click to open the strip (V)", or
+    "The 4 images compared. …".
 - **V** folds and opens it, and so do ⌃ and a click on the line. The image
   view and Compare each keep their own choice, also when Theia starts
   again, as the library keeps its thumbnail size.
 - **Opening** takes a quarter of a second. Each piece of the line grows
   into its preview, starting with the one on screen and spreading outward,
-  while the picture makes room. Folding is the same, backwards.
+  while the picture makes room. In Compare they grow together. Folding is
+  the same, backwards.
 - **What it costs:** 72 px of height while open. At 100% scale, the picture
   in a maximized window gets 5.5% smaller on a 2560 × 1440 screen, and 7.6%
   on a 1920 × 1080 one.
@@ -435,9 +448,9 @@ renders, the variants of a comparison set, one shot in two formats.
   points, and the whole HDR | SDR switch down to 957. Once the tabs are
   icons, the switch is whole again down to 797. In Compare the tabs turn
   into icons and nothing else goes, down to 720. So from 1243 points
-  up, folding or opening moves nothing from the zoom button on, and in
-  narrower windows opening only brings pieces back. These widths are for
-  Segoe UI, as in the image view's steps.
+  up, and in Compare from 1026, folding or opening moves nothing from the
+  zoom button on, and in narrower windows opening only brings pieces back.
+  These widths are for Segoe UI, as in the image view's steps.
 - **Full screen** (F11) hides it with the bar, the line too. ↑ and ↓ still
   step, and V does nothing there.
 
@@ -780,9 +793,9 @@ comparison is a few chosen shots, not a folder.
 - **The images:** up to 8, lettered A to H in their order. Candidates are
   the ones being compared: up to 4, at least 1. The others stay in the
   comparison, left out for now.
-- **Top bar,** made calmer on 2026-12-22, as the image view's was. Once the
-  strip is built here too, the count goes and the layouts are in its row
-  while it is open (approved on 2026-12-23, see The Strip above):
+- **Top bar,** made calmer on 2026-12-22, as the image view's was. Since
+  2026-12-23 the count goes and the layouts are in the strip's row while
+  that is open (see The Strip above):
   - the tabs and Go to folder's icon, then the count ("3 of 4 images"),
     which opens the Images tab;
   - the layouts as icons, joined: Split, Side by side and Grid, then Flip,
@@ -791,9 +804,9 @@ comparison is a few chosen shots, not a folder.
   - the zoom button and HDR | SDR, as in the image view, so SDR preview
     has a button here too;
   - Details, then Settings' gear.
-  - Below 1026 points the groups move closer, and the percent and the
-    word "clipped" go; where the count has no room, it goes too, as the
-    Compare tab's badge has it. The switch stays whole.
+  - With the strip folded, below 1026 points the groups move closer, and
+    the percent and the word "clipped" go; where the count has no room, it
+    goes too, as the Compare tab's badge has it. The switch stays whole.
 - **Layouts:**
   - **Split:** two candidates with a divider. Drag the divider to move it;
     dragging elsewhere pans. ← and → step the right side through the
@@ -1158,7 +1171,7 @@ image's folder, and Keep moves the one worth keeping next to the image.
 | Home / End | first, last image | | first, last |
 | F / 1 / + / − | Fit, 1:1, zoom in, out | same | |
 | I | details | details | |
-| V | fold or open the strip | same, once it is built there | |
+| V | fold or open the strip | same | |
 | P | pin the pixel, with details open | | |
 | M | mark for comparing | | mark the image in the focus ring |
 | Ctrl+click | | | mark |

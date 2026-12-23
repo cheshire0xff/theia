@@ -142,7 +142,10 @@ impl<'a> Drawing<'a> {
                 .into_iter()
                 .chain(thumbs)
                 .collect(),
-            Page::Compare => panes.iter().filter_map(|pane| self.pane(pane)).collect(),
+            Page::Compare => {
+                let panes = panes.iter().filter_map(|pane| self.pane(pane));
+                panes.chain(thumbs).collect()
+            }
             Page::Library => thumbs.collect(),
             Page::Settings => Vec::new(),
         }

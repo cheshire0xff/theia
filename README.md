@@ -28,7 +28,8 @@ prototype; its first phase was done on 2026-12-12, and
   and pan stay, so differences stand out. A strip of previews above the
   image shows them, or the whole folder, and V folds it into a thin line.
 * **Compare view:** up to 8 images, up to 4 at once in a split, side by side
-  or a grid, or flipped between in place.
+  or a grid, or flipped between in place. The strip has their previews here,
+  and a click brings one on screen.
 * **Conversions:** SDR JPEG, Ultra HDR and SDR to HDR, from the image
   view's ⋯ menu (T). A dialog asks for their settings, such as SDR white,
   and each file is named after them, so files at different settings can be

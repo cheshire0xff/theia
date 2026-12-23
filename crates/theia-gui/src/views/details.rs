@@ -484,14 +484,7 @@ pub(super) fn paint_letter(
     letter: char,
     fill: Color32,
 ) {
-    painter.circle_filled(center, 10.0, fill);
-    painter.text(
-        center,
-        Align2::CENTER_CENTER,
-        letter.to_string(),
-        egui::FontId::new(12.0, theme::semibold()),
-        tone::PAGE,
-    );
+    widgets::paint_letter(painter, center, 10.0, letter, fill);
 }
 
 /// The pixel's color as the UI can show it.

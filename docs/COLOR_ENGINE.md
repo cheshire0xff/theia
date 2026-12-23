@@ -348,8 +348,9 @@ transfer on the GPU and compares them with the CPU result. When primaries are
 unknown, both use sRGB primaries, so the matrix is identity.
 
 The shader alone has one step more: it can show a share of the finished
-light, which dims the image view's strip of previews. It changes no color,
-and nothing is read from a dimmed preview, so the CPU has no use for it.
+light, which dims previews in the strip under the top bar. It changes no
+color, and nothing is read from a dimmed preview, so the CPU has no use for
+it.
 
 ## HDR EOTFs and scRGB units
 

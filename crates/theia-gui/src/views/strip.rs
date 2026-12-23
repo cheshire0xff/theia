@@ -1,7 +1,11 @@
-//! The strip (docs/design/README.md, The Strip): a row under the image
-//! view's bar with the pictures at hand, as a film of small previews. At its
-//! left end are the two ways to step through them. It folds into a thin line
-//! on the bar's lower edge.
+//! The strip (docs/design/README.md, The Strip): a row under the bar of the
+//! image and compare views with the pictures at hand, as a film of small
+//! previews, and at its left end the controls that go with them. It folds
+//! into a thin line on the bar's lower edge.
+//!
+//! Here are the row, the line and how the film moves, and the image view's
+//! own film with the two ways to step through it. Compare's are in
+//! compare_strip.rs.
 //!
 //! The previews are drawn beneath the UI, as the library's are, so the page
 //! tone goes around them. It is painted here for the bar too, as the folded
@@ -30,7 +34,7 @@ use crate::versions::{Rule, Versions, caption_in_folder};
 use crate::widgets;
 
 /// The open row's height.
-const HEIGHT: f32 = 72.0;
+pub(super) const HEIGHT: f32 = 72.0;
 /// How long it takes to open or fold, in seconds.
 const OPENING: f32 = 0.24;
 /// The film settles after a step in a few times this long, in seconds.
@@ -48,17 +52,17 @@ const FILM: [f32; 2] = [296.0, 184.0];
 const AFTER_FILM: f32 = 60.0;
 const MARGIN: f32 = 12.0;
 
-/// A preview's least width and its height, and those of the one on screen.
-const SMALL: Vec2 = vec2(60.0, 34.0);
-const BIG: Vec2 = vec2(75.0, 42.0);
+/// A preview's least width and its height, and those of one on screen.
+pub(super) const SMALL: Vec2 = vec2(60.0, 34.0);
+pub(super) const BIG: Vec2 = vec2(75.0, 42.0);
 /// The widest a caption makes a preview.
 const WIDEST: f32 = 190.0;
-const GAP: f32 = 10.0;
+pub(super) const GAP: f32 = 10.0;
 /// Before the first preview and after the last, for the ring.
-const ENDS: f32 = 4.0;
+pub(super) const ENDS: f32 = 4.0;
 /// From the bar's lower edge to the previews'.
-const FLOOR: f32 = 46.0;
-/// The ring around the one on screen, after a gap of the page tone.
+pub(super) const FLOOR: f32 = 46.0;
+/// The ring around one on screen, after a gap of the page tone.
 const RING: f32 = 2.0;
 const RING_GAP: f32 = 1.0;
 /// Where the film goes on, its end fades over this much.
@@ -66,7 +70,7 @@ const FADE: f32 = 36.0;
 /// The captions' size, and where the middle of their capitals is, under the
 /// previews.
 const CAPTION: f32 = 12.0;
-const CAPTION_MIDDLE: f32 = 13.0;
+pub(super) const CAPTION_MIDDLE: f32 = 13.0;
 
 /// The folded line's height, and while pointed at.
 const LINE: [f32; 2] = [3.0, 9.0];
@@ -97,64 +101,159 @@ impl Opening {
     }
 }
 
-/// What the film shows: the versions of the image on screen, or its folder.
-#[derive(Clone, Copy)]
-struct Film<'a> {
-    files: &'a [PathBuf],
+/// What a view's film shows: the pictures at hand, by their places from the
+/// left.
+pub(super) trait Film {
+    /// Which film it is. One that wasn't on screen a moment ago is there at
+    /// once, without moving to its place.
+    fn id(&self) -> Id;
+
+    fn count(&self) -> usize;
+
+    fn path(&self, place: usize) -> &Path;
+
+    fn caption(&self, place: usize) -> Cow<'_, str>;
+
+    /// What it is, for the folded line's tooltip.
+    fn says(&self) -> String;
+
+    /// The places whose pictures are on screen.
+    fn on_screen(&self) -> &[usize];
+
+    /// The place the film stands around and glides with, or None for a film
+    /// that stays still.
+    fn around(&self) -> Option<usize>;
+
+    /// Lay out the previews in `room` points, as far as they can be seen
+    /// there. `width` is how wide each would like to be.
+    fn stand(&self, room: f32, width: impl Fn(usize) -> f32) -> Vec<Cell>;
+
+    /// The color of those on screen: their rings, and their pieces of the
+    /// folded line.
+    fn lit(&self) -> Color32;
+
+    /// How bright a preview is that isn't on screen, from 0 to 1.
+    fn brightness(&self, place: usize) -> f32;
+
+    /// An image of the comparison has its letter, on a disc of this color.
+    fn letter(&self, place: usize) -> Option<(char, Color32)>;
+
+    /// A preview's tooltip, and whether a click on it does something.
+    fn hint(&self, place: usize) -> String;
+    fn clicks(&self, place: usize) -> bool;
+}
+
+/// The image view's film: the versions of the image on screen, or its
+/// folder.
+struct ImageFilm<'a> {
+    session: &'a Session,
     versions: Option<&'a Versions>,
     /// The place in the film of the image on screen.
     current: usize,
+    /// The middle of the picture, from where the film starts.
+    middle: f32,
+    accent: Accent,
 }
 
-impl<'a> Film<'a> {
-    fn of(session: &'a Session) -> Self {
-        let versions = session.versions.as_ref();
-        let versions = versions.filter(|_| !session.film_shows_folder);
+impl<'a> ImageFilm<'a> {
+    fn of(session: &'a Session, middle: f32, accent: Accent) -> Self {
+        let versions = versions_shown(session);
         Self {
-            files: &session.files,
+            session,
             versions,
             current: versions.map_or(session.index, |versions| versions.at),
+            middle,
+            accent,
         }
     }
 
-    fn len(self) -> usize {
-        self.versions
-            .map_or(self.files.len(), |versions| versions.files.len())
-    }
-
     /// The file at a place in the film, by its place in the folder.
-    fn file(self, place: usize) -> usize {
+    fn file(&self, place: usize) -> usize {
         self.versions
             .map_or(place, |versions| versions.files[place])
     }
 
-    fn path(self, place: usize) -> &'a Path {
-        &self.files[self.file(place)]
-    }
-
-    fn caption(self, place: usize) -> Cow<'a, str> {
+    /// What a click on a preview asks for.
+    fn go_to(&self, place: usize) -> Act {
+        let file = self.file(place);
         match self.versions {
-            Some(versions) => Cow::Borrowed(&versions.captions[place]),
-            None => Cow::Owned(caption_in_folder(self.files, place)),
+            Some(_) => Act::GoToVersion(file),
+            None => Act::GoTo(file),
         }
     }
+}
 
-    /// What it is and where in it: "Versions of this shot: 12 of 42".
-    fn says(self, session: &Session) -> String {
-        let place = place(self.current + 1, self.len());
-        match self.versions {
-            Some(_) => format!("Versions of this shot: {place}"),
-            None => format!("The images in {}: {place}", folder_name(session)),
-        }
-    }
-
-    /// Which film it is: another one is on screen at once, without gliding.
-    fn id(self, session: &Session) -> Id {
+impl Film for ImageFilm<'_> {
+    fn id(&self) -> Id {
         let shared = self
             .versions
             .map(|versions| (versions.rule as u8, versions.shared.as_str()));
-        Id::new(("film", &session.folder, shared))
+        Id::new(("film", &self.session.folder, shared))
     }
+
+    fn count(&self) -> usize {
+        self.versions
+            .map_or(self.session.files.len(), |versions| versions.files.len())
+    }
+
+    fn path(&self, place: usize) -> &Path {
+        &self.session.files[self.file(place)]
+    }
+
+    fn caption(&self, place: usize) -> Cow<'_, str> {
+        match self.versions {
+            Some(versions) => Cow::Borrowed(&versions.captions[place]),
+            None => Cow::Owned(caption_in_folder(&self.session.files, place)),
+        }
+    }
+
+    /// Where in it the image is, too: "Versions of this shot: 12 of 42".
+    fn says(&self) -> String {
+        let place = place(self.current + 1, self.count());
+        match self.versions {
+            Some(_) => format!("Versions of this shot: {place}"),
+            None => format!("The images in {}: {place}", folder_name(self.session)),
+        }
+    }
+
+    fn on_screen(&self) -> &[usize] {
+        std::slice::from_ref(&self.current)
+    }
+
+    fn around(&self) -> Option<usize> {
+        Some(self.current)
+    }
+
+    fn stand(&self, room: f32, width: impl Fn(usize) -> f32) -> Vec<Cell> {
+        stand(self.count(), self.current, self.middle, room, width)
+    }
+
+    fn lit(&self) -> Color32 {
+        self.accent.color
+    }
+
+    fn brightness(&self, place: usize) -> f32 {
+        beside(place.abs_diff(self.current))
+    }
+
+    fn letter(&self, place: usize) -> Option<(char, Color32)> {
+        let letter = self.session.mark_letter(self.path(place))?;
+        Some((letter, self.accent.color))
+    }
+
+    fn hint(&self, place: usize) -> String {
+        folder::file_name(self.path(place))
+    }
+
+    fn clicks(&self, place: usize) -> bool {
+        place != self.current
+    }
+}
+
+/// The versions in the film, or None while it shows the folder.
+fn versions_shown(session: &Session) -> Option<&Versions> {
+    let versions = session.versions.as_ref();
+    versions.filter(|_| !session.film_shows_folder)
 }
 
 /// The folder being stepped through: its path and its name.
@@ -177,23 +276,23 @@ struct Motion {
     shown: Option<(PathBuf, f32)>,
     /// How far the film is from where it is going.
     off: f32,
-    /// The previews bigger than the others, from 0 to 1: the one on screen,
+    /// The previews bigger than the others, from 0 to 1: those on screen,
     /// and those that were until a moment ago.
     big: Vec<(PathBuf, f32)>,
 }
 
 impl Motion {
-    /// The film `id` shows `current` in this `pass`: the previews grow and
-    /// shrink by what is `left` of the way. A film that wasn't on screen in
-    /// the last pass is there at once.
-    fn next(self, id: Id, pass: u64, current: &Path, left: f32) -> Self {
-        let on = self
+    /// The film `id` has the pictures `on` screen in this `pass`: the
+    /// previews grow and shrink by what is `left` of the way. A film that
+    /// wasn't there in the last pass is there at once.
+    fn next(self, id: Id, pass: u64, on: &[&Path], left: f32) -> Self {
+        let goes_on = self
             .film
             .is_some_and(|(film, last)| film == id && pass <= last + 1);
-        if !on {
+        if !goes_on {
             return Self {
                 film: Some((id, pass)),
-                big: vec![(current.to_owned(), 1.0)],
+                big: on.iter().map(|path| (path.to_path_buf(), 1.0)).collect(),
                 ..Self::default()
             };
         }
@@ -201,16 +300,19 @@ impl Motion {
             film: Some((id, pass)),
             ..self
         };
-        if !next.big.iter().any(|(path, _)| path == current) {
-            next.big.push((current.to_owned(), 0.0));
+        for path in on {
+            if !next.big.iter().any(|(big, _)| big == path) {
+                next.big.push((path.to_path_buf(), 0.0));
+            }
         }
         next.big.retain_mut(|(path, big)| {
-            let to = f32::from(path == current);
+            let on = on.contains(&path.as_path());
+            let to = f32::from(on);
             *big = to + (*big - to) * left;
             if (*big - to).abs() < 0.01 {
                 *big = to;
             }
-            *big > 0.0 || path == current
+            on || *big > 0.0
         });
         next
     }
@@ -235,17 +337,19 @@ impl Motion {
         big.map_or(0.0, |(_, big)| *big)
     }
 
-    fn at_rest(&self) -> bool {
-        self.off == 0.0 && self.big.len() == 1 && self.big[0].1 == 1.0
+    /// Whether nothing moves, with the pictures `on` screen.
+    fn at_rest(&self, on: &[&Path]) -> bool {
+        let grown = self.big.iter().all(|(_, big)| *big == 1.0);
+        self.off == 0.0 && grown && self.big.len() == on.len()
     }
 }
 
 /// Where a preview stands in the open film, from the film's left end.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Cell {
-    place: usize,
-    left: f32,
-    width: f32,
+pub(super) struct Cell {
+    pub place: usize,
+    pub left: f32,
+    pub width: f32,
 }
 
 impl Cell {
@@ -355,7 +459,26 @@ struct Preview {
     open: f32,
 }
 
-/// What a click asks for.
+/// What was clicked in the film.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Clicked {
+    /// The folded line, which opens the strip.
+    Line,
+    /// The preview at this place.
+    Preview(usize),
+}
+
+/// What the film came to this frame.
+pub(super) struct Shown {
+    pub clicked: Option<Clicked>,
+    /// Where the last preview ends, in the window.
+    pub end: f32,
+    /// Its previews, for the frame's `thumb_draws` and `thumbs_wanted`.
+    pub draws: Vec<ThumbDraw>,
+    pub wanted: Vec<PathBuf>,
+}
+
+/// What a click in the image view's strip asks for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Act {
     /// Fold the strip, or open it.
@@ -374,6 +497,8 @@ pub struct Strip {
     window: Rect,
     /// Where the page tone goes, behind the bar and the row.
     background: ShapeIdx,
+    /// Whether it is open, or on its way there.
+    opens: bool,
     /// How far it is open: 0 to 1.
     open: f32,
     /// The row's height now.
@@ -381,14 +506,15 @@ pub struct Strip {
 }
 
 impl Strip {
-    /// Before the bar, which stands on the page tone painted here.
-    pub fn new(ui: &Ui, frame: &Frame<'_>) -> Self {
+    /// Before the bar, which stands on the page tone painted here. Each view
+    /// has its own strip, by `name`, and keeps whether it `opens`.
+    pub fn new(ui: &Ui, name: &str, opens: bool) -> Self {
         let ctx = ui.ctx();
         let (time, step) = ctx.input(|input| (input.time, input.predicted_dt));
-        let to = if frame.library.strip_open { 1.0 } else { 0.0 };
+        let to = f32::from(opens);
         let opening = ctx.data_mut(|data| {
             let kept = data.get_temp_mut_or(
-                Id::new("strip opening"),
+                Id::new(("strip opening", name)),
                 Opening {
                     from: to,
                     to,
@@ -412,6 +538,7 @@ impl Strip {
         Self {
             window: ui.max_rect(),
             background: ui.painter().add(Shape::Noop),
+            opens,
             open,
             height: (HEIGHT * open).round_to_pixels(ctx.pixels_per_point()),
         }
@@ -429,11 +556,29 @@ impl Strip {
         }
     }
 
-    /// After the image area, whose middle the film stands under.
+    /// The image view's film and lines, after the picture, whose middle the
+    /// film stands under.
     pub fn show(self, ui: &mut Ui, frame: &mut Frame<'_>) {
-        let film = self.film(ui, frame);
-        let controls = (self.open > 0.5).then(|| self.controls(ui, frame));
-        let Some(act) = film.or(controls.flatten()) else {
+        let area = frame.image_area.or(frame.session.last_area);
+        let middle = area.map_or(self.window.center().x, |area| {
+            area.center()[0] / ui.ctx().pixels_per_point()
+        });
+        let middle = middle - self.film_left(ui.ctx());
+        let film = ImageFilm::of(frame.session, middle, frame.accent);
+        let shown = self.film(ui, frame, &film);
+        let mut act = shown.clicked.map(|clicked| match clicked {
+            Clicked::Line => Act::Toggle,
+            Clicked::Preview(place) => film.go_to(place),
+        });
+        frame.thumb_draws.extend(shown.draws);
+        frame.thumbs_wanted.extend(shown.wanted);
+        if let Some(mut row) = self.row(ui) {
+            act = act.or(lines(&row, frame));
+            if fold_button(&mut row, frame.accent) {
+                act = Some(Act::Toggle);
+            }
+        }
+        let Some(act) = act else {
             return;
         };
         match act {
@@ -457,38 +602,60 @@ impl Strip {
         self.edge() + self.height
     }
 
+    /// Where the film and the folded line start.
+    fn film_left(&self, ctx: &egui::Context) -> f32 {
+        self.window.left() + FILM[usize::from(top_bar::is_narrow(ctx))]
+    }
+
     /// How much the texts and buttons show: only while the row has the room.
     fn words(&self) -> f32 {
         (2.0 * self.open - 1.0).max(0.0)
     }
 
+    /// The row, for the controls at its ends, which fade in as it opens.
+    /// None until it has the room.
+    pub(super) fn row(&self, ui: &mut Ui) -> Option<Ui> {
+        if self.words() == 0.0 {
+            return None;
+        }
+        let row = Rect::from_min_max(
+            pos2(self.window.left(), self.edge()),
+            pos2(self.window.right(), self.bottom()),
+        );
+        let mut ui = ui.new_child(UiBuilder::new().id_salt("strip").max_rect(row));
+        ui.set_clip_rect(row.intersect(ui.clip_rect()));
+        ui.set_opacity(self.words());
+        Some(ui)
+    }
+
     /// The film, or the line it folds into, and the page tone around it.
-    fn film(&self, ui: &mut Ui, frame: &mut Frame<'_>) -> Option<Act> {
+    pub(super) fn film(&self, ui: &mut Ui, frame: &Frame<'_>, film: &impl Film) -> Shown {
         let ctx = ui.ctx().clone();
         let pixels_per_point = ctx.pixels_per_point();
         let accent = frame.accent;
-        let open = frame.library.strip_open;
-        let session = &*frame.session;
-        let film = Film::of(session);
-        let count = film.len();
+        let left = self.film_left(&ctx);
+        let mut shown = Shown {
+            clicked: None,
+            end: left,
+            draws: Vec::new(),
+            wanted: Vec::new(),
+        };
+        let count = film.count();
         if count == 0 {
             self.paint_page(ui, None, &[], pixels_per_point);
-            return None;
+            return shown;
         }
 
         // The folded line, from where the film starts to the bar's margin.
-        let narrow = usize::from(top_bar::is_narrow(&ctx));
-        let left = self.window.left() + FILM[narrow];
         let edge = self.edge();
         let line_right = self.window.right() - MARGIN;
-        let mut act = None;
         let mut pointed = false;
-        if !open {
+        if !self.opens {
             let hit = Rect::from_min_max(
                 pos2(left, edge - LINE_REACH[0]),
                 pos2(line_right, edge + LINE_REACH[1]),
             );
-            let says = format!("{}. Click to open the strip (V)", film.says(session));
+            let says = format!("{}. Click to open the strip (V)", film.says());
             let response = ui
                 .interact(hit, Id::new("strip line"), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand)
@@ -496,24 +663,22 @@ impl Strip {
             pointed = response.hovered() || response.has_focus();
             widgets::focus_ring(ui, response.has_focus(), hit, 4, accent);
             if response.clicked() {
-                act = Some(Act::Toggle);
+                shown.clicked = Some(Clicked::Line);
             }
         }
         let pointed = ctx.animate_bool_with_time(Id::new("strip line pointed at"), pointed, 0.12);
 
         // Where the previews stand in the open film, and where they are now.
-        let current = film.path(film.current);
+        let on_screen: Vec<&Path> = film.on_screen().iter().map(|at| film.path(*at)).collect();
+        let away = |place: usize| film.around().map_or(0, |around| place.abs_diff(around));
         let step = ctx.input(|input| input.stable_dt).min(0.1);
         let settles = (-step / SETTLING).exp();
         let motion_id = Id::new("strip motion");
         let motion: Motion = ctx
             .data(|data| data.get_temp(motion_id))
             .unwrap_or_default();
-        let mut motion = motion.next(film.id(session), ctx.cumulative_pass_nr(), current, settles);
-        let image = frame.image_area.or(session.last_area);
-        let middle = image.map_or(self.window.center().x, |area| {
-            area.center()[0] / pixels_per_point
-        });
+        let pass = ctx.cumulative_pass_nr();
+        let mut motion = motion.next(film.id(), pass, &on_screen, settles);
         let width = |place: usize| {
             let caption = film.caption(place);
             let wide = |font, least| {
@@ -529,12 +694,14 @@ impl Strip {
             }
         };
         let film_width = self.window.right() - AFTER_FILM - left;
-        let cells = stand(count, film.current, middle - left, film_width, width);
-        motion.glide(current, settles, |path| {
-            let cell = cells.iter().find(|cell| film.path(cell.place) == path);
-            cell.map(Cell::middle)
-        });
-        if !motion.at_rest() {
+        let cells = film.stand(film_width, width);
+        if let Some(around) = film.around() {
+            motion.glide(film.path(around), settles, |path| {
+                let cell = cells.iter().find(|cell| film.path(cell.place) == path);
+                cell.map(Cell::middle)
+            });
+        }
+        if !motion.at_rest(&on_screen) {
             ctx.request_repaint();
         }
         let folds = Folds::of(count, &cells, line_right - left);
@@ -551,8 +718,8 @@ impl Strip {
             .clone()
             .map(|place| {
                 let big = motion.big(film.path(place));
-                let away = place.abs_diff(film.current);
-                self.preview(place, &cells, folds, motion.off, away, big, line_height)
+                let off = motion.off;
+                self.preview(place, &cells, folds, off, away(place), big, line_height)
             })
             .map(|preview| Preview {
                 rect: on_pixels(preview.rect.translate(vec2(left, edge)), pixels_per_point),
@@ -569,58 +736,57 @@ impl Strip {
         above.set_clip_rect(clip.intersect(ui.clip_rect()));
         let painter = above.painter().clone();
         above.set_opacity(self.words());
+        let lit_color = film.lit();
         if folds == Folds::Plain && self.open < 1.0 {
             let wide = (line.width() / count as f32).max(PLACE);
-            let at = film.current as f32 / (count - 1).max(1) as f32;
+            let at = film.around().unwrap_or(0) as f32 / (count - 1).max(1) as f32;
             let lit = Rect::from_min_size(
                 pos2(line.left() + (line.width() - wide) * at, line.top()),
                 vec2(wide, line_height),
             );
-            painter.rect_filled(lit, CornerRadius::ZERO, accent.with_alpha(1.0 - self.open));
+            painter.rect_filled(lit, CornerRadius::ZERO, fade(lit_color, 1.0 - self.open));
         }
 
         let mut holes = Vec::new();
         for preview in &previews {
             let path = film.path(preview.place);
-            let on = preview.place == film.current;
+            let on = on_screen.contains(&path);
             let big = motion.big(path);
             let thumb = frame.thumbs.get(path);
             let mut hovered = false;
-            if open {
+            if self.opens {
                 let hit = Rect::from_min_max(
                     preview.rect.min - vec2(ENDS, 0.0),
                     pos2(preview.rect.right() + ENDS, self.bottom()),
                 );
-                // Clicks but no keyboard focus: the arrows step already.
-                let sense = if on { Sense::hover() } else { Sense::CLICK };
+                // Clicks but no keyboard focus: the keys and the drop-downs
+                // choose already.
+                let clicks = film.clicks(preview.place);
+                let sense = if clicks { Sense::CLICK } else { Sense::hover() };
                 let response = above.interact(hit, Id::new(("preview", path)), sense);
                 hovered = response.hovered() && !on;
-                let name = folder::file_name(path);
+                let hint = film.hint(preview.place);
                 let mut response = response.on_hover_text(match thumb {
                     Some(Thumb::Failed(error)) => {
-                        format!("{name}\nCan't read this file: {error}")
+                        format!("{hint}\nCan't read this file: {error}")
                     }
-                    _ => name,
+                    _ => hint,
                 });
-                if !on {
+                if clicks {
                     response = response.on_hover_cursor(CursorIcon::PointingHand);
                 }
                 if response.clicked() {
-                    let file = film.file(preview.place);
-                    act = Some(match film.versions {
-                        Some(_) => Act::GoToVersion(file),
-                        None => Act::GoTo(file),
-                    });
+                    shown.clicked = Some(Clicked::Preview(preview.place));
                 }
             }
             let id = Id::new(("preview lit", path));
             let lit = ctx.animate_bool_with_time(id, hovered, 0.1).max(big);
 
             // What a piece of the folded line has over its picture, or
-            // instead of it: the accent for the one on screen, grey for the
-            // others.
+            // instead of it: the film's color for one on screen, grey for
+            // the others.
             let folded = 1.0 - preview.open;
-            let shown = preview.rect.intersect(clip);
+            let seen = preview.rect.intersect(clip);
             let radius = (4.0 * preview.open).round() as u8;
             if let Some(Thumb::Ready {
                 facts,
@@ -628,24 +794,24 @@ impl Strip {
             }) = thumb
             {
                 let picture = covering(preview.rect.center(), preview.covers, facts.size);
-                let beside = beside(preview.place.abs_diff(film.current));
-                frame.thumb_draws.push(ThumbDraw {
+                let bright = lerp(film.brightness(preview.place)..=1.0, lit);
+                shown.draws.push(ThumbDraw {
                     path: path.to_owned(),
                     rect: physical(picture, pixels_per_point),
-                    clip: physical(shown, pixels_per_point),
-                    light: lerp(1.0..=light(lerp(beside..=1.0, lit)), preview.open),
+                    clip: physical(seen, pixels_per_point),
+                    light: lerp(1.0..=light(bright), preview.open),
                 });
-                holes.push(shown);
+                holes.push(seen);
                 let cover = if folds == Folds::Plain {
                     fade(track, folded)
                 } else {
                     let grey = theme::mix(tone::OUTLINE, tone::LINE, pointed);
                     fade(grey, folded * (1.0 - big) * lerp(0.6..=0.3, pointed))
                 };
-                painter.rect_filled(shown, CornerRadius::ZERO, cover);
+                painter.rect_filled(seen, CornerRadius::ZERO, cover);
                 if folds != Folds::Plain {
-                    let cover = accent.with_alpha(folded * big);
-                    painter.rect_filled(shown, CornerRadius::ZERO, cover);
+                    let cover = fade(lit_color, folded * big);
+                    painter.rect_filled(seen, CornerRadius::ZERO, cover);
                 }
                 // Between the line's pieces there is no room for it.
                 if radius > 0 && self.open > 0.5 {
@@ -654,7 +820,7 @@ impl Strip {
             } else {
                 let piece = match folds {
                     Folds::Plain => track,
-                    _ => theme::mix(EMPTY_PIECE, accent.color, big),
+                    _ => theme::mix(EMPTY_PIECE, lit_color, big),
                 };
                 let fill = theme::mix(piece, tone::FIELD, preview.open);
                 painter.rect_filled(preview.rect, CornerRadius::same(radius), fill);
@@ -670,16 +836,15 @@ impl Strip {
             painter.rect_stroke(
                 preview.rect.expand(RING_GAP),
                 CornerRadius::same(5),
-                Stroke::new(RING, accent.with_alpha(big * preview.open)),
+                Stroke::new(RING, fade(lit_color, big * preview.open)),
                 StrokeKind::Outside,
             );
             if self.words() == 0.0 {
                 continue;
             }
-            if let Some(letter) = frame.session.mark_letter(path) {
+            if let Some((letter, disc)) = film.letter(preview.place) {
                 let center = preview.rect.min + Vec2::splat(ENDS + 9.0);
-                let ring = tone::TEXT;
-                widgets::paint_mark(above.painter(), center, 9.0, Some(letter), accent, ring);
+                widgets::paint_letter(above.painter(), center, 9.0, letter, disc);
             }
             let color = if on || hovered {
                 tone::TEXT
@@ -717,13 +882,14 @@ impl Strip {
         // Nearest first. The plain line needs none.
         if folds != Folds::Plain || self.open > 0.0 {
             let mut wanted: Vec<usize> = places.collect();
-            wanted.sort_by_key(|place| place.abs_diff(film.current));
+            wanted.sort_by_key(|place| away(*place));
             let wanted = wanted.into_iter().map(|place| film.path(place).to_owned());
-            frame.thumbs_wanted.extend(wanted);
+            shown.wanted.extend(wanted);
         }
+        shown.end = left + cells.last().map_or(0.0, Cell::right);
         ctx.data_mut(|data| data.insert_temp(motion_id, motion));
         self.paint_page(ui, Some((line, track)), &holes, pixels_per_point);
-        act
+        shown
     }
 
     /// The film's places to draw: those laid out, or every one while they
@@ -740,7 +906,7 @@ impl Strip {
 
     /// Where a preview is now, from the film's left end and the bar's lower
     /// edge. Sideways they move together, so none passes another. They grow
-    /// one after the other, first the one on screen.
+    /// one after the other, first the one the film stands around.
     #[expect(clippy::too_many_arguments, reason = "all of it is geometry")]
     fn preview(
         &self,
@@ -790,84 +956,79 @@ impl Strip {
         }
         ui.painter().set(self.background, mesh);
     }
+}
 
-    /// The lines at the left end, and the fold button at the right.
-    fn controls(&self, ui: &mut Ui, frame: &Frame<'_>) -> Option<Act> {
-        let row = Rect::from_min_max(
-            pos2(self.window.left(), self.edge()),
-            pos2(self.window.right(), self.bottom()),
-        );
-        let mut ui = ui.new_child(UiBuilder::new().id_salt("strip").max_rect(row));
-        ui.set_clip_rect(row.intersect(ui.clip_rect()));
-        ui.set_opacity(self.words());
-        let accent = frame.accent;
-        let session = &*frame.session;
-        let narrow = top_bar::is_narrow(ui.ctx());
-        let shows_folder = Film::of(session).versions.is_none();
-        let path = folder_path(session).map(|path| path.display().to_string());
-        let folder = Line {
-            icons: [Icon::Left, Icon::Right],
-            hints: ["Previous image (Left)", "Next image (Right)"],
-            name: folder_name(session),
-            place: place(session.index + 1, session.files.len()),
-            hint: format!("The images in {}", path.as_deref().unwrap_or("this folder")),
-            lit: shows_folder,
+/// ⌃ at the row's right end, which folds the strip. Returns whether it was
+/// clicked.
+pub(super) fn fold_button(row: &mut Ui, accent: Accent) -> bool {
+    let end = row.max_rect().right_top();
+    let fold = Rect::from_min_size(
+        end + vec2(-MARGIN - top_bar::BUTTON, 16.0),
+        Vec2::splat(top_bar::BUTTON),
+    );
+    let mut corner = row.new_child(UiBuilder::new().id_salt("fold").max_rect(fold));
+    let tooltip = "Fold the strip (V)";
+    widgets::icon_button(&mut corner, accent, Icon::Fold, tooltip, false).clicked()
+}
+
+/// The image view's lines at the row's left end.
+fn lines(row: &Ui, frame: &Frame<'_>) -> Option<Act> {
+    let session = &*frame.session;
+    let narrow = top_bar::is_narrow(row.ctx());
+    let shows_folder = versions_shown(session).is_none();
+    let path = folder_path(session).map(|path| path.display().to_string());
+    let folder = Line {
+        icons: [Icon::Left, Icon::Right],
+        hints: ["Previous image (Left)", "Next image (Right)"],
+        name: folder_name(session),
+        place: place(session.index + 1, session.files.len()),
+        hint: format!("The images in {}", path.as_deref().unwrap_or("this folder")),
+        lit: shows_folder,
+        usable: true,
+    };
+    let versions = match &session.versions {
+        Some(versions) => Line {
+            icons: [Icon::Up, Icon::Down],
+            hints: match versions.rule {
+                Rule::Ending => ["Newer version (Up)", "Older version (Down)"],
+                Rule::Number | Rule::Name => ["Previous version (Up)", "Next version (Down)"],
+            },
+            name: versions.label().to_owned(),
+            place: place(versions.at + 1, versions.files.len()),
+            hint: format!("Versions of this shot: {}", versions.how()),
+            lit: !shows_folder,
             usable: true,
-        };
-        let versions = match &session.versions {
-            Some(versions) => Line {
-                icons: [Icon::Up, Icon::Down],
-                hints: match versions.rule {
-                    Rule::Ending => ["Newer version (Up)", "Older version (Down)"],
-                    Rule::Number | Rule::Name => ["Previous version (Up)", "Next version (Down)"],
-                },
-                name: versions.label().to_owned(),
-                place: place(versions.at + 1, versions.files.len()),
-                hint: format!("Versions of this shot: {}", versions.how()),
-                lit: !shows_folder,
-                usable: true,
-            },
-            None => Line {
-                icons: [Icon::Up, Icon::Down],
-                hints: ["No other version"; 2],
-                name: "No other version".to_owned(),
-                // Said in numbers where there is only room for them.
-                place: if narrow { place(1, 1) } else { String::new() },
-                hint: "No other file here shows the same thing, by its name".to_owned(),
-                lit: false,
-                usable: false,
-            },
-        };
+        },
+        None => Line {
+            icons: [Icon::Up, Icon::Down],
+            hints: ["No other version"; 2],
+            name: "No other version".to_owned(),
+            // Said in numbers where there is only room for them.
+            place: if narrow { place(1, 1) } else { String::new() },
+            hint: "No other file here shows the same thing, by its name".to_owned(),
+            lit: false,
+            usable: false,
+        },
+    };
 
-        let mut act = None;
-        let mut rect = Rect::from_min_size(
-            row.min + vec2(LINES_LEFT, LINES_TOP),
-            vec2(LINES[usize::from(narrow)], LINE_HEIGHT),
-        );
-        for (line, step, is_folder) in [
-            (folder, Act::Step as fn(isize) -> Act, true),
-            (versions, Act::StepVersion, false),
-        ] {
-            act = act.or(match line.show(&ui, rect, accent, narrow) {
-                Some(Part::Back) => Some(step(-1)),
-                Some(Part::On) => Some(step(1)),
-                Some(Part::Name) => Some(Act::ShowFolder(is_folder)),
-                None => None,
-            });
-            rect = rect.translate(vec2(0.0, LINE_HEIGHT));
-        }
-
-        let fold = Rect::from_min_size(
-            pos2(row.right() - MARGIN - top_bar::BUTTON, row.top() + 16.0),
-            Vec2::splat(top_bar::BUTTON),
-        );
-        let mut corner = ui.new_child(UiBuilder::new().id_salt("fold").max_rect(fold));
-        let tooltip = "Fold the strip (V)";
-        if widgets::icon_button(&mut corner, accent, Icon::Fold, tooltip, false).clicked() {
-            act = Some(Act::Toggle);
-        }
-        act
+    let mut act = None;
+    let mut rect = Rect::from_min_size(
+        row.max_rect().min + vec2(LINES_LEFT, LINES_TOP),
+        vec2(LINES[usize::from(narrow)], LINE_HEIGHT),
+    );
+    for (line, step, is_folder) in [
+        (folder, Act::Step as fn(isize) -> Act, true),
+        (versions, Act::StepVersion, false),
+    ] {
+        act = act.or(match line.show(row, rect, frame.accent, narrow) {
+            Some(Part::Back) => Some(step(-1)),
+            Some(Part::On) => Some(step(1)),
+            Some(Part::Name) => Some(Act::ShowFolder(is_folder)),
+            None => None,
+        });
+        rect = rect.translate(vec2(0.0, LINE_HEIGHT));
     }
+    act
 }
 
 /// Where a preview stands in the open film. One too far off to be laid out
@@ -889,13 +1050,14 @@ fn standing(cells: &[Cell], place: usize) -> Cell {
     }
 }
 
-/// How bright a preview is, this far from the one on screen.
+/// How bright a preview is in the image view, this far from the one on
+/// screen.
 fn beside(away: usize) -> f32 {
     (0.8 - 0.05 * away as f32).max(0.42)
 }
 
 /// The share of the light that looks this bright, as sRGB has it.
-fn light(brightness: f32) -> f32 {
+pub(super) fn light(brightness: f32) -> f32 {
     ((brightness + 0.055) / 1.055).powf(2.4)
 }
 
@@ -962,7 +1124,7 @@ fn fade_out(from: f32, to: f32, height: Range<f32>, share: f32) -> Mesh {
 
 /// A preview's caption, its middle at `under`, cut short with "…" past
 /// `room`.
-fn paint_caption(ui: &Ui, text: &str, on: bool, color: Color32, room: f32, under: Pos2) {
+pub(super) fn paint_caption(ui: &Ui, text: &str, on: bool, color: Color32, room: f32, under: Pos2) {
     let font = if on {
         theme::strong(CAPTION)
     } else {
@@ -1089,7 +1251,7 @@ impl Line {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::HashMap;
 
     use egui::{Event, Key, Modifiers, PointerButton, RawInput};
@@ -1098,43 +1260,44 @@ mod tests {
     use super::*;
     use crate::library::Library;
     use crate::thumbs::Facts;
-    use crate::views;
+    use crate::views::{self, Compared, Current, Stats};
 
-    /// The image view in a window, a frame at a time.
-    struct Window {
-        ctx: egui::Context,
-        session: Session,
-        library: Library,
-        thumbs: HashMap<PathBuf, Thumb>,
-        size: Vec2,
+    /// The image view or Compare in a window, a frame at a time.
+    pub(in crate::views) struct Window {
+        pub ctx: egui::Context,
+        pub session: Session,
+        pub library: Library,
+        pub thumbs: HashMap<PathBuf, Thumb>,
+        pub size: Vec2,
         time: f64,
-        fullscreen: bool,
+        pub fullscreen: bool,
     }
 
     /// What a frame drew.
-    struct Drawn {
-        texts: Vec<(String, Rect)>,
-        thumbs: Vec<ThumbDraw>,
-        wanted: Vec<String>,
-        image_area: Rect,
+    pub(in crate::views) struct Drawn {
+        pub texts: Vec<(String, Rect)>,
+        pub thumbs: Vec<ThumbDraw>,
+        pub wanted: Vec<String>,
+        /// Where the picture is, or Compare's first one.
+        pub image_area: Rect,
         /// Whether it asked for another frame right after.
-        goes_on: bool,
+        pub goes_on: bool,
     }
 
     impl Drawn {
-        fn text(&self, text: &str) -> Rect {
+        pub fn text(&self, text: &str) -> Rect {
             let found = self.texts.iter().find(|(shown, _)| shown == text);
             found
                 .unwrap_or_else(|| panic!("no “{text}”: {:?}", self.texts))
                 .1
         }
 
-        fn shows(&self, text: &str) -> bool {
+        pub fn shows(&self, text: &str) -> bool {
             self.texts.iter().any(|(shown, _)| shown == text)
         }
 
         /// A preview's rectangle and light.
-        fn preview(&self, name: &str) -> (Rect, f32) {
+        pub fn preview(&self, name: &str) -> (Rect, f32) {
             let draw = self
                 .thumbs
                 .iter()
@@ -1149,7 +1312,7 @@ mod tests {
 
     impl Window {
         /// A folder of these files, all with thumbnails, on `files[index]`.
-        fn new(files: &[&str], index: usize) -> Self {
+        pub fn new(files: &[&str], index: usize) -> Self {
             let folder = PathBuf::from("coast");
             let files: Vec<PathBuf> = files.iter().map(|name| folder.join(name)).collect();
             let ctx = egui::Context::default();
@@ -1204,7 +1367,7 @@ mod tests {
             Self::new(&files, 0)
         }
 
-        fn frame(&mut self, events: Vec<Event>) -> Drawn {
+        pub fn frame(&mut self, events: Vec<Event>) -> Drawn {
             let input = RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
                 time: Some(self.time),
@@ -1215,12 +1378,22 @@ mod tests {
             let mut thumbs = Vec::new();
             let mut wanted = Vec::new();
             let mut area = None;
+            let marks: Vec<PathBuf> = self.session.marks().iter().map(PathBuf::from).collect();
             // As the app tells the views.
             let focused = self.ctx.memory(|memory| memory.focused().is_some());
             let mut drawn = self.ctx.run_ui(input, |ui| {
-                let mut frame = Frame::test(&mut self.session, &mut self.library, &self.thumbs);
-                frame.fullscreen = self.fullscreen;
-                frame.control_focused = focused;
+                // Compare's panes have no pictures, and don't wait for any.
+                let unread = |path: &PathBuf| {
+                    let current = Current::Failed("not read");
+                    let stats = Stats::Measuring;
+                    (path.clone(), Compared { current, stats })
+                };
+                let mut frame = Frame {
+                    fullscreen: self.fullscreen,
+                    control_focused: focused,
+                    compared: marks.iter().map(unread).collect(),
+                    ..Frame::test(&mut self.session, &mut self.library, &self.thumbs)
+                };
                 views::show(ui, &mut frame);
                 thumbs = std::mem::take(&mut frame.thumb_draws);
                 wanted = std::mem::take(&mut frame.thumbs_wanted);
@@ -1235,6 +1408,8 @@ mod tests {
                 let rect = Rect::from_min_size(shape.pos, shape.galley.size());
                 Some((rows.collect(), rect))
             });
+            let comparison = self.session.comparison.as_ref();
+            let area = area.or_else(|| comparison?.last_pane);
             let area = area.expect("an image area");
             let next = &drawn.viewport_output[&egui::ViewportId::ROOT];
             Drawn {
@@ -1250,14 +1425,14 @@ mod tests {
         }
 
         /// Frames until everything has stopped moving.
-        fn settle(&mut self) -> Drawn {
+        pub fn settle(&mut self) -> Drawn {
             for _ in 0..60 {
                 self.frame(Vec::new());
             }
             self.frame(Vec::new())
         }
 
-        fn press(&mut self, key: Key) -> Drawn {
+        pub fn press(&mut self, key: Key) -> Drawn {
             self.frame(vec![Event::Key {
                 key,
                 physical_key: None,
@@ -1267,12 +1442,12 @@ mod tests {
             }])
         }
 
-        fn hover(&mut self, at: Pos2) -> Drawn {
+        pub fn hover(&mut self, at: Pos2) -> Drawn {
             self.frame(vec![Event::PointerMoved(at)]);
             self.settle()
         }
 
-        fn click(&mut self, at: Pos2) -> Drawn {
+        pub fn click(&mut self, at: Pos2) -> Drawn {
             let button = |pressed| Event::PointerButton {
                 pos: at,
                 button: PointerButton::Primary,
