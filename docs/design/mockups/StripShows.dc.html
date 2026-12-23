@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia, what the strip shows</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 836px; box-sizing: border-box; background: #2a2a2a; color: #ffffff; font-family: 'Segoe UI', Inter, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column; justify-content: center; gap: 28px">
+<section aria-label="A comparison set" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; line-height: 21px; font-weight: 600">A comparison set</span><span style="line-height: 19px; color: #c4c4c4">It goes by letter, and the captions leave out the number they share</span></div>
+<div style="width: 1440px; height: 128px; flex: none; overflow: hidden"><dc-import name="Strip" kind="set" width="{{ 1440 }}" height="{{ 810 }}" keys="{{ false }}" hint-size="1440px,810px"></dc-import></div>
+</section>
+<section aria-label="One shot in two formats" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; line-height: 21px; font-weight: 600">One shot in two formats</span><span style="line-height: 19px; color: #c4c4c4">Files with the same name are versions too</span></div>
+<div style="width: 1440px; height: 128px; flex: none; overflow: hidden"><dc-import name="Strip" kind="shots" start="pair" width="{{ 1440 }}" height="{{ 810 }}" keys="{{ false }}" hint-size="1440px,810px"></dc-import></div>
+</section>
+<section aria-label="A shot with no other version" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; line-height: 21px; font-weight: 600">A shot with no other version</span><span style="line-height: 19px; color: #c4c4c4">The strip shows the folder, so the row is never empty. A click on the upper line does the same at any time</span></div>
+<div style="width: 1440px; height: 128px; flex: none; overflow: hidden"><dc-import name="Strip" kind="shots" width="{{ 1440 }}" height="{{ 810 }}" keys="{{ false }}" hint-size="1440px,810px"></dc-import></div>
+</section>
+<section aria-label="Previews still being made" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; line-height: 21px; font-weight: 600">Previews still being made</span><span style="line-height: 19px; color: #c4c4c4">A spinner until each is ready, as in the library</span></div>
+<div style="width: 1440px; height: 128px; flex: none; overflow: hidden"><dc-import name="Strip" making="{{ true }}" width="{{ 1440 }}" height="{{ 810 }}" keys="{{ false }}" hint-size="1440px,810px"></dc-import></div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":836}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -20,7 +20,8 @@ The viewer is a single application with three views:
 
 * **Library view:** a thumbnail grid of a folder (section 4).
 * **Image view:** one image with zoom, pan and an inspector: metadata, pixel
-  values, a histogram and statistics (sections 3 and 5).
+  values, a histogram and statistics (sections 3 and 5). A strip of previews
+  shows what else there is to step to (section 4).
 * **Compare view:** up to 8 chosen images, up to 4 at once in a split, side
   by side or a grid (section 6).
 
@@ -142,13 +143,20 @@ sharing (section 7).
 * **FR-4.2 (Thumbnail Grid):** Show a thumbnail grid backed by an on-disk
   thumbnail cache. Invalidate a cache entry when its source file's path, size or
   modification time changes.
-* **FR-4.3 (Stepping):** Step to the next and previous image quickly, using
-  background preloading within a memory budget.
+* **FR-4.3 (Stepping):** Step to the next and previous image quickly, in
+  the folder and among a shot's versions (FR-4.6), using background
+  preloading within a memory budget.
 * **FR-4.4 (Opening Files):** Open files and folders by drag-and-drop, file
   dialog and command-line arguments.
 * **FR-4.5 (Removing Images):** Move images to the system's trash (the
   Recycle Bin on Windows, the Trash on Linux), with Undo. Never delete a
   file for good.
+* **FR-4.6 (Versions of a Shot, 2026-12-23):** In the image view, step
+  through the files of the folder that show the same thing, keeping zoom and
+  pan: the variants of a comparison set, one shot in two formats, or the
+  same view in other renders, newest first. They are matched by their names
+  alone. A strip of previews under the top bar shows them, or the whole
+  folder, and folds into a thin line.
 
 ### 5. Inspection (viewer, image and compare views)
 
@@ -365,6 +373,13 @@ Opened since:
   first, then read what Theia writes there or plant links that make it
   overwrite the user's files. A folder of the user's own, such as one
   in `~/.cache/theia`, would end both.
+* **The strip isn't in the compare view yet (FR-4.6, 2026-12-23).** Its
+  look there is approved: the comparison's images as previews, with the
+  layouts beside them in place of the top bar. Until it is built, V does
+  nothing there.
+* **Versions are looked for in one folder (FR-4.6, 2026-12-23).** A
+  conversion in its own `conversions-…` folder isn't found as a version of
+  its original. The run's notice compares the two.
 * **Folders with the same name share a temporary folder (FR-7.6).**
   Theia's temporary folder sorts files by the name of the image's
   folder alone, so two folders with the same name, such as two games'

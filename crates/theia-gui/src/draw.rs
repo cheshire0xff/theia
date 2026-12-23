@@ -127,24 +127,23 @@ pub struct Drawing<'a> {
 
 impl<'a> Drawing<'a> {
     /// The images of the page on show, where its view put them: the image
-    /// view's in `image_area`, the compare view's in `panes`, or the
-    /// library's in `thumb_draws`.
+    /// view's in `image_area`, the compare view's in `panes`, and the
+    /// library's and the strip's previews in `thumb_draws`.
     pub fn draws(
         &self,
         image_area: Option<Area>,
         panes: &[PaneDraw],
         thumb_draws: &[ThumbDraw],
     ) -> Vec<ImageDraw<'a>> {
+        let thumbs = thumb_draws.iter().filter_map(|draw| self.thumb(draw));
         match self.session.page {
             Page::Image => image_area
                 .and_then(|area| self.image(area))
                 .into_iter()
+                .chain(thumbs)
                 .collect(),
             Page::Compare => panes.iter().filter_map(|pane| self.pane(pane)).collect(),
-            Page::Library => thumb_draws
-                .iter()
-                .filter_map(|draw| self.thumb(draw))
-                .collect(),
+            Page::Library => thumbs.collect(),
             Page::Settings => Vec::new(),
         }
     }
@@ -196,9 +195,9 @@ impl<'a> Drawing<'a> {
         }
     }
 
-    /// A library thumbnail, if its pixels are on the GPU. They are PQ
-    /// Rec. 2020 and show as captured: no exposure or SDR preview, and
-    /// relative content's white at SDR white.
+    /// A thumbnail, if its pixels are on the GPU. They are PQ Rec. 2020 and
+    /// show as captured, the strip's with less of their light: no exposure
+    /// or SDR preview, and relative content's white at SDR white.
     fn thumb(&self, draw: &ThumbDraw) -> Option<ImageDraw<'a>> {
         let texture = &self.thumb_textures.get(&draw.path)?.texture;
         let Some(Thumb::Ready { facts, .. }) = self.thumbs.get(&draw.path) else {
@@ -217,16 +216,18 @@ impl<'a> Drawing<'a> {
             ..Viewing::default()
         };
         let rect = draw.rect;
-        let uniform = ImageUniform::new(&color, &viewing, self.output).placed(
-            [
-                rect.left,
-                rect.top,
-                rect.left + rect.width,
-                rect.top + rect.height,
-            ],
-            self.size,
-            rect.width / facts.size[0].max(1) as f32,
-        );
+        let uniform = ImageUniform::new(&color, &viewing, self.output)
+            .dimmed(draw.light)
+            .placed(
+                [
+                    rect.left,
+                    rect.top,
+                    rect.left + rect.width,
+                    rect.top + rect.height,
+                ],
+                self.size,
+                rect.width / facts.size[0].max(1) as f32,
+            );
         Some(ImageDraw {
             texture,
             uniform,

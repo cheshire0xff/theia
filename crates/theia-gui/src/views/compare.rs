@@ -13,7 +13,7 @@ use egui::{
 
 use super::controls::{self, SwitchSize};
 use super::tools::explorer_label;
-use super::top_bar::{self, BUTTON, Bar, GAP as BAR_GAP, Tab};
+use super::top_bar::{self, BUTTON, Bar, GAP as BAR_GAP, Tab, Under};
 use super::{Action, Current, Frame, PaneDraw, compare_details, details};
 use crate::compare::{Alignment, Comparison, Layout, letter};
 use crate::icons::Icon;
@@ -172,7 +172,7 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
         frame,
         Some(Tab::Compare),
         compare,
-        false,
+        Under::Nothing,
         |ui, _| {
             // Only where it fits: the Compare tab's badge has the count too.
             let width = widgets::text_width(ui, &count, &theme::text(theme::BODY));

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia, the strip in the smallest window</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1552px; height: 640px; box-sizing: border-box; padding: 0 32px; background: #2a2a2a; color: #ffffff; font-family: 'Segoe UI', Inter, system-ui, sans-serif; font-size: 14px; display: grid; grid-template-columns: 720px 720px; justify-content: space-between; align-content: center; gap: 32px 0">
+<section aria-label="Image, open" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 0px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; line-height: 21px; font-weight: 600">Image, open</span><span style="line-height: 19px; color: #c4c4c4">The arrows and your place move down into the row</span></div>
+<div style="width: 720px; height: 230px; flex: none; overflow: hidden"><dc-import name="Strip"  width="{{ 720 }}" height="{{ 600 }}" keys="{{ false }}" hint-size="720px,600px"></dc-import></div>
+</section>
+<section aria-label="Image, folded" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 0px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; line-height: 21px; font-weight: 600">Image, folded</span><span style="line-height: 19px; color: #c4c4c4">As today, with the line</span></div>
+<div style="width: 720px; height: 230px; flex: none; overflow: hidden"><dc-import name="Strip" open="{{ false }}" width="{{ 720 }}" height="{{ 600 }}" keys="{{ false }}" hint-size="720px,600px"></dc-import></div>
+</section>
+<section aria-label="Compare, open" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 0px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; line-height: 21px; font-weight: 600">Compare, open</span><span style="line-height: 19px; color: #c4c4c4">Nothing has to go: the percent and SDR are back</span></div>
+<div style="width: 720px; height: 230px; flex: none; overflow: hidden"><dc-import name="Strip" view="compare" width="{{ 720 }}" height="{{ 600 }}" keys="{{ false }}" hint-size="720px,600px"></dc-import></div>
+</section>
+<section aria-label="Compare, folded" style="flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="padding: 0 0px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; line-height: 21px; font-weight: 600">Compare, folded</span><span style="line-height: 19px; color: #c4c4c4">As approved with Difference: short words, one HDR button</span></div>
+<div style="width: 720px; height: 230px; flex: none; overflow: hidden"><dc-import name="Strip" view="compare" open="{{ false }}" width="{{ 720 }}" height="{{ 600 }}" keys="{{ false }}" hint-size="720px,600px"></dc-import></div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1552,"height":640}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

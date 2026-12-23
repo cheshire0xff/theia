@@ -44,6 +44,17 @@ pub struct Bar {
     pub room: f32,
 }
 
+/// What is under the bar.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Under {
+    /// A line, as in the library.
+    Line,
+    Nothing,
+    /// The strip, whose previews show through the bar's lower edge while it
+    /// is folded. It paints the page tone behind the bar, around them.
+    Strip,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Tab {
     Library,
@@ -269,13 +280,13 @@ fn padding(narrow: bool) -> f32 {
 /// the output and the gear, or before the gear alone in the image and
 /// compare views, whose HDR | SDR shows the output. `current` is None in
 /// Settings, which has no controls of its own. `compare` is the Compare
-/// tab's state, and `line` draws a line under the bar, as in the library.
+/// tab's state.
 pub fn show<L>(
     ui: &mut Ui,
     frame: &mut Frame<'_>,
     current: Option<Tab>,
     compare: Compare,
-    line: bool,
+    under: Under,
     left: impl FnOnce(&mut Ui, Bar) -> L,
     right: impl FnOnce(&mut Ui, &mut Frame<'_>, Bar),
 ) -> L {
@@ -290,18 +301,23 @@ pub fn show<L>(
     };
     let output = frame.output;
     let sdr_white = frame.session.viewing.sdr_white_nits;
+    let fill = if under == Under::Strip {
+        Color32::TRANSPARENT
+    } else {
+        tone::PAGE
+    };
     let (clicked, left) = egui::Panel::top("top_bar")
         .exact_size(HEIGHT)
         .resizable(false)
         .show_separator_line(false)
-        .frame(Panel::NONE.fill(tone::PAGE).inner_margin(Margin {
+        .frame(Panel::NONE.fill(fill).inner_margin(Margin {
             left: MARGINS[0],
             right: MARGINS[1],
             top: 0,
             bottom: 0,
         }))
         .show(ui, |ui| {
-            if line {
+            if under == Under::Line {
                 let bar = ui.max_rect();
                 let [left, right] = MARGINS.map(f32::from);
                 ui.painter().hline(

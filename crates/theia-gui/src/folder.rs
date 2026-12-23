@@ -56,6 +56,22 @@ pub fn file_name(path: &Path) -> String {
         .unwrap_or_else(|| path.to_string_lossy().into_owned())
 }
 
+/// The format a file's extension says: JPEG XR, AVIF, PNG, JPEG, WebP.
+pub fn format_label(path: &Path) -> String {
+    let extension = path
+        .extension()
+        .map(|extension| extension.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    match extension.as_str() {
+        "jxr" | "wdp" | "hdp" => "JPEG XR".to_owned(),
+        "avif" => "AVIF".to_owned(),
+        "png" => "PNG".to_owned(),
+        "jpg" | "jpeg" => "JPEG".to_owned(),
+        "webp" => "WebP".to_owned(),
+        other => other.to_uppercase(),
+    }
+}
+
 /// What tells a file or folder apart from others in `paths` with the same
 /// name: the nearest folder up its path whose name differs from theirs,
 /// "D:" for D:\Videos\NVIDIA beside E:\Old PC\Videos\NVIDIA. None when no
@@ -162,6 +178,13 @@ mod tests {
         assert!(is_supported(Path::new("capture.JXR")));
         assert!(!is_supported(Path::new("shot.txt")));
         assert!(!is_supported(Path::new("avif")));
+    }
+
+    #[test]
+    fn formats_come_from_extensions() {
+        assert_eq!(format_label(Path::new("a.JXR")), "JPEG XR");
+        assert_eq!(format_label(Path::new("a.jpeg")), "JPEG");
+        assert_eq!(format_label(Path::new("a.avif")), "AVIF");
     }
 
     #[test]

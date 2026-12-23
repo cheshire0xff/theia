@@ -604,6 +604,70 @@
       "w": 720,
       "x": 11152,
       "y": 20700
+    },
+    "Strip.dc.html": {
+      "h": 882,
+      "is_interactive": true,
+      "title": "The strip, open: the versions of a shot, and your place in them and in the folder. Try it: V folds it, and the tabs, the previews and the arrows work",
+      "w": 1440,
+      "x": 0,
+      "y": 27390
+    },
+    "StripFolded.dc.html": {
+      "h": 810,
+      "is_interactive": true,
+      "title": "Folded (V): the bar is as it was, and the strip is a line on its lower edge, a piece of picture for each version",
+      "w": 1440,
+      "x": 1520,
+      "y": 27390
+    },
+    "StripCompare.dc.html": {
+      "h": 810,
+      "is_interactive": true,
+      "title": "Compare, open: the layouts, Difference and the compared images have the row, and the bar is almost empty",
+      "w": 1440,
+      "x": 3040,
+      "y": 27390
+    },
+    "StripCompareFolded.dc.html": {
+      "h": 810,
+      "is_interactive": true,
+      "title": "Compare, folded: the bar as approved with Difference, and the line",
+      "w": 1440,
+      "x": 4560,
+      "y": 27390
+    },
+    "StripViews.dc.html": {
+      "h": 810,
+      "is_interactive": true,
+      "title": "One rule: the bar is Theia's, and the row under it is the view's. New controls go into the row",
+      "w": 1440,
+      "x": 6080,
+      "y": 27390
+    },
+    "StripShows.dc.html": {
+      "h": 836,
+      "is_interactive": true,
+      "title": "What the strip shows: a comparison set, one shot in two formats, the folder where a shot has no other version, and previews being made",
+      "w": 1440,
+      "x": 7600,
+      "y": 27390
+    },
+    "StripLine.dc.html": {
+      "h": 740,
+      "is_interactive": true,
+      "title": "The line close up: folded, pointed at, opening, and in a big folder",
+      "w": 1440,
+      "x": 9120,
+      "y": 27390
+    },
+    "StripNarrow.dc.html": {
+      "h": 640,
+      "is_interactive": true,
+      "title": "720 points, the smallest window: open and folded, in the image view and in compare",
+      "w": 1552,
+      "x": 10640,
+      "y": 27390
     }
   },
   "createdOnFiles": {
@@ -706,6 +770,13 @@
       "text": "A calmer top bar, approved on 2026-12-22: the image and compare views",
       "kind": "title1",
       "maxW": 11872
+    },
+    "strip": {
+      "x": 0,
+      "y": 27090,
+      "text": "The strip, approved on 2026-12-23: a second row under the top bar of the image and compare views, which folds into a line",
+      "kind": "title1",
+      "maxW": 12192
     }
   },
   "order": [
@@ -775,7 +846,15 @@
     "TopBarSdrScreen.dc.html",
     "TopBarWidths.dc.html",
     "TopBarNarrow.dc.html",
-    "TopBarNarrowest.dc.html"
+    "TopBarNarrowest.dc.html",
+    "Strip.dc.html",
+    "StripFolded.dc.html",
+    "StripCompare.dc.html",
+    "StripCompareFolded.dc.html",
+    "StripViews.dc.html",
+    "StripShows.dc.html",
+    "StripLine.dc.html",
+    "StripNarrow.dc.html"
   ],
   "pages": [],
   "title": "Theia UI mockups"

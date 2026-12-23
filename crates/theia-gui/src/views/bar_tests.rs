@@ -118,7 +118,8 @@ fn image(path: PathBuf) -> LoadedImage {
 }
 
 impl Window {
-    /// The image view, in a folder of `images`.
+    /// The image view, in a folder of `images`, with its strip folded, so
+    /// the bar has the pager.
     fn image_view(images: usize, inter: bool) -> Self {
         let ctx = egui::Context::default();
         egui_extras::install_image_loaders(&ctx);
@@ -135,15 +136,26 @@ impl Window {
             .collect();
         session.page = Page::Image;
         let images = vec![image(session.files[0].clone())];
+        let library = Library {
+            strip_open: false,
+            ..Library::default()
+        };
         Self {
             ctx,
             session,
-            library: Library::default(),
+            library,
             images,
             width: 1440.0,
             output: Output::ScRgb,
             loaded: true,
         }
+    }
+
+    /// The image view with its strip open or folded.
+    fn image_view_with(strip_open: bool, inter: bool) -> Self {
+        let mut window = Self::image_view(312, inter);
+        window.library.strip_open = strip_open;
+        window
     }
 
     /// The compare view, with this many images and candidates.
@@ -350,9 +362,13 @@ fn sweep(
             .collect();
         // Where the word "clipped" shows, Shift+S does move them.
         let words = drawn[half].shows("SDR, clipped");
-        // The gear, ⋯ and Mark or Details and the layouts, the zoom button,
-        // the pager and HDR | SDR, at the least.
-        assert!(drawn[0].controls.len() >= 7, "{:?}", drawn[0]);
+        // The gear, ⋯ and Mark or Details and the layouts, the zoom button
+        // and HDR | SDR, at the least, and the pager unless the strip has
+        // it.
+        let window = &windows[0].1;
+        let pager = window.session.page != Page::Image || !window.library.strip_open;
+        let least = if pager { 7 } else { 5 };
+        assert!(drawn[0].controls.len() >= least, "{:?}", drawn[0]);
         for (index, ((state, window), bar)) in windows.iter().zip(&drawn).enumerate() {
             bar.check(width, state);
             check(window, bar, state);
@@ -390,6 +406,15 @@ fn pieces(bar: &Drawn) -> [bool; 3] {
 
 #[test]
 fn the_image_bar_holds_still() {
+    image_bar_holds_still(false);
+}
+
+#[test]
+fn the_image_bar_holds_still_over_the_open_strip() {
+    image_bar_holds_still(true);
+}
+
+fn image_bar_holds_still(strip_open: bool) {
     let changes: &[Change] = &[
         ("an SDR screen", sdr_screen),
         ("SDR preview", preview),
@@ -430,14 +455,25 @@ fn the_image_bar_holds_still() {
         );
         // The summary is for wider windows.
         assert!(width >= 920.0 || !bar.shows_part("3840"), "{:?}", bar.texts);
+        // Only the tabs reach the bar's lower edge, where the strip's folded
+        // line takes the pointer, and it starts after them.
+        let line = if width < 920.0 { 184.0 } else { 296.0 };
+        for part in &bar.parts {
+            assert!(
+                part.bottom() <= 48.0 || part.right() <= line,
+                "{part:?} is under the strip's line at {width}, {state}"
+            );
+        }
     };
     for inter in [false, true] {
-        let bars = sweep(|| Window::image_view(312, inter), changes, check);
+        let state = format!("strip open: {strip_open}, Inter: {inter}");
+        let new = || Window::image_view_with(strip_open, inter);
+        let bars = sweep(new, changes, check);
         // A wide window shows it all, and a new window at 125% has the
-        // whole switch.
+        // whole switch. The open strip has the image's place.
         let at = |wanted| &bars.iter().find(|(width, _)| *width >= wanted).unwrap().1;
-        assert_eq!(pieces(at(1440.0)), [true; 3], "Inter: {inter}");
-        assert!(pieces(at(1152.0))[2], "Inter: {inter}");
+        assert_eq!(pieces(at(1440.0)), [true, !strip_open, true], "{state}");
+        assert!(pieces(at(1152.0))[2], "{state}");
         // Nothing comes back as the window narrows, but for the switch,
         // where the tabs become icons.
         for pair in bars.windows(2) {
@@ -447,11 +483,41 @@ fn the_image_bar_holds_still() {
                 let tabs_change = narrower.0 < 920.0 && wider.0 >= 920.0;
                 assert!(
                     before || !after || tabs_change,
-                    "{name} came back at {}, Inter: {inter}",
+                    "{name} came back at {}, {state}",
                     narrower.0
                 );
             }
         }
+    }
+}
+
+/// Opening the strip takes the pager out of the bar and gives its room to
+/// the rest. Where the bar had room for everything, nothing else moves.
+#[test]
+fn an_open_strip_only_gives_the_bar_room() {
+    for inter in [false, true] {
+        let mut views = [false, true].map(|open| Window::image_view_with(open, inter));
+        for window in &mut views {
+            window.at(1440.0);
+        }
+        let mut held_still = Vec::new();
+        for width in (720..=1920).step_by(8).map(|width| width as f32) {
+            let [folded, open] = views.each_mut().map(|window| window.at(width));
+            let [percent, place, switch] = pieces(&folded);
+            let [open_percent, open_place, open_switch] = pieces(&open);
+            assert!(open_percent || !percent, "{width}, Inter: {inter}");
+            assert!(open_switch || !switch, "{width}, Inter: {inter}");
+            assert!(!open_place, "{width}, Inter: {inter}");
+            if percent && place && switch {
+                held_still.push(width);
+                for (now, before) in open.controls.iter().zip(&folded.controls) {
+                    let apart = (now.left() - before.left()).abs();
+                    assert!(apart < NEAR, "{before:?} moved to {now:?} at {width}");
+                }
+            }
+        }
+        // docs/design/README.md says from where: 1243 with Segoe UI.
+        assert!(held_still[0] <= 1280.0, "{held_still:?}, Inter: {inter}");
     }
 }
 

@@ -7,6 +7,11 @@ use egui::{Color32, ImageSource, Rect, Ui, include_image};
 pub enum Icon {
     Previous,
     Next,
+    Left,
+    Right,
+    Up,
+    Down,
+    Fold,
     Close,
     Details,
     Copy,
@@ -45,6 +50,11 @@ impl Icon {
         match self {
             Self::Previous => include_image!("../assets/icons/chevron-left.svg"),
             Self::Next => include_image!("../assets/icons/chevron-right.svg"),
+            Self::Left => include_image!("../assets/icons/arrow-left.svg"),
+            Self::Right => include_image!("../assets/icons/arrow-right.svg"),
+            Self::Up => include_image!("../assets/icons/arrow-up.svg"),
+            Self::Down => include_image!("../assets/icons/arrow-down.svg"),
+            Self::Fold => include_image!("../assets/icons/chevron-up.svg"),
             Self::Close => include_image!("../assets/icons/x.svg"),
             Self::Details => include_image!("../assets/icons/panel-right.svg"),
             Self::Copy => include_image!("../assets/icons/copy.svg"),

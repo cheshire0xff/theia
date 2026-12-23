@@ -1,4 +1,5 @@
-//! The image view: a top bar, the image, and the details sidebar.
+//! The image view: a top bar with the strip under it, the image, and the
+//! details sidebar.
 
 use egui::{
     CursorIcon, Event, Frame as Panel, Key, Modifiers, MouseWheelUnit, PointerButton, Rect, Sense,
@@ -7,8 +8,9 @@ use egui::{
 use theia_core::color::SdrHighlights;
 
 use super::controls::{self, SwitchSize};
-use super::top_bar::{self, BUTTON, Bar, GAP, Tab};
-use super::{Action, Current, Frame, details, recycle, tools};
+use super::strip::Strip;
+use super::top_bar::{self, BUTTON, Bar, GAP, Tab, Under};
+use super::{Action, Current, Frame, details, physical, recycle, tools};
 use crate::folder;
 use crate::icons::Icon;
 use crate::inspect;
@@ -20,9 +22,13 @@ use crate::widgets;
 
 pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
     keys(ui.ctx(), frame);
-    if !frame.fullscreen {
+    // Full screen has neither the bar nor the strip.
+    let strip = (!frame.fullscreen).then(|| {
+        let strip = Strip::new(ui, frame);
         top_bar(ui, frame);
-    }
+        strip.make_room(ui);
+        strip
+    });
     if frame.session.details_open {
         egui::Panel::right("details")
             .resizable(true)
@@ -34,6 +40,10 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
     egui::CentralPanel::default()
         .frame(Panel::NONE)
         .show(ui, |ui| image_area(ui, frame));
+    // Last, as the film stands under the middle of the picture.
+    if let Some(strip) = strip {
+        strip.show(ui, frame);
+    }
 }
 
 /// The image view's keys (docs/design/README.md, Keyboard and Mouse).
@@ -53,6 +63,12 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
     if !focused && pressed(Key::ArrowLeft) {
         session.step(-1);
     }
+    if !focused && pressed(Key::ArrowDown) {
+        session.step_version(1);
+    }
+    if !focused && pressed(Key::ArrowUp) {
+        session.step_version(-1);
+    }
     if pressed(Key::Home) {
         session.go_to(0);
     }
@@ -71,6 +87,10 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
     }
     if pressed(Key::S) {
         controls::toggle_preview(frame);
+    }
+    // In full screen the strip is hidden, so it isn't folded unseen.
+    if !frame.fullscreen && pressed(Key::V) {
+        frame.library.strip_open = !frame.library.strip_open;
     }
     let session = &mut *frame.session;
     if pressed(Key::E) {
@@ -139,7 +159,7 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>) {
         frame,
         Some(Tab::Image),
         compare,
-        false,
+        Under::Strip,
         |ui, bar| heading.show(ui, bar.narrow),
         bar_controls,
     );
@@ -164,14 +184,13 @@ enum Step {
 impl Step {
     /// The first step that leaves the name its room. Each is measured with
     /// the exposure chip and the longest texts, whether or not they show, so
-    /// only the window's width picks it: another screen, SDR preview, an
-    /// exposure or the next image never moves the controls.
-    fn fitting(ui: &Ui, bar: Bar, images: usize) -> Self {
+    /// only the window's width picks it, and whether the strip is open and
+    /// has the pager: another screen, SDR preview, an exposure or the next
+    /// image never moves the controls.
+    fn fitting(ui: &Ui, bar: Bar, pager: Option<usize>) -> Self {
         [Self::Full, Self::Close, Self::NoPlace]
             .into_iter()
-            .find(|step| {
-                bar.room - step.width(ui, bar.narrow, images, true, true) >= NAME_MIN_WIDTH
-            })
+            .find(|step| bar.room - step.width(ui, bar.narrow, pager, true, true) >= NAME_MIN_WIDTH)
             .unwrap_or(Self::OneButton)
     }
 
@@ -189,12 +208,12 @@ impl Step {
     }
 
     /// What the controls before the gear take, with the gap after each
-    /// group: with `clipped` for Highlights in SDR set to Clip, and the
-    /// exposure `chip` at its widest.
-    fn width(self, ui: &Ui, narrow: bool, images: usize, clipped: bool, chip: bool) -> f32 {
+    /// group: with a `pager` for this many images, with `clipped` for
+    /// Highlights in SDR set to Clip, and the exposure `chip` at its widest.
+    fn width(self, ui: &Ui, narrow: bool, pager: Option<usize>, clipped: bool, chip: bool) -> f32 {
         let buttons = if narrow { 2.0 } else { 3.0 };
         let groups = [
-            Some(pager_width(ui, images, self < Self::NoPlace)),
+            pager.map(|images| pager_width(ui, images, self < Self::NoPlace)),
             Some(controls::zoom_width(ui, self == Self::Full)),
             Some(controls::switch_width(ui, self.switch(), clipped)),
             Some(buttons * (BUTTON + GAP) - GAP),
@@ -209,12 +228,14 @@ impl Step {
 }
 
 /// The bar's right side, laid out right to left from the gear: Details, the
-/// ⋯ menu and Mark, HDR | SDR, the zoom button, the pager, and an exposure's
-/// chip.
+/// ⋯ menu and Mark, HDR | SDR, the zoom button, the pager while the strip is
+/// folded, and an exposure's chip.
 fn bar_controls(ui: &mut Ui, frame: &mut Frame<'_>, bar: Bar) {
     let accent = frame.accent;
-    let images = frame.session.files.len();
-    let step = Step::fitting(ui, bar, images);
+    // The open strip has the arrows and the image's place.
+    let in_bar = !frame.library.strip_open;
+    let pager_for = in_bar.then_some(frame.session.files.len());
+    let step = Step::fitting(ui, bar, pager_for);
     let next_group = |ui: &mut Ui| ui.add_space(step.gap() - GAP);
 
     next_group(ui);
@@ -253,14 +274,16 @@ fn bar_controls(ui: &mut Ui, frame: &mut Frame<'_>, bar: Bar) {
         "the image",
     );
 
-    next_group(ui);
-    pager(ui, frame, step < Step::NoPlace);
+    if pager_for.is_some() {
+        next_group(ui);
+        pager(ui, frame, step < Step::NoPlace);
+    }
 
     // The chip repeats what the Viewing tab shows, so it gives way to the
     // name in the narrowest windows.
     let viewing = &mut frame.session.viewing;
     let clipped = viewing.sdr_highlights == SdrHighlights::Clip;
-    let beside = bar.room - step.width(ui, bar.narrow, images, clipped, true);
+    let beside = bar.room - step.width(ui, bar.narrow, pager_for, clipped, true);
     if viewing.exposure_stops != 0.0 && beside >= NAME_BESIDE_CHIP {
         next_group(ui);
         let exposure = inspect::exposure(viewing.exposure_stops);
@@ -285,7 +308,7 @@ fn widest_exposure_chip(ui: &Ui) -> f32 {
 const ARROW: Vec2 = vec2(36.0, BUTTON);
 
 /// "9 of 312": the image's place in its folder.
-fn place(image: usize, images: usize) -> String {
+pub(super) fn place(image: usize, images: usize) -> String {
     format!("{image} of {images}")
 }
 
@@ -419,12 +442,7 @@ impl Heading {
 fn image_area(ui: &mut Ui, frame: &mut Frame<'_>) {
     let rect = ui.max_rect();
     let pixels_per_point = ui.ctx().pixels_per_point();
-    let area = Area {
-        left: rect.left() * pixels_per_point,
-        top: rect.top() * pixels_per_point,
-        width: rect.width() * pixels_per_point,
-        height: rect.height() * pixels_per_point,
-    };
+    let area = physical(rect, pixels_per_point);
     frame.image_area = Some(area);
     frame.session.last_area = Some(area);
     // Clicks and drags, but no keyboard focus: Tab skips the image.

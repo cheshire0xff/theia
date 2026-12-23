@@ -236,6 +236,48 @@ fn sdr_look_matches_cpu_reference() {
     }
 }
 
+/// The strip's previews are dimmed beside the image on screen. It is the
+/// finished light that dims, so on an SDR screen too, where the brightest
+/// pixels are held at white, they dim as the others do.
+#[test]
+fn a_dimmed_image_is_its_finished_light_scaled() {
+    let Some(gpu) = gpu() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    let color = ColorDescription::new(Primaries::REC2020, Transfer::Pq, ColorOrigin::Embedded);
+    let image = test_image(u16_samples(), color);
+    let viewing = Viewing::default();
+    let look = viewing.sdr_look(Output::Sdr, true, Some(1000.0));
+    for (output, look) in [
+        (Output::ScRgb, None),
+        (Output::Sdr, None),
+        (Output::Sdr, look.as_ref()),
+    ] {
+        let uniform =
+            ImageUniform::new(&image.color, &viewing, output).with_sdr_look(look, &viewing, output);
+        let whole = render(&gpu, &image, &uniform, WIDTH);
+        let dimmed = render(&gpu, &image, &uniform.dimmed(0.25), WIDTH);
+        let brightest = |pixels: &[[f32; 4]]| {
+            let channels = pixels.iter().flat_map(|pixel| &pixel[..3]);
+            channels.copied().fold(0.0, f32::max)
+        };
+        assert!(brightest(&whole) >= 0.9, "{output:?}: some of it is bright");
+        for (pixel, (whole, dimmed)) in whole.iter().zip(&dimmed).enumerate() {
+            for channel in 0..3 {
+                let error = (dimmed[channel] - 0.25 * whole[channel]).abs();
+                assert!(
+                    error <= 1.0e-5 * whole[channel].abs().max(1.0),
+                    "{output:?}, pixel {pixel} channel {channel}: {} of {}",
+                    dimmed[channel],
+                    whole[channel]
+                );
+            }
+            assert_eq!(dimmed[3], whole[3], "{output:?}, pixel {pixel}: alpha");
+        }
+    }
+}
+
 /// A row of distinct colors from black to white, with differing channels so
 /// the gamut matrix matters. Alpha falls from 1 to 0.
 fn ramp(index: u32) -> [f32; 4] {

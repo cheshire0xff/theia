@@ -313,6 +313,9 @@ pub struct Library {
     /// The tile width chosen. The grid takes the column count whose
     /// stretched tiles come closest, so resizing the window keeps the size.
     pub tile_width: f32,
+    /// Whether the image view's strip is open. It is the image view's, and
+    /// here because the library's file is what Theia keeps between runs.
+    pub strip_open: bool,
     /// Ctrl+wheel's zoom not yet taken as a size step, as a natural log.
     pub zoom: f32,
     /// The tile in the focus ring: the image last viewed, or where the
@@ -350,6 +353,7 @@ impl Default for Library {
             kind: Kind::All,
             names: false,
             tile_width: DEFAULT_TILE_WIDTH,
+            strip_open: true,
             zoom: 0.0,
             focus: None,
             reveal_focus: false,
@@ -677,6 +681,10 @@ impl Library {
             if self.names { "on" } else { "off" }
         ));
         text.push_str(&format!("size={:.0}\n", self.tile_width));
+        text.push_str(&format!(
+            "strip={}\n",
+            if self.strip_open { "open" } else { "folded" }
+        ));
         text
     }
 
@@ -704,6 +712,7 @@ impl Library {
                     }
                 }
                 "names" => library.names = value == "on",
+                "strip" => library.strip_open = value != "folded",
                 "size" => {
                     if let Ok(width) = value.parse::<f32>() {
                         library.tile_width = width.clamp(*TILE_WIDTHS.start(), MAX_TILE_WIDTH);
@@ -1501,16 +1510,20 @@ mod tests {
         library.sort = Sort::Newest;
         library.names = true;
         library.tile_width = 300.0;
+        library.strip_open = false;
         let again = Library::from_text(&library.to_text());
         assert_eq!(again.opened, library.opened);
         assert_eq!(again.place, library.place);
         assert_eq!(again.sort, Sort::Newest);
         assert!(again.names);
         assert_eq!(again.tile_width, 300.0);
-        // A place outside every opened folder is dropped.
+        assert!(!again.strip_open);
+        // A place outside every opened folder is dropped. A file from before
+        // the strip has it open.
         let stray = Library::from_text("place=C:\\elsewhere\nsize=9999\nnonsense\n");
         assert_eq!(stray.place, Place::Home);
         assert_eq!(stray.tile_width, MAX_TILE_WIDTH);
+        assert!(stray.strip_open);
     }
 
     #[test]

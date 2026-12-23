@@ -12,7 +12,8 @@ its About tab on 2026-12-22, with About's Graphics API row later that day.
 The row's note was approved again later still, when DirectX 12 became
 Theia's API on Windows. Writing to a temporary folder was approved the
 same day, and so was the calmer top bar of the image and compare views.
-The mockups are the "Theia UI mockups" design canvas:
+The strip, a second row under that bar, was approved on 2026-12-23. The
+mockups are the "Theia UI mockups" design canvas:
 - Start;
 - the image view, with details, and with images marked for comparing;
 - the compare view: grid, with details, split, side by side, the Images tab
@@ -56,6 +57,13 @@ The mockups are the "Theia UI mockups" design canvas:
   own, "Theia: A calmer top bar", which also has the two directions not
   chosen; the approved boards' sources are here with the others. The
   older boards of both views show the bars as they were.
+- the strip: open and folded in the image and compare views, beside the
+  library's row, what it shows for a comparison set, for one shot in two
+  formats, for a shot with no other version and while previews are made,
+  the line close up, and the smallest window. They were drawn on a canvas
+  of their own, "Theia: Versions of a shot", which also has the first
+  drawing, not chosen; the approved boards' sources are here with the
+  others. The boards drawn before don't have it.
 
 An earlier calmer image view top bar is on the canvas too, parked on
 2026-12-06; the one approved on 2026-12-22 took its place. So is Recent
@@ -81,8 +89,8 @@ Photos. Dark only.
    side by side, or a 2×2 grid. Space flips through them in one place.
    Names sit above the images, never on them, and compare has no pins
    (changed on 2026-12-04 from a two-image split).
-4. **Folders:** open as a thumbnail grid. A filmstrip under the image may
-   come later.
+4. **Folders:** open as a thumbnail grid. The filmstrip that was to come
+   later is the strip, above the image (since 2026-12-23, decision 13).
 5. **Look:** wallpaper_py's, described below.
 6. **Inspector:** the pixel under the cursor, a histogram, statistics and
    pinned pixels in phase 1. A chromaticity diagram comes later.
@@ -112,7 +120,18 @@ Photos. Dark only.
     window between an HDR and an SDR monitor, SDR preview, an exposure or
     the next image moves none of its controls: a bar that rearranges
     itself in the middle of a drag would get annoying. So a width shows
-    only what has room in every state.
+    only what has room in every state. Folding or opening the strip
+    (decision 13) is the one other thing that changes it, as the user asks
+    for that: what belongs in the strip's row goes there and comes back.
+13. **The bar is Theia's, and the row under it is the view's** (added on
+    2026-12-23). The top bar holds what is the same everywhere, and each
+    view has one row under it for its own things. The library has had one
+    since 2026-12-04; in the image and compare views it is the strip, which
+    can fold. A new control for a view goes into its row, and the previews
+    there get less room, so the bar stops filling up. Two smaller ideas
+    were drawn first and dropped: a label with a list beside the file name,
+    which took room in the bar, and a bar 8 px taller with a second line of
+    text, which gained too little.
 
 ## The Look
 
@@ -199,7 +218,8 @@ Photos. Dark only.
 ## Layout
 
 Three views, Library, Image and Compare, each fill the window under the same
-top bar. Settings, opened by the gear at its right end, fills it too (since
+top bar, with a row of their own under it (since 2026-12-23, decision 13).
+Settings, opened by the gear at the bar's right end, fills it too (since
 2026-12-06).
 
 ### Top Bar
@@ -239,6 +259,9 @@ buttons.
   dot.
 - **Esc and mouse back still step back:** from compare to the image, and
   from the image to the library.
+- **Under it is the view's own row:** in the library the path and the
+  filter, see Library below, and in the image and compare views the strip,
+  see The Strip below.
 
 ### Go to Folder
 
@@ -297,6 +320,126 @@ Approved on 2026-12-05.
 - **No match:** "No folder matches “zzz”" and a note that it looks at
   folder names and their paths, not file names. With nothing in the
   library: "Paste a folder's path to open it."
+
+### The Strip
+
+Approved on 2026-12-23, and built in the image view the same day. Compare's
+is not built yet: until then its bar has its count and buttons, and V does
+nothing there. A row under the top bar of the image and compare views: the
+pictures at hand as a film of small previews, and the controls that go with
+them (decision 13). It folds into a thin line on the bar's edge. In the
+image view it is where the versions of a shot are: the same view in other
+renders, the variants of a comparison set, one shot in two formats.
+
+- **Open,** as it starts, it is 72 px high on the page tone, with no line
+  between it and the bar.
+  - Its controls are at the left end, under the tabs. The film follows, from
+    296 px on (184 where the tabs are only icons), up to ⌃, which folds the
+    strip and stands under the gear.
+  - **Previews** are the library's thumbnails, in HDR: 34 px high, at least
+    60 wide and 10 apart, with their lower edges in line. The one on screen
+    is 42 px high, in a 2 px ring with a 1 px gap. They show as captured:
+    SDR preview and an exposure change only the picture. Those still being
+    made show the library's spinner, and one that can't be read its
+    warning, with the reason in the tooltip.
+  - **Captions** stand under them, 12 px and muted, white and semibold for
+    the one on screen. A caption longer than its preview widens it, up to
+    190 px, and the preview then shows the middle of the picture in its
+    true shape.
+  - Pointed at, a dimmed preview gets its full brightness, and its tooltip
+    is the file's name.
+- **In the image view:**
+  - **Two lines at the left end** are the two ways to step, 28 px each:
+    "← → coast 179 of 312" for the folder and "↑ ↓ lake 12 of 42" for the
+    versions of this shot. The arrows are buttons, with their keys in the
+    tooltips. Previous, "9 of 312" and Next leave the bar while the strip
+    is open. Where the tabs are only icons, the lines have no names, only
+    the numbers.
+  - **The film shows the lit line,** in accent text on the accent fill: the
+    versions when there are any. A click on the other line switches, and
+    that holds while stepping. When there is no other version, the second
+    line says so, faint ("1 of 1" where it has only numbers), and the film
+    shows the folder, so the row is never empty.
+  - **The one on screen,** in the accent ring, is right above the middle of
+    the picture, and the film moves under it. Near the film's ends, or when
+    all of it fits, the film stays and the ring moves. The others get
+    dimmer the further they are from it: 75% of their brightness beside it,
+    then 5% less with each step, down to 42%. Where the film goes on, its
+    end fades out over 36 px.
+  - **Captions** leave out what the versions share: "run31", "b lake SDR
+    peak800", "JPEG XR". In the folder it is the name without its
+    extension, or just the time of a capture named by date and time. Where
+    a shot is beside itself in another format, the format follows:
+    "20.17.42 · AVIF".
+  - A marked image has its letter on an accent disc, as its tile does.
+  - A click on a preview shows that image.
+- **Versions** are files of the open folder, matched by name alone. The
+  first rule that finds another file counts:
+  - the same number at the start, then a letter, as in `01a …` and
+    `01b …`. They go by letter. With one letter only, as in `4K_lake` and
+    `4K_bridge`, they aren't a set;
+  - the same whole name in another format, `shot.jxr` and `shot.png`;
+  - the same text after the first `_`, as in `run4_lake` and `run5_lake`.
+    They go by when they were written, the newest first. A bare number
+    after a date and time doesn't count, as Steam ends every capture in
+    one: `20261218201742_1`. Nor does anything after a game's name and a
+    time: `Game 2026-12-18 20-17-42_original`.
+
+  ↑ goes to the one on the left, so to a newer render, and ↓ to the right.
+  Both stop at the ends, as ← and → do, and zoom and pan stay between
+  images of the same size. The line says what matched ("lake", "01", "Same
+  name"), and its tooltip says how: "Versions of this shot: names that end
+  in “_lake”". While you go from one version to another they stay the same
+  ones, so ↑ leads back where ↓ came from, also past a render in two
+  formats. A wrong match does nothing until ↑ or ↓ is pressed, so there
+  is no setting for it. That setting, a list of the versions, and looking
+  for conversions in their own `conversions-…` folders were drawn first and
+  left out, to keep this small.
+- **In Compare:**
+  - **At the left end** are the layouts, Flip and Difference, which leave
+    the bar while the strip is open. So does the count, as the images are
+    right there. Where the tabs are only icons, Difference is under the
+    layouts.
+  - **The film** is the comparison's images in their order, each with its
+    letter, and stays still. Those on screen are in white rings, with white
+    discs, as above the images. The others are at half brightness, with
+    grey discs.
+  - **A click** in Split puts an image on the right. In Side by side and
+    Grid it takes one off the screen or brings it back, as the eye in the
+    Images tab does. In Flip it shows that one.
+  - **Last is +,** which adds an image, as Add in the Images tab does.
+- **Folded,** it takes no height, and the bar has the pager, or Compare's
+  buttons, again. What is left is a line 3 px high on the bar's own lower
+  edge, from where the film starts to the right margin.
+  - Each image has a piece of the line, cut from its preview, under a grey
+    veil. That leaves about half of its brightness, keeps a dark one
+    visible and holds HDR highlights back. The one on screen is all accent;
+    in Compare those on screen are all white, as a blue one looked like a
+    second tab underline.
+  - A few pieces lie where their previews stand when it is open. Many
+    share the whole line, 2 px apart. Where each would get less than 4 px,
+    as in a big folder, it is a plain line with the place lit.
+  - Pointed at, it grows to 9 px, and its tooltip says what it is:
+    "Versions of this shot: 12 of 42. Click to open the strip (V)".
+- **V** folds and opens it, and so do ⌃ and a click on the line. The image
+  view and Compare each keep their own choice, also when Theia starts
+  again, as the library keeps its thumbnail size.
+- **Opening** takes a quarter of a second. Each piece of the line grows
+  into its preview, starting with the one on screen and spreading outward,
+  while the picture makes room. Folding is the same, backwards.
+- **What it costs:** 72 px of height while open. At 100% scale, the picture
+  in a maximized window gets 5.5% smaller on a 2560 × 1440 screen, and 7.6%
+  on a 1920 × 1080 one.
+- **Narrower windows:** the bar has more room while the strip is open, so
+  its steps come later. In the image view the percent stays down to 1079
+  points, and the whole HDR | SDR switch down to 957. Once the tabs are
+  icons, the switch is whole again down to 797. In Compare the tabs turn
+  into icons and nothing else goes, down to 720. So from 1243 points
+  up, folding or opening moves nothing from the zoom button on, and in
+  narrower windows opening only brings pieces back. These widths are for
+  Segoe UI, as in the image view's steps.
+- **Full screen** (F11) hides it with the bar, the line too. ↑ and ↓ still
+  step, and V does nothing there.
 
 ### Library (step 7)
 
@@ -478,7 +621,8 @@ not only the library's, without the library filling with test folders.
   - At the right, from the left:
     - an accent chip with the exposure when it isn't 0 EV, which resets it
       on click (FR-3.4);
-    - Previous, "9 of 312" and Next;
+    - Previous, "9 of 312" and Next, in the strip's row while it is open
+      (since 2026-12-23, see The Strip above);
     - the zoom button, outlined: "Fit" with the zoom in percent, "1:1", or
       at any other zoom its percent. A click goes from Fit to 1:1 and from
       any other zoom to Fit, as a double-click on the image does;
@@ -532,8 +676,10 @@ not only the library's, without the library filling with test folders.
 
   The steps leave room for the exposure chip and the longest text whether
   or not they show, so nothing but the window's width changes them
-  (decision 11). The window is at least 720 by 480 points.
-- **Image** on the panel tone. Full screen (F11) hides the top bar.
+  (decision 11). They are for the strip folded; while it is open they come
+  later (see The Strip above). The window is at least 720 by 480 points.
+- **Image** on the panel tone. Full screen (F11) hides the top bar and the
+  strip.
 - **Details sidebar**, hidden by default, in three tabs. The last tab used
   is kept.
   - **Inspect:**
@@ -634,7 +780,9 @@ comparison is a few chosen shots, not a folder.
 - **The images:** up to 8, lettered A to H in their order. Candidates are
   the ones being compared: up to 4, at least 1. The others stay in the
   comparison, left out for now.
-- **Top bar,** made calmer on 2026-12-22, as the image view's was:
+- **Top bar,** made calmer on 2026-12-22, as the image view's was. Once the
+  strip is built here too, the count goes and the layouts are in its row
+  while it is open (approved on 2026-12-23, see The Strip above):
   - the tabs and Go to folder's icon, then the count ("3 of 4 images"),
     which opens the Images tab;
   - the layouts as icons, joined: Split, Side by side and Grid, then Flip,
@@ -1006,10 +1154,11 @@ image's folder, and Keep moves the one worth keeping next to the image.
 | Drag | pan | pan; the divider moves it | |
 | Double-click | Fit, or 1:1 | Fit, or 1:1 | open |
 | ← / → | previous, next image | in the split, the right side's previous, next candidate | move the focus ring |
-| ↑ / ↓ | | | move the focus ring a row |
+| ↑ / ↓ | the previous, next version of this shot: newer, older, or by letter in a set | | move the focus ring a row |
 | Home / End | first, last image | | first, last |
 | F / 1 / + / − | Fit, 1:1, zoom in, out | same | |
 | I | details | details | |
+| V | fold or open the strip | same, once it is built there | |
 | P | pin the pixel, with details open | | |
 | M | mark for comparing | | mark the image in the focus ring |
 | Ctrl+click | | | mark |

@@ -347,6 +347,10 @@ matrix, then scale for brightness. A test renders sample pixels for every
 transfer on the GPU and compares them with the CPU result. When primaries are
 unknown, both use sRGB primaries, so the matrix is identity.
 
+The shader alone has one step more: it can show a share of the finished
+light, which dims the image view's strip of previews. It changes no color,
+and nothing is read from a dimmed preview, so the CPU has no use for it.
+
 ## HDR EOTFs and scRGB units
 
 The shader and CPU path use the same PQ and HLG equations. Let $E$ be the
