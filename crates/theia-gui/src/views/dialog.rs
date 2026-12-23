@@ -39,9 +39,9 @@ const WIDTH: f32 = 480.0;
 
 /// Open the dialog of `target` for `input`, with the values last chosen.
 pub fn open(frame: &mut Frame<'_>, target: Target, input: PathBuf) {
-    let values = match target {
+    let values = match &target {
         Target::Plugin(plugin) => plugin.start(frame.remembered),
-        Target::Tool(index) => match frame.tools.tools.get(index) {
+        Target::Tool(id) => match frame.tools.get(id) {
             Some(tool) => {
                 let section = remembered::tool_section(&tool.name);
                 tool.page()
@@ -50,7 +50,7 @@ pub fn open(frame: &mut Frame<'_>, target: Target, input: PathBuf) {
             None => return,
         },
     };
-    let write_to = write_to(frame, target);
+    let write_to = write_to(frame, &target);
     frame.session.dialog = Some(Dialog {
         target,
         input,
@@ -64,10 +64,10 @@ pub fn open(frame: &mut Frame<'_>, target: Target, input: PathBuf) {
 /// Where the plugin or tool of `target` writes, as its dialog last chose:
 /// next to the image unless it was the temporary folder. A tool that can't
 /// write there, or has no dialog, writes next to the image.
-pub fn write_to(frame: &Frame<'_>, target: Target) -> WriteTo {
+pub fn write_to(frame: &Frame<'_>, target: &Target) -> WriteTo {
     let section = match target {
         Target::Plugin(plugin) => plugin.command().to_owned(),
-        Target::Tool(index) => match frame.tools.tools.get(index) {
+        Target::Tool(id) => match frame.tools.get(id) {
             Some(tool) if tool.asks() && tools::temp_blocked(tool).is_none() => {
                 remembered::tool_section(&tool.name)
             }
@@ -187,8 +187,8 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>, held: Vec<Event>) {
     if run && shown.blocked.is_none() {
         commit(&mut dialog, &shown.page);
         frame.actions.push(Action::Run(Launch {
-            target: dialog.target,
             values: shown_values(&dialog, &shown.page),
+            target: dialog.target,
             input: dialog.input,
             write_to: dialog.write_to,
         }));
@@ -200,7 +200,7 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>, held: Vec<Event>) {
 /// The page, title and action of the dialog's target; `None` for a tool
 /// that has gone from the file.
 fn shown(frame: &Frame<'_>, dialog: &Dialog) -> Option<Shown> {
-    match dialog.target {
+    match &dialog.target {
         Target::Plugin(plugin) => Some(Shown {
             title: plugin.name().to_owned(),
             page: plugin.page(),
@@ -208,8 +208,8 @@ fn shown(frame: &Frame<'_>, dialog: &Dialog) -> Option<Shown> {
             blocked: None,
             temp_blocked: None,
         }),
-        Target::Tool(index) => {
-            let tool = frame.tools.tools.get(index)?;
+        Target::Tool(id) => {
+            let tool = frame.tools.get(id)?;
             Some(Shown {
                 title: tool.name.clone(),
                 page: tool.page(),
@@ -464,9 +464,9 @@ type NextOutput = (Result<Option<PathBuf>, String>, Option<String>);
 
 fn next_output(frame: &Frame<'_>, dialog: &Dialog, shown: &Shown) -> NextOutput {
     let values = shown_values(dialog, &shown.page);
-    match dialog.target {
+    match &dialog.target {
         Target::Plugin(plugin) => (Ok(Some(plugin.output(&dialog.input, &values))), None),
-        Target::Tool(index) => match frame.tools.tools.get(index) {
+        Target::Tool(id) => match frame.tools.get(id) {
             Some(tool) => (
                 tools::output_for(tool, &dialog.input, &values),
                 Some(tools::added_flags(tool, &values).join(" ")),

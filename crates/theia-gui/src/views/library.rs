@@ -1758,11 +1758,11 @@ fn image_tile(
             if index == 0 || index == crate::builtins::Plugin::ALL.len() {
                 menu_separator(ui);
             }
-            let name = super::tools::row_name(file, target);
+            let name = super::tools::row_name(file, &target);
             let item = menu_item(ui, accent, &name, None, false);
             // A tool with a problem doesn't run; its tooltip says why.
-            let problem = match target {
-                Target::Tool(tool) => file.tools[tool].problem.as_ref(),
+            let problem = match &target {
+                Target::Tool(id) => file.get(id).and_then(|tool| tool.problem.as_ref()),
                 Target::Plugin(_) => None,
             };
             if let Some(problem) = problem {

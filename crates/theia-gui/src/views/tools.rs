@@ -81,7 +81,7 @@ pub fn targets(file: &tools::ToolsFile) -> Vec<Target> {
                 .iter()
                 .enumerate()
                 .filter(|(_, tool)| tool.is_listed())
-                .map(|(index, _)| Target::Tool(index)),
+                .map(|(index, _)| Target::Tool(file.id(index))),
         )
         .collect()
 }
@@ -90,9 +90,9 @@ pub fn targets(file: &tools::ToolsFile) -> Vec<Target> {
 /// settings, opens the dialog; another tool runs. A tool with a problem
 /// does nothing; its row says why.
 pub fn pick(frame: &mut Frame<'_>, target: Target, input: PathBuf) {
-    match target {
+    match &target {
         Target::Plugin(_) => dialog::open(frame, target, input),
-        Target::Tool(index) => match frame.tools.tools.get(index) {
+        Target::Tool(id) => match frame.tools.get(id) {
             Some(tool) if tool.can_run() && tool.asks() => dialog::open(frame, target, input),
             // With no dialog there is no Write to: it writes where its
             // output says.
@@ -110,7 +110,7 @@ pub fn pick(frame: &mut Frame<'_>, target: Target, input: PathBuf) {
 /// The menu's row at `index` on the image view's image, as a click in the
 /// menu or its number key does.
 pub fn run(frame: &mut Frame<'_>, index: usize) {
-    if let Some(target) = targets(frame.tools).get(index).copied()
+    if let Some(target) = targets(frame.tools).into_iter().nth(index)
         && let Some(input) = frame.session.current()
     {
         let input = input.to_owned();
@@ -119,17 +119,11 @@ pub fn run(frame: &mut Frame<'_>, index: usize) {
 }
 
 /// A row's name: "SDR JPEG…", or a tool's, with "…" when it asks first.
-pub fn row_name(file: &tools::ToolsFile, target: Target) -> String {
+pub fn row_name(file: &tools::ToolsFile, target: &Target) -> String {
     match target {
         Target::Plugin(plugin) => format!("{}…", plugin.name()),
-        Target::Tool(index) => {
-            let tool = &file.tools[index];
-            if tool.asks() {
-                format!("{}…", tool.name)
-            } else {
-                tool.name.clone()
-            }
-        }
+        Target::Tool(id) if file.get(id).is_some_and(Tool::asks) => format!("{}…", id.name),
+        Target::Tool(id) => id.name.clone(),
     }
 }
 
@@ -237,7 +231,7 @@ fn tool_rows(ui: &mut Ui, frame: &mut Frame<'_>) {
     let file = frame.tools;
     let input = frame.session.current().map(Path::to_owned);
     let targets = targets(file);
-    for (index, target) in targets.iter().copied().enumerate() {
+    for (index, target) in targets.iter().enumerate() {
         if index == Plugin::ALL.len() {
             separator(ui);
             if let Some(problem) = &file.problem {
@@ -251,16 +245,11 @@ fn tool_rows(ui: &mut Ui, frame: &mut Frame<'_>) {
         let name = row_name(file, target);
         let write_to = dialog::write_to(frame, target);
         let row = match target {
-            Target::Plugin(plugin) => plugin_row(ui, accent, plugin, &name, index, write_to),
-            Target::Tool(tool) => tool_row(
-                ui,
-                accent,
-                &file.tools[tool],
-                &name,
-                index,
-                input.as_deref(),
-                write_to,
-            ),
+            Target::Plugin(plugin) => plugin_row(ui, accent, *plugin, &name, index, write_to),
+            Target::Tool(id) => {
+                let Some(tool) = file.get(id) else { continue };
+                tool_row(ui, accent, tool, &name, index, input.as_deref(), write_to)
+            }
         };
         if row.clicked() {
             run(frame, index);
@@ -1511,7 +1500,10 @@ mod tests {
             open(&mut views, &mut session);
             let actions = views.frame(&mut session, &tools, Some(Key::Num5));
             assert!(
-                matches!(&actions[..], [Action::Run(launch)] if launch.target == Target::Tool(1)),
+                matches!(
+                    &actions[..],
+                    [Action::Run(launch)] if launch.target == Target::Tool(tools.id(1))
+                ),
                 "{actions:?}"
             );
             assert!(!menu_open(&views.ctx));
@@ -1682,7 +1674,7 @@ mod tests {
         let ran = |actions: &[Action]| {
             launched(actions).map(|launch| {
                 assert_eq!(launch.input, input);
-                (launch.target, launch.values.clone())
+                (launch.target.clone(), launch.values.clone())
             })
         };
         // Icons load in the first frames.
@@ -1697,7 +1689,10 @@ mod tests {
 
         views.frame(&mut session, &tools, Some(Key::T));
         let actions = views.frame(&mut session, &tools, Some(Key::Num5));
-        assert_eq!(ran(&actions), Some((Target::Tool(2), Default::default())));
+        assert_eq!(
+            ran(&actions),
+            Some((Target::Tool(tools.id(2)), Default::default()))
+        );
         assert!(!Popup::is_id_open(&views.ctx, menu_id()));
 
         // 1: SDR JPEG's dialog, at its defaults; Enter converts.
@@ -1722,8 +1717,8 @@ mod tests {
         views.frame(&mut session, &tools, Some(Key::T));
         views.frame(&mut session, &tools, Some(Key::Num2));
         assert_eq!(
-            session.dialog.as_ref().map(|dialog| dialog.target),
-            Some(Target::Plugin(Plugin::UltraHdr))
+            session.dialog.as_ref().map(|dialog| &dialog.target),
+            Some(&Target::Plugin(Plugin::UltraHdr))
         );
         views.frame(&mut session, &tools, Some(Key::Escape));
         assert!(session.dialog.is_none());
@@ -1745,8 +1740,8 @@ mod tests {
         views.frame(&mut session, &tools, Some(Key::T));
         views.frame(&mut session, &tools, Some(Key::Num3));
         assert_eq!(
-            session.dialog.as_ref().map(|dialog| dialog.target),
-            Some(Target::Plugin(Plugin::SdrToHdr))
+            session.dialog.as_ref().map(|dialog| &dialog.target),
+            Some(&Target::Plugin(Plugin::SdrToHdr))
         );
         views.frame(&mut session, &tools, None);
         let actions = views.frame(&mut session, &tools, Some(Key::Enter));
@@ -1763,14 +1758,14 @@ mod tests {
         views.frame(&mut session, &tools, Some(Key::T));
         views.frame(&mut session, &tools, Some(Key::Num6));
         assert_eq!(
-            session.dialog.as_ref().map(|dialog| dialog.target),
-            Some(Target::Tool(3))
+            session.dialog.as_ref().map(|dialog| &dialog.target),
+            Some(&Target::Tool(tools.id(3)))
         );
         let actions = views.frame(&mut session, &tools, Some(Key::Enter));
         assert_eq!(
             ran(&actions),
             Some((
-                Target::Tool(3),
+                Target::Tool(tools.id(3)),
                 theia_plugins::Values::from([("scale".to_owned(), 2)])
             ))
         );
@@ -1890,6 +1885,45 @@ mod tests {
         assert_eq!(session.dialog.as_ref().unwrap().write_to, WriteTo::Next);
         let actions = views.frame(&mut session, &tools, Some(Key::Enter));
         assert_eq!(written_to(&actions), Some(WriteTo::Next));
+    }
+
+    /// A tool added to the file above the one whose dialog is open doesn't
+    /// take its place. When the dialog's own tool has gone, Enter runs
+    /// nothing and the dialog closes.
+    #[test]
+    fn the_dialog_keeps_its_tool_when_the_file_changes() {
+        use egui::Key;
+
+        let exe = std::env::current_exe().unwrap();
+        let asking = |name: &str| {
+            format!(
+                "[[tool]]\nname = \"{name}\"\ncommand = '\"{}\" ${{input}}'\n\
+                 [[tool.setting]]\nkey = \"strength\"\ndefault = 60\nmin = 0\nmax = 100\n",
+                exe.display()
+            )
+        };
+        let before = crate::tools::ToolsFile::parse(&asking("Enhance"));
+        for (after, runs) in [
+            (asking("New tool") + &asking("Enhance"), Some("Enhance")),
+            (asking("New tool"), None),
+        ] {
+            let after = crate::tools::ToolsFile::parse(&after);
+            let (mut session, _) = viewing_one_image();
+            let mut views = Views::new();
+            views.frame(&mut session, &before, None);
+            views.frame(&mut session, &before, None);
+            views.frame(&mut session, &before, Some(Key::T));
+            views.frame(&mut session, &before, Some(Key::Num4));
+            assert!(session.dialog.is_some());
+            views.frame(&mut session, &before, None);
+            let actions = views.frame(&mut session, &after, Some(Key::Enter));
+            let ran = launched(&actions).map(|launch| match &launch.target {
+                Target::Tool(id) => after.get(id).expect("a tool of the file").name.as_str(),
+                Target::Plugin(plugin) => plugin.name(),
+            });
+            assert_eq!(ran, runs);
+            assert!(session.dialog.is_none());
+        }
     }
 
     /// K keeps the newest notice's file in the temporary folder, and does

@@ -905,6 +905,9 @@ and scale, so its dialog is the approved one and had no mockup.
     its tooltip says why.
 - **Values** start where they were left, and are saved when the plugin
   runs. Reset goes back to the defaults, which its tooltip lists.
+- **An edit to the tools file** while a tool's dialog is open can't put
+  another tool in it. The dialog follows its tool by its name, and closes
+  when the tool has gone (since 2026-12-23).
 - **Keys:** Enter converts, Esc cancels, and ← and → move a slider with
   the focus by a step, with Shift by a big step. While the dialog shows,
   no key reaches the view under it.

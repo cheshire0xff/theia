@@ -13,14 +13,14 @@ use crate::builtins::Plugin;
 use crate::remembered::{self, Remembered};
 use crate::runs::Runs;
 use crate::temp_folder::{Destination, WriteTo};
-use crate::tools::{self, ToolsFile};
+use crate::tools::{self, ToolId, ToolsFile};
 
 /// What a menu's row stands for, the plugin dialog asks for and a run runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     Plugin(Plugin),
-    /// A tool, by its place in the tools file.
-    Tool(usize),
+    /// A tool of the tools file, which may change while its dialog is open.
+    Tool(ToolId),
 }
 
 /// A plugin or a tool to run on an image.
@@ -44,13 +44,13 @@ impl Launch {
         runs: &mut Runs,
     ) {
         let temp = self.write_to.temp(temp_folder);
-        match self.target {
+        match &self.target {
             Target::Plugin(plugin) => {
                 self.save(plugin.command(), remembered);
-                self.start_plugin(plugin, temp, runs);
+                self.start_plugin(*plugin, temp, runs);
             }
-            Target::Tool(index) => {
-                let Some(tool) = tools.tools.get(index) else {
+            Target::Tool(id) => {
+                let Some(tool) = tools.get(id) else {
                     return;
                 };
                 // A tool that asks for nothing had no dialog.
@@ -187,7 +187,7 @@ mod tests {
         let place = format!("conversions-sdr-jpeg/{name}");
         assert_eq!(output, scene.game(&place));
 
-        let run = scene.run(target, &input, &values, WriteTo::Temp);
+        let run = scene.run(target.clone(), &input, &values, WriteTo::Temp);
         assert_eq!(run.end, Some(End::Done));
         let trial = scene.temp(&place);
         assert_eq!(run.output.as_deref(), Some(trial.as_path()));
@@ -272,8 +272,9 @@ mod tests {
         let input = scene.game("shot.png");
         std::fs::write(&input, b"image").unwrap();
         let values = Values::from([("scale".to_owned(), 3)]);
+        let [upscale, copy, over_it] = [0, 1, 2].map(|index| Target::Tool(scene.tools.id(index)));
 
-        let run = scene.run(Target::Tool(0), &input, &values, WriteTo::Temp);
+        let run = scene.run(upscale, &input, &values, WriteTo::Temp);
         assert_eq!(run.end, Some(End::Done), "{run:?}");
         assert_eq!(run.output, Some(scene.temp("upscaled/shot x3.png")));
         let keep = run.keep.unwrap();
@@ -283,7 +284,7 @@ mod tests {
         let write_to = scene.remembered.text(&section, WriteTo::KEY);
         assert_eq!(write_to, Some("temp"));
 
-        let run = scene.run(Target::Tool(1), &input, &NO_VALUES, WriteTo::Next);
+        let run = scene.run(copy, &input, &NO_VALUES, WriteTo::Next);
         assert_eq!(run.end, Some(End::Done), "{run:?}");
         assert_eq!(run.output, Some(scene.game("copies/shot.png")));
         assert_eq!(run.keep, None);
@@ -291,7 +292,7 @@ mod tests {
         assert_eq!(scene.remembered.text(&section, WriteTo::KEY), None);
 
         for write_to in [WriteTo::Next, WriteTo::Temp] {
-            let run = scene.run(Target::Tool(2), &input, &values, write_to);
+            let run = scene.run(over_it.clone(), &input, &values, write_to);
             let Some(End::NotStarted(why)) = run.end else {
                 panic!("{run:?}");
             };

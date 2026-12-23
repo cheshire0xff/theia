@@ -408,8 +408,10 @@ library tile. Anything more complex is a script the command runs.
 * `views/tools.rs` draws the run notices and the image view's ⋯ menu,
   with what to do with the file above the tools, and `views/settings.rs`
   the Settings view. The app reads the file again when it changes on disk,
-  looking at most once a second. When a run is done, the app forgets the
-  output's decoded image and thumbnails, so it is read again.
+  looking at most once a second. A tool's dialog that is open then stays
+  with its tool, which it knows by its name (`ToolId`), and closes when
+  that has gone. When a run is done, the app forgets the output's decoded
+  image and thumbnails, so it is read again.
 * A finished run's Compare marks the image and its output and splits
   them. When one is a whole multiple of the other's size, such as an
   upscale, the smaller is scaled up to line them up once both are read.

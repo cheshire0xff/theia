@@ -165,6 +165,19 @@ const SUPERSEDED: &[(&str, &str)] = &[
     ),
 ];
 
+/// Which tool of the file a menu's row or the dialog means, wherever edits
+/// to the file move it: the one with this name, which its remembered
+/// settings go by too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolId {
+    pub name: String,
+    /// Several tools may share a name: which of them it is, and of how
+    /// many. When that number changes, nothing says which is which, so each
+    /// counts as gone.
+    which: usize,
+    of: usize,
+}
+
 /// The tools file as last read.
 #[derive(Clone, Debug, Default)]
 pub struct ToolsFile {
@@ -199,6 +212,23 @@ impl ToolsFile {
         self.path
             .as_deref()
             .is_some_and(|path| modified(path) != self.stamp)
+    }
+
+    /// The id of the tool at `index`.
+    pub fn id(&self, index: usize) -> ToolId {
+        let name = &self.tools[index].name;
+        let sharing = |tools: &[Tool]| tools.iter().filter(|tool| tool.name == *name).count();
+        ToolId {
+            name: name.clone(),
+            which: sharing(&self.tools[..index]),
+            of: sharing(&self.tools),
+        }
+    }
+
+    /// The tool `id` means, or `None` when it has gone from the file.
+    pub fn get(&self, id: &ToolId) -> Option<&Tool> {
+        let index = (0..self.tools.len()).find(|index| self.id(*index) == *id)?;
+        self.tools.get(index)
     }
 
     /// The tools in `text`, each checked: a tool with a problem is listed
@@ -1566,6 +1596,50 @@ detached = true
             "Theia has Ultra HDR built in now, above your tools in the menus, so this line is \
              left out. It can go."
         );
+    }
+
+    #[test]
+    fn an_id_never_means_another_tool() {
+        let read = |tools: &[(&str, &str)]| {
+            let tool = |(name, command): &(&str, &str)| {
+                format!("[[tool]]\nname = \"{name}\"\ncommand = \"{command}\"\n")
+            };
+            ToolsFile::parse(&tools.iter().map(tool).collect::<String>())
+        };
+        let found = |after: &[(&str, &str)], id: &ToolId| {
+            read(after).get(id).map(|tool| tool.command.clone())
+        };
+
+        let sharpen = read(&[("Upscale", "up"), ("Sharpen", "sharp")]).id(1);
+        for (after, command) in [
+            // Another tool added above it, or the two in another order.
+            (
+                &[("New", "new"), ("Upscale", "up"), ("Sharpen", "sharp")][..],
+                Some("sharp"),
+            ),
+            (&[("Sharpen", "sharp"), ("Upscale", "up")], Some("sharp")),
+            // Its command edited, its name, or all of it taken out.
+            (
+                &[("Upscale", "up"), ("Sharpen", "sharper")],
+                Some("sharper"),
+            ),
+            (&[("Upscale", "up"), ("Sharpen more", "sharp")], None),
+            (&[("Upscale", "up")], None),
+        ] {
+            assert_eq!(found(after, &sharpen).as_deref(), command, "{after:?}");
+        }
+
+        // Two of one name are told apart until one comes or goes.
+        let twins = [("Upscale", "x2"), ("Upscale", "x4")];
+        let ids = [0, 1].map(|index| read(&twins).id(index));
+        for (id, command) in ids.iter().zip(["x2", "x4"]) {
+            assert_eq!(found(&twins, id).as_deref(), Some(command));
+            let above = [&[("New", "new")], &twins[..]].concat();
+            assert_eq!(found(&above, id).as_deref(), Some(command));
+            assert_eq!(found(&twins[1..], id), None);
+            let third = [&[("Upscale", "x8")], &twins[..]].concat();
+            assert_eq!(found(&third, id), None);
+        }
     }
 
     #[test]

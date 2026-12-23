@@ -1120,12 +1120,12 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         .unwrap();
     let tool_defaults = shooter.tools.tools[upscale].page().defaults();
     let dialog = |target| crate::session::Dialog {
-        target,
-        input: input.clone(),
-        values: match target {
+        values: match &target {
             Target::Plugin(plugin) => plugin.start(&crate::remembered::Remembered::default()),
             Target::Tool(_) => tool_defaults.clone(),
         },
+        target,
+        input: input.clone(),
         texts: Default::default(),
         copied: false,
         write_to: crate::temp_folder::WriteTo::Next,
@@ -1145,7 +1145,7 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
     shooter.shoot("plugin-ultra-hdr", &mut session, size, 1.0, Vec::new());
     session.dialog = Some(dialog(Target::Plugin(Plugin::SdrToHdr)));
     shooter.shoot("plugin-sdr-to-hdr", &mut session, size, 1.0, Vec::new());
-    session.dialog = Some(dialog(Target::Tool(upscale)));
+    session.dialog = Some(dialog(Target::Tool(shooter.tools.id(upscale))));
     shooter.shoot("plugin-tool", &mut session, size, 1.0, Vec::new());
     // A tool that names its own files can't go to the temporary folder.
     let enhance = shooter
@@ -1156,7 +1156,7 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         .unwrap();
     session.dialog = Some(crate::session::Dialog {
         values: shooter.tools.tools[enhance].page().defaults(),
-        ..dialog(Target::Tool(enhance))
+        ..dialog(Target::Tool(shooter.tools.id(enhance)))
     });
     shooter.shoot("plugin-tool-own-files", &mut session, size, 1.0, Vec::new());
     shooter.shoot(
