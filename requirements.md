@@ -187,6 +187,15 @@ sharing (section 7).
 * **FR-6.3 (Conversion Check):** Compare a converted HDR AVIF or Ultra HDR
   JPEG against its JPEG XR original to confirm conversion kept brightness and
   color.
+* **FR-6.4 (Difference, 2026-12-23):** Show where copies differ from their
+  original, and how much. The original stays a picture, and every other
+  image turns into a map: gray where an eye would see no difference, and
+  colored in steps where it would, by ΔE ITP on the light in the files.
+  Say above each, and on its preview in the strip, what share of it is
+  clearly different, and in the details the average, the strongest and the
+  difference at the pointer. The original is the only JPEG XR or else the
+  first image. Comparing a finished conversion makes it the image that was
+  converted, and the user can choose another.
 
 ### 7. External Tools (viewer)
 
@@ -331,6 +340,10 @@ Left from phase 1 (2026-12-12). None blocked it.
 
 Opened since:
 
+* **Difference's steps aren't checked by eye (FR-6.4, 2026-12-23).** The
+  limits between them, 2, 4, 8 and 16 in ΔE ITP, and so what counts as
+  clearly different, are a first guess from a few conversions. The user
+  has to look at more files with them.
 * **SDR to HDR's memory on large images (FR-7.5, 2026-12-19).** GMNet's
   features are worked out whole, at a quarter of the image's width and
   height, so its memory grows with the image: 173 MB at 1.6 megapixels,

@@ -584,9 +584,10 @@ impl Session {
     }
 
     /// Compare an image with a tool's output: both marked and split side by
-    /// side. Other marks stay in the comparison. When they differ in size by
-    /// a whole multiple, such as an upscale, the smaller is scaled up to line
-    /// them up once both have been read. Returns whether compare opened.
+    /// side, the image as the original. Other marks stay in the comparison.
+    /// When they differ in size by a whole multiple, such as an upscale, the
+    /// smaller is scaled up to line them up once both have been read. Returns
+    /// whether compare opened.
     pub fn compare_pair(&mut self, image: &Path, output: &Path) -> bool {
         let marked = |session: &Self, path: &Path| {
             session
@@ -1271,6 +1272,30 @@ mod tests {
         assert!(!session.compare_pair(&image, Path::new("out/x.avif")));
         assert_eq!(session.mark_count(), MAX_IMAGES - 1);
         assert_eq!(session.page, Page::Image);
+    }
+
+    /// Compare on a second conversion's notice keeps the first one's images
+    /// in the comparison. Difference still measures the copy against the
+    /// image it was made from.
+    #[test]
+    fn a_conversion_is_measured_against_its_own_image() {
+        let captures = [
+            ("lake.jxr", "lake.jpg"),
+            ("harbor.jxr", "harbor.jpg"),
+            // The first again, with other settings.
+            ("lake.jxr", "lake q90.avif"),
+        ];
+        // A tool may write the only JPEG XR.
+        let chart = [("chart.png", "chart.jxr")];
+        for conversions in [&captures[..], &chart] {
+            let mut session = session_with(0);
+            for (image, output) in conversions {
+                assert!(session.compare_pair(Path::new(image), Path::new(output)));
+                let comparison = session.comparison.as_ref().unwrap();
+                let (original, _) = comparison.original();
+                assert_eq!(comparison.images[original].path, Path::new(image));
+            }
+        }
     }
 
     #[test]

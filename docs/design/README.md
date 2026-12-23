@@ -12,8 +12,9 @@ its About tab on 2026-12-22, with About's Graphics API row later that day.
 The row's note was approved again later still, when DirectX 12 became
 Theia's API on Windows. Writing to a temporary folder was approved the
 same day, and so was the calmer top bar of the image and compare views.
-The strip, a second row under that bar, was approved on 2026-12-23. The
-mockups are the "Theia UI mockups" design canvas:
+Difference in the compare view, and the strip, a second row under that bar,
+were approved on 2026-12-23. The mockups are the "Theia UI mockups" design
+canvas:
 - Start;
 - the image view, with details, and with images marked for comparing;
 - the compare view: grid, with details, split, side by side, the Images tab
@@ -57,6 +58,13 @@ mockups are the "Theia UI mockups" design canvas:
   own, "Theia: A calmer top bar", which also has the two directions not
   chosen; the approved boards' sources are here with the others. The
   older boards of both views show the bars as they were.
+- Difference in the compare view: off and on in Split, the grid with the
+  details open, side by side, Flip, choosing the original, images it
+  can't compare, maps being worked out, full screen and narrow windows;
+  and close up, what stands above an image, the colors and the details'
+  section. Two boards more show it in the strip's row, approved later the
+  same day. They were drawn on a canvas of their own, "Theia: Difference
+  in Compare"; their sources are here with the others.
 - the strip: open and folded in the image and compare views, beside the
   library's row, what it shows for a comparison set, for one shot in two
   formats, for a shot with no other version and while previews are made,
@@ -123,6 +131,11 @@ Photos. Dark only.
     only what has room in every state. Folding or opening the strip
     (decision 13) is the one other thing that changes it, as the user asks
     for that: what belongs in the strip's row goes there and comes back.
+12. **Difference is a switch, not a layout:** it works in Split, Side by
+    side, Grid and Flip, and switching it off brings the pictures back at
+    the same spot (added on 2026-12-23, to check a conversion without
+    searching for what changed). Its button says the word, as no icon
+    alone said clearly what it does.
 13. **The bar is Theia's, and the row under it is the view's** (added on
     2026-12-23). The top bar holds what is the same everywhere, and each
     view has one row under it for its own things. The library has had one
@@ -253,10 +266,10 @@ buttons.
     views HDR | SDR shows it instead (since 2026-12-22, see Image View
     below);
   - then Settings, a gear, lit while Settings shows. See Settings below.
-- **Below 920 points** the tabs show only their icons (the library
-  stack, an image, a split square), Go to folder's field narrows, becoming
-  its icon where there is no room for it, and the output shows only its
-  dot.
+- **Below 930 points** (920 before Compare had Difference) the tabs show
+  only their icons (the library stack, an image, a split square), Go to
+  folder's field narrows, becoming its icon where there is no room for it,
+  and the output shows only its dot.
 - **Esc and mouse back still step back:** from compare to the image, and
   from the image to the library.
 - **Under it is the view's own row:** in the library the path and the
@@ -395,11 +408,10 @@ one shot in two formats.
   for conversions in their own `conversions-…` folders were drawn first and
   left out, to keep this small.
 - **In Compare:**
-  - **At the left end** are the layouts and Flip, which leave the bar while
-    the strip is open. So does the count, as the images are right there.
-    Difference, which will show how two images differ and isn't built yet,
-    has its place here too: after Flip, or under the layouts where the tabs
-    are only icons.
+  - **At the left end** are the layouts and Flip, then Difference, which
+    leave the bar while the strip is open. So does the count, as the images
+    are right there. Where the tabs are only icons, Difference is under the
+    layouts, as wide as they are, and both are 30 px high.
   - **The film** is the comparison's images in their order, each with its
     letter, and stays still. Those on screen are in white rings, with white
     discs, as above the images. The others are at half brightness, with
@@ -414,6 +426,9 @@ one shot in two formats.
     Images tab does. In Flip it shows that one. The tooltip has the letter,
     the file's name and what a click does: "C: run19_lake.png", "Click to
     show it on the right".
+  - **While Difference is on,** the copies' previews are their maps, each
+    with its number, and what the colors mean stands at the row's right end
+    (see Difference in Compare below).
   - **With four candidates,** an image left out takes the last one's place
     in Split and Flip, but not the split's left one's. In Side by side and
     Grid one has to go off the screen first, and the tooltip says so.
@@ -448,7 +463,7 @@ one shot in two formats.
   points, and the whole HDR | SDR switch down to 957. Once the tabs are
   icons, the switch is whole again down to 797. In Compare the tabs turn
   into icons and nothing else goes, down to 720. So from 1243 points
-  up, and in Compare from 1026, folding or opening moves nothing from the
+  up, and in Compare from 1132, folding or opening moves nothing from the
   zoom button on, and in narrower windows opening only brings pieces back.
   These widths are for Segoe UI, as in the image view's steps.
 - **Full screen** (F11) hides it with the bar, the line too. ↑ and ↓ still
@@ -668,7 +683,7 @@ not only the library's, without the library filling with test folders.
   - Theia's plugins, then the tools file's tools, then Edit tools…: what
     was the Tools menu, see External Tools below.
 
-  Where the bar has no Details button, below 920 points and in full
+  Where the bar has no Details button, below 930 points and in full
   screen, Details (I) comes first. A menu taller than the window scrolls.
 - **Narrower windows** (since 2026-12-22): the file name is cut short with
   "…", and the summary makes way for it. Then the right side drops pieces
@@ -681,7 +696,7 @@ not only the library's, without the library filling with test folders.
   - Below 1037, HDR | SDR becomes one button, "● HDR" or "● SDR": lit
     while the preview is on, with the screen's dot. A click switches, as S
     does.
-  - Below 920, with either font, the tabs are icons, which leaves room for
+  - Below 930, with either font, the tabs are icons, which leaves room for
     the whole switch down to 877. The summary goes, and Details moves into
     the ⋯ menu.
   - The exposure chip hides where it would leave the name less than 100
@@ -794,19 +809,22 @@ comparison is a few chosen shots, not a folder.
   the ones being compared: up to 4, at least 1. The others stay in the
   comparison, left out for now.
 - **Top bar,** made calmer on 2026-12-22, as the image view's was. Since
-  2026-12-23 the count goes and the layouts are in the strip's row while
-  that is open (see The Strip above):
+  2026-12-23 the count goes, and the layouts and Difference are in the
+  strip's row, while that is open (see The Strip above):
   - the tabs and Go to folder's icon, then the count ("3 of 4 images"),
     which opens the Images tab;
   - the layouts as icons, joined: Split, Side by side and Grid, then Flip,
     which is the lit one while flipping. A layout needing more candidates
     than there are is faint;
+  - Difference (since 2026-12-23, see below);
   - the zoom button and HDR | SDR, as in the image view, so SDR preview
     has a button here too;
   - Details, then Settings' gear.
-  - With the strip folded, below 1026 points the groups move closer, and
+  - With the strip folded, below 1132 points the groups move closer, and
     the percent and the word "clipped" go; where the count has no room, it
-    goes too, as the Compare tab's badge has it. The switch stays whole.
+    goes too, as the Compare tab's badge has it. In the narrowest windows
+    HDR | SDR is one button and Difference is shorter (see Difference in
+    Compare below).
 - **Layouts:**
   - **Split:** two candidates with a divider. Drag the divider to move it;
     dragging elsewhere pans. ← and → step the right side through the
@@ -820,6 +838,8 @@ comparison is a few chosen shots, not a folder.
 - **Flip:** one image at a time, whole, in place of the layout: the images
   the layout shows. Space shows the next, Shift+Space the previous. The Flip
   button or Esc returns to the layout.
+- **Difference** (since 2026-12-23) colors what differs from an original,
+  in every layout. See Difference in Compare below.
 - **The bar above each image,** on the page tone, never over the image:
   - the image's letter, which picks it for the details;
   - a drop-down of the candidates, without a border: the file name, or the
@@ -833,11 +853,16 @@ comparison is a few chosen shots, not a folder.
     the split, there is one bar for both sides, a drop-down at each end
     and Swap between them, and choosing the other side's image swaps the
     sides. While flipping, it lists the images being flipped;
-  - a gear for the image's options ("Options: file, label and alignment").
+  - a gear for the image's options ("Options: file, original, label and
+    alignment");
+  - while Difference is on, how much of the image differs, at the bar's
+    right end.
 - **An image's options,** in a box under its bar, like ICAT's:
   - **File:** the full path, muted and wrapped, then Copy path and Show in
     Explorer ("Show in the file manager" on Linux), as in the image view's
     File section (added on 2026-12-11);
+  - **Original:** which image Difference measures the others against, and
+    making it this one (added on 2026-12-23);
   - **Label:** shown in place of the file name in the bars, the drop-downs
     and the Images tab, with Reset;
   - **Alignment:** scale in percent, and X and Y in the image's pixels, with
@@ -846,6 +871,8 @@ comparison is a few chosen shots, not a folder.
 - Zoom and pan are shared: at 1:1 every pane shows the same spot.
 - **Details,** hidden by default, in three tabs:
   - **Inspect:**
+    - **Difference,** once it was on: the picked image's numbers and what
+      the colors mean (added on 2026-12-23).
     - **Pixel:** a row for each image on screen, with its letter, then R, G
       and B in linear scRGB (1.0 = 80 nits) and nits, so the rows compare
       directly.
@@ -868,6 +895,132 @@ comparison is a few chosen shots, not a folder.
   paths in order, which are candidates, their labels and alignment, and
   the layout. Everything a comparison holds is kept per image with this in
   mind.
+
+### Difference in Compare
+
+Approved on 2026-12-23. It shows where a copy differs from its original,
+and how much, to check conversions.
+
+- **On,** the original stays a picture, and every other image turns into
+  its map: the picture in dim gray, with color where the two differ. It
+  works in every layout and in Flip. **Off,** the pictures are back at the
+  same zoom and spot, to see whether you would have noticed. A new
+  comparison starts with it off.
+- **Zoomed out,** where a screen pixel covers several of the image's, it
+  shows the fourth-power mean of their differences. So a small strong spot
+  still stands out, and the colors cover about as much of the map as of
+  the image. The strongest difference alone would have colored 43% of a map
+  where 16% of the pixels are clearly different, and this colors 21%. At
+  1:1 and closer, every pixel has its own color.
+- **The button** stands after the layouts, in the strip's row, or in the
+  bar while the strip is folded: outlined, with the word "Difference", and
+  lit while it is on. It is as wide on as off, so nothing beside it moves.
+  D switches it too, also in full screen. Esc works as before and never
+  switches it off.
+- **The original** is the only JPEG XR in the comparison, or else the
+  first image, A. Compare on a finished conversion's notice makes it the
+  image that was converted, as the comparison may still have another shot
+  in it. Another one can be chosen in two places:
+  - an image's options have Original, after File: "Use this image", and
+    then Reset, which goes back to the usual one;
+  - the details' section has "from A", a drop-down of all the images, as
+    the original may be off screen.
+- **Above each image,** at the right end of its bar, stands what its map
+  adds up to. In Split it is beside Swap, and in Flip left of the hint
+  about Space and Esc. In full screen, which hides the button, it tells
+  that Difference is on.
+  - **The original** says "Original".
+  - **A copy** says "16% clearly different", with "from C" after it when
+    the original, C, is off screen. Where the words don't fit above one
+    image, every image has the short form, "16% diff". Only the narrowest
+    panes have the number alone.
+  - **While a map is worked out** it says "Measuring…", and the picture
+    stays until the map is ready. So gray always means no difference. When
+    an image is moved by hand in its options, or SDR white changes, the
+    last map and number stay until the next ones are ready, a tenth of a
+    second later: otherwise the picture would flash in between.
+  - **An image of another size** stays a picture and says "Another size:
+    2560 × 1440", and one scaled in its options "Scaled to 110%". The
+    others are measured as usual.
+- **Pointing at the number** says "16% of this image is clearly different
+  from A, the original", names the five colors and marks the three that
+  count. Under them it repeats what the details' note says of an SDR copy
+  or of SDR white, if anything, as that can explain a high number. Nothing
+  is written on the map itself.
+- **The measure** is ΔE ITP (ITU-R BT.2124), where 1 is about the least an
+  eye can see. It compares the light in the two files, so zoom, exposure
+  and SDR preview don't change it. Each pixel is averaged with its
+  neighbors, 3 by 3, and 0.5 nits of stray light is added: without it,
+  near-black areas that look the same count as different. Where images are
+  moved by hand to line up, only what both have is compared.
+
+  | Step | ΔE ITP | Color |
+  | --- | --- | --- |
+  | None | under 2 | the picture in dim gray, `#5a5a5a` in the key |
+  | Slight | 2 to 4 | blue, `#2f68d2` |
+  | Clear | 4 to 8 | orange, `#f27d26` |
+  | Strong | 8 to 16 | yellow, `#ffda46` |
+  | Very strong | over 16 | white, `#ffffff` |
+
+  "Clearly different" is the share of pixels from Clear up. The limits are
+  a first guess from a few test files, not yet checked by eye. Each color
+  is lighter than the one before, so the strongest spots stand out, for
+  color-blind eyes too. Yellow before orange was drawn as well and not
+  chosen: orange is darker, so strong spots looked weaker than what was
+  around them.
+- **In the details,** the Inspect tab has a Difference section above
+  Pixel, for the picked image: Clearly different, Average, Strongest and
+  At the pointer, then the colors with their limits, and a note. For an
+  SDR copy of an HDR original the note says that what is brighter than SDR
+  white differs anyway. For an Ultra HDR copy it says at which SDR white
+  the copy is read, the one set in Viewing: a copy made for 203 nits is
+  dimmer at 160, where 94% of a test file was clearly different, against
+  0.3% at 203. Once Difference was on, the section stays, so the rows below
+  it don't jump.
+- **In the strip's row** (approved later on 2026-12-23), the previews tell
+  every copy apart at a glance, also those off screen: copies of one shot
+  look the same as small pictures, but not as small maps. So all of them
+  are measured, those on screen first. There is no new control, and nothing
+  in the row moves when Difference is switched.
+  - **A copy's preview** shows its map in place of the picture, scaled down
+    by the same rule as the large map zoomed out. Those off screen are at
+    80% brightness, not at half as pictures are, since the maps are dim
+    already. The original stays a picture.
+  - **Its number** is in the preview's lower right corner, 3 px from the
+    edges on screen and 1 px off it: 12 px semibold on a tag of the page
+    tone, 15 px high, so that it reads over any color. "diff" follows it in
+    a lighter weight (added later that day): a bare 100% can be read as a
+    perfect match, when it means the opposite. Only a narrow window full of
+    previews leaves the word out. On the smallest previews off screen the
+    tag covers the lower edge of the letter's disc. The original's says
+    "Original", where that has room under or beside the letter: on screen,
+    or about 80 px wide.
+  - **An image of another size, a scaled one, or one still being measured**
+    stays a picture without a number. Its tooltip says why, in the words
+    above the image, and a measured one's says "16% of it is clearly
+    different from A".
+  - **What the colors mean** stands at the row's right end, before ⌃: the
+    five names over a band of the colors, and a bracket under the three
+    that count, "clearly different from A". It shows only where it fits
+    beside the previews, 28 px from them, and never below 930 points. The
+    number's tooltip and the details have the same.
+  - **Folded,** a copy's piece of the line is a piece of its map. The
+    button is in the bar then, as described above.
+  - The numbers above the images stay, for the images on screen.
+- **When nothing can be compared,** the button is faint and its tooltip
+  says why: there is only one image, or no other has the original's size.
+- **Narrower windows:** below 930 points the tabs show only their icons, in
+  every view (920 before Compare had the button). While the strip is open
+  that is all. While it is folded, the bar makes room for the button step by
+  step, by the window's width alone:
+  - below 1132 points the groups move closer and the zoom's percent goes
+    (1026 before it had the button);
+  - below 791 HDR | SDR is one button, as in the image view's narrow
+    windows;
+  - below 734 the button says "Diff".
+
+  These are for Segoe UI. Inter, the font on Linux, is wider, so they come
+  5 to 31 points sooner.
 
 ### External Tools (step 8)
 
@@ -905,7 +1058,8 @@ compare view has none.
     1", and the end of the error output in a mono box, with Copy output;
   - a finished notice closes with its ✕.
 - **Compare** is a button, never opened by itself: it marks the image and
-  its output and opens them as a split. An output in a subfolder, as the
+  its output and opens them as a split. Difference then measures against
+  that image (since 2026-12-23). An output in a subfolder, as the
   ready-made tools write, isn't found by C's pairing of the same name in
   another format, which looks in the image's own folder; Compare on the
   notice is the way to it.
@@ -1185,6 +1339,7 @@ image's folder, and Keep moves the one worth keeping next to the image.
 | Del | move the image to the Recycle Bin | | same, for the image in the focus ring |
 | E | exposure back to 0 | same | |
 | C | compare the marked images, or the other format or next image | | same, for the image in the focus ring |
+| D | | Difference on or off | |
 | Space | | flip: the next image | |
 | Shift+Space | | flip: the previous image | |
 | Enter | | | open |

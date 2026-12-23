@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia, the Difference section of the details</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<section aria-label="Difference" style="width: {{width}}px; min-height: {{least}}px; box-sizing: border-box; padding: 16px {{inset}}px; border-bottom: 1px solid {{edge}}; background: #0b0b0b; color: #ffffff; font-family: 'Segoe UI', Inter, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 10px"><h2 style="margin: 0; font-size: 15px; font-weight: 600; line-height: 20px">Difference</h2><span style="width: 20px; height: 20px; flex: none; border-radius: 10px; background: #40acff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{letter}}</span><span style="flex-grow: 1"></span><span style="position: relative; display: flex"><button type="button" onClick="{{toggle}}" aria-label="The original: {{from}}" aria-expanded="{{menu}}" title="The original: what the others are measured against" style="height: 28px; margin: -4px 0; padding: 0 4px 0 6px; border: 0; border-radius: 4px; background: {{menuBack}}; color: #c4c4c4; font: inherit; font-size: 13px; display: flex; align-items: center; gap: 6px; cursor: pointer">from<span style="width: 20px; height: 20px; flex: none; border-radius: 10px; background: #ffffff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{from}}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><sc-if value="{{menu}}" hint-placeholder-val="{{false}}"><span role="menu" aria-label="The original" style="position: absolute; z-index: 1; right: 0; top: 26px; width: 280px; box-sizing: border-box; padding: 6px; border: 1px solid #2b2b2b; border-radius: 6px; background: #252525; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.47); display: flex; flex-direction: column"><sc-for list="{{choices}}" as="c" hint-placeholder-count="4"><button type="button" role="menuitem" onClick="{{c.pick}}" style="height: 32px; padding: 0 8px; border: 0; border-radius: 4px; background: {{c.back}}; color: {{c.color}}; font: inherit; text-align: left; white-space: nowrap; display: flex; align-items: center; gap: 8px; cursor: pointer"><span style="width: 20px; height: 20px; flex: none; border-radius: 10px; background: #ffffff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{c.letter}}</span>{{c.name}}</button></sc-for></span></sc-if></span></div>
+<sc-if value="{{values}}" hint-placeholder-val="{{true}}">
+<div style="display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; line-height: 20px">
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="4">
+<div style="display: flex; align-items: center; color: #c4c4c4"><span style="flex-grow: 1">{{r.label}}</span><span style="font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px; color: {{r.color}}">{{r.value}}</span></div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{keyShown}}" hint-placeholder-val="{{true}}">
+<div role="list" aria-label="What the colors mean" style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; font-size: 13px; line-height: 18px">
+<sc-for list="{{steps}}" as="k" hint-placeholder-count="5">
+<div role="listitem" title="{{k.hint}}" style="display: flex; flex-direction: column"><span style="height: 10px; margin-bottom: 4px; border-radius: 2px; background: {{k.color}}"></span><span style="white-space: nowrap">{{k.name}}</span><span style="color: #c4c4c4; white-space: nowrap">{{k.range}}</span></div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{noted}}" hint-placeholder-val="{{true}}">
+<span style="font-size: 13px; line-height: 18px; color: #c4c4c4">{{note}}</span>
+</sc-if>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"letter":{"editor":null,"default":"B"},"from":{"editor":null,"default":"A"},"status":{"editor":"enum","options":["ready","original","measuring","size"],"default":"ready"},"share":{"editor":null,"default":"16%"},"average":{"editor":null,"default":"2.5"},"strongest":{"editor":null,"default":"37"},"pointer":{"editor":null,"default":"4.5"},"note":{"editor":null,"default":""},"colors":{"editor":"enum","options":["rising","asked"],"default":"rising"},"line":{"editor":null,"default":false},"menu":{"editor":null,"default":false},"inset":{"editor":null,"default":24},"choices":{"editor":null},"choose":{"editor":null},"$preview":{"width":420,"height":200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p = this.props || {};
+    const s = this.state || {};
+    const menu = s.menu ?? p.menu ?? false;
+    const usual4 = [{ letter: 'A', name: 'Lake at dusk.jxr' }, { letter: 'B', name: 'Lake at dusk Ultra HDR.jpg' }, { letter: 'C', name: 'Lake at dusk q98.avif' }, { letter: 'D', name: 'Lake at dusk q90.avif' }];
+    const status = p.status ?? 'ready';
+    const from = p.from ?? 'A';
+    const measuring = status === 'measuring';
+    const orange = '#f27d26', yellow = '#ffda46';
+    const asked = p.colors === 'asked';
+    const row = (label, value) => ({ label, value: measuring ? '–' : value, color: measuring ? '#c4c4c4' : '#ffffff' });
+    const usual = 'In ΔE ITP: 1 is about the least an eye can see.';
+    const note = p.note || (measuring ? 'Measuring…' : status === 'original' ? from + ' is the original. Pick another image to see how far it is from ' + from + '.' : usual);
+    return {
+      width: 372 + 2 * (p.inset ?? 24), inset: p.inset ?? 24, least: p.line ? 0 : 200,
+      letter: p.letter ?? 'B',
+      from,
+      menu,
+      menuBack: menu ? 'rgba(64, 172, 255, 0.14)' : 'transparent',
+      toggle: () => this.setState({ menu: !menu }),
+      choices: (p.choices ?? usual4).map((c, i) => ({
+        ...c, back: c.letter === from ? 'rgba(64, 172, 255, 0.14)' : 'transparent', color: c.letter === from ? '#40acff' : '#ffffff',
+        pick: () => { this.setState({ menu: false }); if (p.choose) p.choose(i); }
+      })),
+      edge: p.line ? '#212121' : 'transparent',
+      values: status === 'ready' || measuring,
+      keyShown: status !== 'size',
+      rows: [row('Clearly different', p.share ?? '16%'), row('Average', p.average ?? '2.5'), row('Strongest', p.strongest ?? '37'), row('At the pointer', p.pointer ?? '4.5')],
+      steps: [
+        { name: 'None', range: 'under 2', color: '#5a5a5a', hint: 'No difference you would see: the picture, in dim gray' },
+        { name: 'Slight', range: '2 to 4', color: '#2f68d2', hint: 'You may see it side by side, if you look for it' },
+        { name: 'Clear', range: '4 to 8', color: asked ? yellow : orange, hint: 'Clearly different from here on' },
+        { name: 'Strong', range: '8 to 16', color: asked ? orange : yellow, hint: 'Strong' },
+        { name: 'Very strong', range: 'over 16', color: '#ffffff', hint: 'Very strong' }
+      ],
+      noted: !!note, note
+    };
+  }
+}
+</script>
+</body>
+</html>

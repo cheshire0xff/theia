@@ -8,6 +8,7 @@ mod compare_strip;
 mod controls;
 mod details;
 pub mod dialog;
+mod difference;
 mod go_to;
 mod histogram;
 mod image;
@@ -24,6 +25,7 @@ use std::path::PathBuf;
 use theia_codecs::Analysis;
 use theia_core::color::Output;
 
+use crate::difference::{Couple, Maps};
 use crate::launch::Launch;
 use crate::library::Library;
 use crate::loader::LoadedImage;
@@ -76,6 +78,8 @@ pub struct PaneDraw {
     pub placement: Placement,
     /// Nothing is drawn outside it, in physical pixels.
     pub clip: Area,
+    /// What to draw the map of instead, while Difference is on (FR-6.4).
+    pub map: Option<Couple>,
 }
 
 /// A thumbnail, as far as it has arrived.
@@ -99,6 +103,8 @@ pub struct ThumbDraw {
     pub clip: Area,
     /// The share of its light to show: 1 for all of it.
     pub light: f32,
+    /// What to draw the map of instead, while Difference is on (FR-6.4).
+    pub map: Option<Couple>,
 }
 
 /// A rectangle of the UI in physical pixels.
@@ -149,6 +155,8 @@ pub struct Frame<'a> {
     pub compared: HashMap<PathBuf, Compared<'a>>,
     /// The compare view's images this frame.
     pub panes: Vec<PaneDraw>,
+    /// What Difference has measured of the comparison's images (FR-6.4).
+    pub maps: &'a Maps,
     /// The library's thumbnails this frame, or the strip's.
     pub thumb_draws: Vec<ThumbDraw>,
     /// Thumbnails they want soon: those on screen or near it.
@@ -237,6 +245,7 @@ impl<'a> Frame<'a> {
             image_area: None,
             compared: HashMap::new(),
             panes: Vec::new(),
+            maps: Box::leak(Box::default()),
             thumb_draws: Vec::new(),
             thumbs_wanted: Vec::new(),
             covers_shown: Vec::new(),

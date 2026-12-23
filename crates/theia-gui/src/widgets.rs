@@ -261,8 +261,8 @@ pub fn segmented_some(
     clicked
 }
 
-/// The height of the top bar's outlined controls.
-const OUTLINED_HEIGHT: f32 = 34.0;
+/// The usual height of the outlined controls.
+pub const OUTLINED_HEIGHT: f32 = 34.0;
 /// The accent behind what is chosen or on in them.
 const LIT: f32 = 0.18;
 
@@ -291,12 +291,13 @@ const JOINED_INSET: f32 = 2.0;
 pub fn joined(
     ui: &mut Ui,
     accent: Accent,
+    height: f32,
     choices: &[Choice<'_>],
     chosen: Option<usize>,
     paint: impl Fn(&Ui, usize, Rect, Color32),
 ) -> Option<usize> {
     let widths: Vec<f32> = choices.iter().map(|choice| choice.width).collect();
-    let size = vec2(joined_width(&widths), OUTLINED_HEIGHT);
+    let size = vec2(joined_width(&widths), height);
     let (group, group_response) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter().rect_stroke(
         group,
@@ -337,13 +338,14 @@ pub fn joined(
     clicked
 }
 
-/// An outlined button for the top bar (since 2026-12-22), such as the zoom
-/// button. `on` lights it with the accent, and one that isn't `usable` is
-/// muted and can't be pressed. `paint` draws it in the color given.
+/// An outlined button for the top bar and the strip (since 2026-12-22), such
+/// as the zoom button. `on` lights it with the accent, and one that isn't
+/// `usable` is muted and can't be pressed. `paint` draws it in the color
+/// given.
 pub fn outlined_button(
     ui: &mut Ui,
     accent: Accent,
-    width: f32,
+    size: Vec2,
     on: bool,
     usable: bool,
     paint: impl FnOnce(&Ui, Rect, Color32),
@@ -353,7 +355,7 @@ pub fn outlined_button(
     } else {
         Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, OUTLINED_HEIGHT), sense);
+    let (rect, response) = ui.allocate_exact_size(size, sense);
     let (fill, color) = if on {
         (accent.with_alpha(LIT), accent.color)
     } else if !usable {

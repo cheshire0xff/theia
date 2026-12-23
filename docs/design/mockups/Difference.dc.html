@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia, Difference in the compare view</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: {{w}}px; height: {{h}}px; overflow: hidden; background: #0b0b0b; color: #ffffff; font-family: 'Segoe UI', Inter, system-ui, sans-serif; font-size: 14px">
+
+<sc-if value="{{barShown}}" hint-placeholder-val="{{true}}">
+<header style="position: absolute; left: 0; right: 0; top: 0; height: 56px; background: #0b0b0b">
+<div style="position: absolute; left: 8px; top: 0; height: 56px; display: flex; align-items: center; gap: 8px">
+<nav aria-label="Views" style="height: 56px; display: flex">
+<sc-if value="{{wordTabs}}" hint-placeholder-val="{{true}}">
+<button type="button" title="Library: the folders and their images" style="height: 56px; padding: 0 16px; border: 0; background: transparent; color: #c4c4c4; font: inherit; font-size: 15px; cursor: pointer">Library</button>
+<button type="button" title="Image: the one you were viewing" style="height: 56px; padding: 0 16px; border: 0; background: transparent; color: #c4c4c4; font: inherit; font-size: 15px; cursor: pointer">Image</button>
+<button type="button" aria-current="page" title="Compare the marked images (C)" style="position: relative; height: 56px; padding: 0 16px; border: 0; background: transparent; color: #ffffff; font: inherit; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; cursor: default">Compare<span style="min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 6px; border-radius: 10px; background: #40acff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{count}}</span><span aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 2px; background: #40acff"></span></button>
+</sc-if>
+<sc-if value="{{iconTabs}}" hint-placeholder-val="{{false}}">
+<button type="button" aria-label="Library" title="Library: the folders and their images" style="width: 44px; height: 56px; padding: 0; border: 0; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 11-1.296-1.296a2.4 2.4 0 0 0-3.408 0L11 16"></path><path d="M4 8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2"></path><circle cx="13" cy="7" r="1" fill="currentColor"></circle><rect x="8" y="2" width="14" height="14" rx="2"></rect></svg></button>
+<button type="button" aria-label="Image" title="Image: the one you were viewing" style="width: 44px; height: 56px; padding: 0; border: 0; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></svg></button>
+<button type="button" aria-label="Compare" aria-current="page" title="Compare the marked images (C)" style="position: relative; height: 56px; padding: 0 12px; border: 0; background: transparent; color: #ffffff; display: flex; align-items: center; gap: 8px; cursor: default"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M12 3v18"></path></svg><span style="min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 6px; border-radius: 10px; background: #40acff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{count}}</span><span aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 2px; background: #40acff"></span></button>
+</sc-if>
+</nav>
+<button type="button" aria-label="Go to folder (Ctrl+P)" title="Go to folder (Ctrl+P)" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1"></path><path d="m21 21-1.9-1.9"></path><circle cx="17" cy="17" r="3"></circle></svg></button>
+<sc-if value="{{countShown}}" hint-placeholder-val="{{true}}">
+<button type="button" title="The images in this comparison" style="height: 34px; padding: 0; border: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer; white-space: nowrap">{{countText}}</button>
+</sc-if>
+</div>
+
+<div style="position: absolute; right: 12px; top: 0; height: 56px; display: flex; align-items: center; gap: {{gap}}px">
+<div role="group" aria-label="Layout" style="height: 34px; box-sizing: border-box; display: flex; gap: 2px; padding: 1px; flex: none; border: 1px solid #2b2b2b; border-radius: 6px">
+<button type="button" onClick="{{split.pick}}" disabled="{{split.off}}" aria-pressed="{{split.on}}" aria-label="Split" title="{{split.hint}}" style="width: 38px; height: 30px; padding: 0; border: 0; border-radius: 4px; background: {{split.back}}; color: {{split.color}}; display: flex; align-items: center; justify-content: center; cursor: {{split.cursor}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 19H5c-1.1 0-2-.9-2-2V7c0-1.1.9-2 2-2h3"></path><path d="M16 5h3c1.1 0 2 .9 2 2v10c0 1.1-.9 2-2 2h-3"></path><path d="M12 4v16"></path></svg></button>
+<button type="button" onClick="{{side.pick}}" aria-pressed="{{side.on}}" aria-label="Side by side" title="{{side.hint}}" style="width: 38px; height: 30px; padding: 0; border: 0; border-radius: 4px; background: {{side.back}}; color: {{side.color}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="14" x="2" y="5" rx="1.5"></rect><rect width="8" height="14" x="14" y="5" rx="1.5"></rect></svg></button>
+<button type="button" onClick="{{grid.pick}}" disabled="{{grid.off}}" aria-pressed="{{grid.on}}" aria-label="Grid" title="{{grid.hint}}" style="width: 38px; height: 30px; padding: 0; border: 0; border-radius: 4px; background: {{grid.back}}; color: {{grid.color}}; display: flex; align-items: center; justify-content: center; cursor: {{grid.cursor}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M3 12h18"></path><path d="M12 3v18"></path></svg></button>
+<button type="button" onClick="{{flip.pick}}" aria-pressed="{{flip.on}}" aria-label="Flip" title="{{flip.hint}}" style="width: 38px; height: 30px; padding: 0; border: 0; border-radius: 4px; background: {{flip.back}}; color: {{flip.color}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 13.74a2 2 0 0 1-2 0L2.5 8.87a1 1 0 0 1 0-1.74L11 2.26a2 2 0 0 1 2 0l8.5 4.87a1 1 0 0 1 0 1.74z"></path><path d="m20 14.285 1.5.845a1 1 0 0 1 0 1.74L13 21.74a2 2 0 0 1-2 0l-8.5-4.87a1 1 0 0 1 0-1.74l1.5-.845"></path></svg></button>
+</div>
+<button type="button" onClick="{{diff.pick}}" disabled="{{diff.off}}" aria-pressed="{{diff.on}}" aria-label="Difference (D)" title="{{diff.hint}}" style="width: {{diff.width}}px; height: 34px; flex: none; box-sizing: border-box; padding: 0; border: 1px solid #2b2b2b; border-radius: 4px; background: {{diff.back}}; color: {{diff.color}}; font: inherit; font-weight: {{diff.weight}}; cursor: {{diff.cursor}}; white-space: nowrap">{{diff.word}}</button>
+<button type="button" onClick="{{zoom.pick}}" title="{{zoom.hint}}" style="height: 34px; width: {{zoom.width}}px; flex: none; box-sizing: border-box; padding: 0; border: 1px solid #2b2b2b; border-radius: 4px; background: transparent; color: #ffffff; font: inherit; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; white-space: nowrap">{{zoom.word}}<sc-if value="{{zoom.numberShown}}" hint-placeholder-val="{{true}}"><span style="color: #c4c4c4; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px">{{zoom.number}}</span></sc-if></button>
+<sc-if value="{{bothHalves}}" hint-placeholder-val="{{true}}">
+<div role="group" aria-label="What the screen shows" style="height: 34px; box-sizing: border-box; display: flex; gap: 2px; padding: 1px; flex: none; border: 1px solid #2b2b2b; border-radius: 6px">
+<button type="button" onClick="{{hdr.pick}}" aria-pressed="{{hdr.on}}" title="HDR, as captured. HDR output, SDR white 203 nits (S)" style="height: 30px; width: 70px; box-sizing: border-box; padding: 0 0 0 12px; border: 0; border-radius: 4px; background: {{hdr.back}}; color: {{hdr.color}}; font: inherit; font-weight: {{hdr.weight}}; display: flex; align-items: center; gap: 8px; cursor: pointer"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 4px; background: #6ccb5f"></span>HDR</button>
+<button type="button" onClick="{{sdr.pick}}" aria-pressed="{{sdr.on}}" title="SDR preview (S), tone curve: as an SDR screen would show them. Shift+S switches" style="height: 30px; width: 51px; box-sizing: border-box; padding: 0; border: 0; border-radius: 4px; background: {{sdr.back}}; color: {{sdr.color}}; font: inherit; font-weight: {{sdr.weight}}; cursor: pointer">SDR</button>
+</div>
+</sc-if>
+<sc-if value="{{oneButton}}" hint-placeholder-val="{{false}}">
+<button type="button" onClick="{{flipOutput}}" aria-pressed="{{sdr.on}}" title="HDR, as captured. A click shows the SDR preview (S)" style="height: 34px; width: 70px; box-sizing: border-box; padding: 0 0 0 11px; border: 1px solid #2b2b2b; border-radius: 4px; background: {{sdr.back}}; color: {{oneColor}}; font: inherit; font-weight: {{sdr.weight}}; display: flex; align-items: center; gap: 8px; cursor: pointer"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 4px; background: #6ccb5f"></span>{{oneWord}}</button>
+</sc-if>
+<button type="button" onClick="{{toggleDetails}}" aria-pressed="{{details}}" aria-label="Details (I)" title="Details (I)" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: {{detailsBack}}; color: {{detailsColor}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M15 3v18"></path></svg></button>
+<button type="button" aria-label="Settings" title="Settings" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+</div>
+</header>
+</sc-if>
+
+<sc-if value="{{stageShown}}" hint-placeholder-val="{{true}}">
+<main style="position: absolute; left: 0; top: {{stage.top}}px; width: {{stage.width}}px; height: {{stage.height}}px; overflow: hidden">
+<sc-for list="{{pictures}}" as="p" hint-placeholder-count="2">
+<div style="position: absolute; left: {{p.left}}px; top: {{p.top}}px; width: {{p.width}}px; height: {{p.height}}px; overflow: hidden; clip-path: {{p.clip}}; background: #151515">
+<div role="img" aria-label="{{p.alt}}" style="position: absolute; left: {{p.x}}px; top: {{p.y}}px; width: {{p.sceneW}}px; height: {{p.sceneH}}px; overflow: hidden; filter: {{p.filter}}">
+<div style="position: absolute; inset: 0; background: radial-gradient(circle at 62% 66%, #fffaf0 0 1.6%, rgba(255, 226, 160, 0.9) 2.6%, rgba(255, 170, 90, 0.45) 9%, transparent 26%), linear-gradient(180deg, #0d1838 0%, #27346e 28%, #8c4f86 50%, #e07f6a 62%, #f7b267 68%, #ffd896 72%)"></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 22%; background: linear-gradient(180deg, #6a4f86 0%, #3d3260 100%); clip-path: polygon(0 70%, 8% 40%, 15% 55%, 24% 20%, 33% 50%, 41% 35%, 50% 60%, 58% 30%, 66% 52%, 75% 18%, 84% 45%, 92% 32%, 100% 50%, 100% 100%, 0 100%)"></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 14%; background: #231a36; clip-path: polygon(0 40%, 10% 70%, 20% 30%, 30% 65%, 38% 50%, 48% 80%, 60% 45%, 70% 75%, 80% 35%, 90% 60%, 100% 25%, 100% 100%, 0 100%)"></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; height: 28%; background: radial-gradient(ellipse 7% 70% at 62% 0%, rgba(255, 226, 160, 0.85) 0 20%, rgba(255, 170, 90, 0.35) 50%, transparent 100%), linear-gradient(180deg, #e9906a 0%, #8a4e74 30%, #2b2140 70%, #120e1f 100%)"></div>
+<div style="position: absolute; left: 0; bottom: 0; width: 30%; height: 50%; background: #07060c; clip-path: polygon(0 0, 6% 18%, 4% 18%, 10% 34%, 7% 34%, 14% 50%, 18% 38%, 16% 38%, 22% 54%, 20% 54%, 28% 72%, 40% 80%, 60% 88%, 100% 100%, 0 100%)"></div>
+<div style="position: absolute; right: 0; bottom: 0; width: 22%; height: 34%; background: #07060c; clip-path: polygon(100% 0, 88% 24%, 91% 24%, 80% 46%, 84% 46%, 70% 70%, 40% 86%, 0 100%, 100% 100%)"></div>
+</div>
+<sc-if value="{{p.mapped}}" hint-placeholder-val="{{false}}">
+<canvas ref="{{p.draw}}" width="1280" height="720" aria-hidden="true" style="position: absolute; left: {{p.x}}px; top: {{p.y}}px; width: {{p.sceneW}}px; height: {{p.sceneH}}px; image-rendering: {{p.rendering}}"></canvas>
+</sc-if>
+</div>
+</sc-for>
+
+<sc-if value="{{splitShown}}" hint-placeholder-val="{{true}}">
+<div aria-hidden="true" style="position: absolute; top: 36px; bottom: 0; left: {{dividerX}}px; width: 2px; margin-left: -1px; background: rgba(255, 255, 255, 0.85)"></div>
+<div aria-hidden="true" style="position: absolute; top: {{handleY}}px; left: {{dividerX}}px; width: 36px; height: 36px; margin: -18px 0 0 -18px; box-sizing: border-box; border: 2px solid #ffffff; border-radius: 18px; background: rgba(0, 0, 0, 0.45); color: #ffffff; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 7-5 5 5 5"></path><path d="m15 7 5 5-5 5"></path></svg></div>
+</sc-if>
+
+<sc-for list="{{areas}}" as="a" hint-placeholder-count="1">
+<div onPointerDown="{{a.press}}" onPointerMove="{{a.move}}" onPointerUp="{{a.release}}" style="position: absolute; left: {{a.left}}px; top: {{a.top}}px; width: {{a.width}}px; height: {{a.height}}px; cursor: crosshair; touch-action: none"></div>
+</sc-for>
+
+<sc-if value="{{empty.shown}}" hint-placeholder-val="{{false}}">
+<button type="button" title="Add an image" style="position: absolute; left: {{empty.left}}px; top: {{empty.top}}px; width: {{empty.width}}px; height: {{empty.height}}px; padding: 0; border: 0; background: #0f0f0f; color: #c4c4c4; font: inherit; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; cursor: pointer"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>Add an image</button>
+</sc-if>
+
+<sc-for list="{{outlines}}" as="o" hint-placeholder-count="0">
+<div aria-hidden="true" style="position: absolute; left: {{o.left}}px; top: {{o.top}}px; width: {{o.width}}px; height: {{o.height}}px; box-shadow: inset 0 0 0 2px #40acff; pointer-events: none"></div>
+</sc-for>
+
+<sc-for list="{{items}}" as="t" hint-placeholder-count="2">
+<div style="position: absolute; left: {{t.left}}px; top: {{t.top}}px; height: 36px; display: flex; align-items: center; gap: 2px">
+<button type="button" onClick="{{t.pick}}" aria-label="Image {{t.letter}}: show it in the details" title="Show this image's histogram and statistics" style="width: 28px; height: 28px; flex: none; padding: 0; border: 0; border-radius: 14px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><span style="width: 20px; height: 20px; border-radius: 10px; background: {{t.disc}}; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{t.letter}}</span></button>
+<button type="button" title="Choose the image here" style="position: relative; width: {{t.nameWidth}}px; height: 28px; flex: none; box-sizing: border-box; padding: 0 0 0 6px; border: 0; border-radius: 4px; background: transparent; color: #ffffff; font: inherit; font-size: 13px; text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer">{{t.name}}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="position: absolute; right: 5px; top: 7px"><path d="m6 9 6 6 6-6"></path></svg></button>
+<button type="button" onClick="{{t.options}}" aria-label="Options: file, original, label and alignment" title="Options: file, original, label and alignment" style="width: 28px; height: 28px; flex: none; padding: 0; border: 0; border-radius: 4px; background: {{t.gearBack}}; color: {{t.gearColor}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+</div>
+</sc-for>
+
+<sc-for list="{{marks}}" as="m" hint-placeholder-count="2">
+<span onPointerEnter="{{m.over}}" onPointerLeave="{{m.out}}" style="position: absolute; left: {{m.left}}px; top: {{m.top}}px; width: {{m.width}}px; height: 36px; font-size: 13px; line-height: 36px; text-align: {{m.align}}; white-space: nowrap; color: #c4c4c4"><span style="color: #ffffff; font-weight: 600">{{m.number}}</span>{{m.words}}</span>
+</sc-for>
+
+<sc-if value="{{splitShown}}" hint-placeholder-val="{{true}}">
+<button type="button" onClick="{{swap}}" aria-label="Swap the sides" title="Swap the sides" style="position: absolute; left: {{swapX}}px; top: 2px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3 4 7l4 4"></path><path d="M4 7h16"></path><path d="m16 21 4-4-4-4"></path><path d="M20 17H4"></path></svg></button>
+</sc-if>
+<sc-if value="{{hintShown}}" hint-placeholder-val="{{false}}">
+<span style="position: absolute; right: 12px; top: 0; font-size: 13px; line-height: 36px; color: #c4c4c4; white-space: nowrap">{{flipHint}}</span>
+</sc-if>
+
+<sc-if value="{{box.open}}" hint-placeholder-val="{{false}}">
+<div role="dialog" aria-label="Image options" style="position: absolute; left: {{box.left}}px; top: {{box.top}}px; width: 340px; box-sizing: border-box; padding: 16px; border: 1px solid #2b2b2b; border-radius: 8px; background: #1c1c1c; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; align-items: flex-start; gap: 10px">
+<span style="width: 20px; height: 20px; flex: none; border-radius: 10px; background: #ffffff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{box.letter}}</span>
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px"><h2 style="margin: 0; font-size: 15px; font-weight: 600; line-height: 20px">Image options</h2><span style="font-size: 13px; color: #c4c4c4; overflow-wrap: anywhere">{{box.file}}</span></div>
+<button type="button" onClick="{{box.close}}" aria-label="Close (Esc)" title="Close (Esc)" style="width: 28px; height: 28px; flex: none; margin: -4px -4px 0 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+</div>
+<section aria-label="File" style="display: flex; flex-direction: column; gap: 6px">
+<span>File</span>
+<span style="font-size: 13px; color: #c4c4c4; overflow-wrap: anywhere">{{box.path}}</span>
+<div style="display: flex; gap: 20px">
+<button type="button" title="Copy the full path" style="padding: 0; border: 0; background: transparent; color: #40acff; font: inherit; display: flex; align-items: center; gap: 6px; cursor: pointer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>Copy path</button>
+<button type="button" title="Open its folder with the file selected" style="padding: 0; border: 0; background: transparent; color: #40acff; font: inherit; display: flex; align-items: center; gap: 6px; cursor: pointer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"></path></svg>Show in Explorer</button>
+</div>
+</section>
+<section aria-label="Original" style="display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; align-items: baseline; gap: 12px"><span style="flex-grow: 1">Original</span><sc-if value="{{box.actionShown}}" hint-placeholder-val="{{true}}"><button type="button" onClick="{{box.act}}" title="{{box.actionHint}}" style="padding: 0; border: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer">{{box.action}}</button></sc-if></div>
+<span style="font-size: 13px; color: #c4c4c4">{{box.original}}</span>
+</section>
+<section aria-label="Label" style="display: flex; flex-direction: column; gap: 6px">
+<span>Label</span>
+<span style="height: 32px; box-sizing: border-box; padding: 0 10px; border: 1px solid #3c3c3c; border-radius: 4px; background: #0b0b0b; color: #6a6a6a; line-height: 30px; white-space: nowrap; overflow: hidden">{{box.file}}</span>
+<span style="font-size: 13px; color: #c4c4c4">Shown above the image and in the Images tab in place of the file name.</span>
+</section>
+<section aria-label="Alignment" style="display: flex; flex-direction: column; gap: 6px">
+<span>Alignment</span>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; font-size: 13px; color: #c4c4c4">
+<span style="display: flex; flex-direction: column; gap: 4px">Scale %<span style="height: 32px; box-sizing: border-box; border: 1px solid #3c3c3c; border-radius: 4px; background: #0b0b0b; color: #ffffff; font-family: 'Cascadia Mono', Consolas, monospace; line-height: 30px; text-align: center">100</span></span>
+<span style="display: flex; flex-direction: column; gap: 4px">X px<span style="height: 32px; box-sizing: border-box; border: 1px solid #3c3c3c; border-radius: 4px; background: #0b0b0b; color: #ffffff; font-family: 'Cascadia Mono', Consolas, monospace; line-height: 30px; text-align: center">0</span></span>
+<span style="display: flex; flex-direction: column; gap: 4px">Y px<span style="height: 32px; box-sizing: border-box; border: 1px solid #3c3c3c; border-radius: 4px; background: #0b0b0b; color: #ffffff; font-family: 'Cascadia Mono', Consolas, monospace; line-height: 30px; text-align: center">0</span></span>
+</div>
+<span style="font-size: 13px; color: #c4c4c4">Scales and moves this image to line up with the others, such as 150% for a 2560-wide shot beside 3840-wide ones. X and Y are in this image's pixels; the pixel rows follow.</span>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{key.shown}}" hint-placeholder-val="{{false}}">
+<div role="tooltip" style="position: absolute; left: {{key.left}}px; top: {{key.top}}px; width: 300px; box-sizing: border-box; padding: 8px 10px; border: 1px solid #2b2b2b; border-radius: 6px; background: #252525; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.47); line-height: 19px; pointer-events: none">{{key.text}}
+<sc-if value="{{key.colors}}" hint-placeholder-val="{{true}}">
+<div style="margin-top: 8px; display: flex; font-size: 13px; line-height: 20px">
+<div style="width: 104px; display: flex; flex-direction: column"><sc-for list="{{key.steps}}" as="k" hint-placeholder-count="5"><span style="display: flex; align-items: center; gap: 8px; white-space: nowrap"><span style="width: 12px; height: 12px; border-radius: 2px; background: {{k.color}}"></span>{{k.name}}</span></sc-for></div>
+<div style="display: flex; flex-direction: column; color: #c4c4c4"><span style="height: 40px"></span><span style="height: 60px; display: flex; align-items: center; gap: 10px"><span aria-hidden="true" style="width: 6px; height: 48px; box-sizing: border-box; border: 1px solid #6a6a6a; border-left: 0; border-radius: 0 3px 3px 0"></span>{{key.counted}}</span></div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+</main>
+</sc-if>
+
+<sc-if value="{{details}}" hint-placeholder-val="{{false}}">
+<aside aria-label="Details" style="position: absolute; right: 0; top: {{stage.top}}px; bottom: 0; width: 420px; box-sizing: border-box; border-left: 1px solid #212121; background: #0b0b0b; overflow: hidden">
+<div role="tablist" aria-label="Details" style="height: 48px; box-sizing: border-box; padding: 0 24px; border-bottom: 1px solid #212121; display: flex; gap: 24px">
+<button type="button" role="tab" aria-selected="true" style="position: relative; height: 48px; padding: 0; border: 0; background: transparent; color: #ffffff; font: inherit; font-weight: 600; cursor: pointer">Inspect<span aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 2px; background: #40acff"></span></button>
+<button type="button" role="tab" aria-selected="false" style="height: 48px; padding: 0; border: 0; background: transparent; color: #c4c4c4; font: inherit; cursor: pointer">Images</button>
+<button type="button" role="tab" aria-selected="false" style="height: 48px; padding: 0; border: 0; background: transparent; color: #c4c4c4; font: inherit; cursor: pointer">Viewing</button>
+</div>
+<div style="padding: 0 24px">
+<sc-if value="{{sectionShown}}" hint-placeholder-val="{{true}}">
+<dc-import name="DifferenceSection" letter="{{sec.letter}}" from="{{sec.from}}" status="{{sec.status}}" share="{{sec.share}}" average="{{sec.average}}" strongest="{{sec.strongest}}" pointer="{{sec.pointer}}" note="{{sec.note}}" choices="{{sec.choices}}" choose="{{sec.choose}}" menu="{{listed}}" colors="{{colors}}" line="{{true}}" inset="{{0}}" hint-size="372px,240px"></dc-import>
+</sc-if>
+<section aria-label="Pixel" style="padding: 16px 0; border-bottom: 1px solid #212121; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 10px"><h2 style="margin: 0; font-size: 15px; font-weight: 600; line-height: 20px; flex-grow: 1">Pixel</h2><span style="font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px; color: #c4c4c4">2214, 1260</span></div>
+<div role="table" aria-label="The pixel under the cursor in every image on screen, in linear scRGB" style="font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px">
+<div role="row" style="height: 22px; display: flex; align-items: center; color: #c4c4c4"><span role="columnheader" style="width: 50px; flex: none; font-family: 'Segoe UI', Inter, system-ui, sans-serif">scRGB</span><span role="columnheader" style="flex: 1; text-align: right; color: #ff7b7b">R</span><span role="columnheader" style="flex: 1; text-align: right; color: #6fdc7e">G</span><span role="columnheader" style="flex: 1; text-align: right; color: #6eb0ff">B</span><span role="columnheader" style="flex: 1; text-align: right">nits</span></div>
+<sc-for list="{{pixels}}" as="x" hint-placeholder-count="2">
+<div role="row" style="height: 28px; display: flex; align-items: center"><span role="rowheader" style="width: 50px; flex: none; display: flex"><span style="width: 20px; height: 20px; border-radius: 10px; background: {{x.disc}}; color: #0b0b0b; font-family: 'Segoe UI', Inter, system-ui, sans-serif; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{x.letter}}</span></span><span role="cell" style="flex: 1; text-align: right">{{x.r}}</span><span role="cell" style="flex: 1; text-align: right">{{x.g}}</span><span role="cell" style="flex: 1; text-align: right">{{x.b}}</span><span role="cell" style="flex: 1; text-align: right">{{x.nits}}</span></div>
+</sc-for>
+</div>
+<span style="font-size: 13px; color: #c4c4c4">The images on screen, in linear scRGB, 1.0 = 80 nits, so the rows compare directly.</span>
+</section>
+<section aria-label="Histogram" style="padding: 16px 0; border-bottom: 1px solid #212121; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 10px"><h2 style="margin: 0; font-size: 15px; font-weight: 600">Histogram</h2><span style="width: 20px; height: 20px; flex: none; border-radius: 10px; background: #40acff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{sec.letter}}</span><span style="flex-grow: 1"></span><div role="group" aria-label="Vertical scale" style="display: flex; gap: 4px"><button type="button" aria-pressed="true" style="height: 26px; box-sizing: border-box; padding: 0 10px; border: 1px solid #40acff; border-radius: 4px; background: rgba(64, 172, 255, 0.14); color: #40acff; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer">Linear</button><button type="button" aria-pressed="false" style="height: 26px; box-sizing: border-box; padding: 0 10px; border: 1px solid #2b2b2b; border-radius: 4px; background: transparent; color: #ffffff; font: inherit; font-size: 13px; cursor: pointer">Log</button></div></div>
+<svg width="372" height="164" viewBox="0 0 372 164" role="img" aria-label="Histogram of the picked image" style="display: block; background: #151515; border-radius: 4px; overflow: visible">
+<rect x="{{hist.peakX}}" y="20" width="{{hist.overWidth}}" height="120" fill="rgba(255, 255, 255, 0.05)"></rect>
+<path d="M62 20V140M124 20V140M186 20V140M248 20V140M310 20V140" stroke="#232323" stroke-width="1" fill="none"></path>
+<path d="{{hist.lumArea}}" fill="rgba(255, 255, 255, 0.14)" stroke="none"></path>
+<path d="{{hist.r}}" fill="none" stroke="#ff7b7b" stroke-width="1.25" opacity="0.9"></path>
+<path d="{{hist.g}}" fill="none" stroke="#6fdc7e" stroke-width="1.25" opacity="0.9"></path>
+<path d="{{hist.b}}" fill="none" stroke="#6eb0ff" stroke-width="1.25" opacity="0.9"></path>
+<path d="{{hist.lum}}" fill="none" stroke="rgba(255, 255, 255, 0.85)" stroke-width="1.25"></path>
+<line x1="{{hist.whiteX}}" y1="16" x2="{{hist.whiteX}}" y2="140" stroke="#ffffff" stroke-width="1" stroke-dasharray="3 3"></line>
+<line x1="{{hist.peakX}}" y1="16" x2="{{hist.peakX}}" y2="140" stroke="#40acff" stroke-width="1.5"></line>
+<text x="0" y="160" font-size="11" fill="#c4c4c4">0.01</text>
+<text x="62" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">0.1</text>
+<text x="124" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">1</text>
+<text x="186" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">10</text>
+<text x="248" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">100</text>
+<text x="310" y="160" text-anchor="middle" font-size="11" fill="#c4c4c4">1000</text>
+<text x="372" y="160" text-anchor="end" font-size="11" fill="#c4c4c4">nits</text>
+</svg>
+<div style="display: flex; gap: 16px; font-size: 13px; color: #c4c4c4; white-space: nowrap"><span style="display: flex; align-items: center; gap: 6px"><span style="width: 12px; height: 0; border-top: 1px dashed #ffffff"></span>SDR white 203</span><span style="display: flex; align-items: center; gap: 6px"><span style="width: 12px; height: 2px; background: #40acff"></span>Display peak 1015</span><span style="color: #ff7b7b">R</span><span style="color: #6fdc7e">G</span><span style="color: #6eb0ff">B</span></div>
+</section>
+<section aria-label="Statistics" style="padding: 16px 0; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 10px"><h2 style="margin: 0; font-size: 15px; font-weight: 600; line-height: 20px">Statistics</h2><span style="width: 20px; height: 20px; flex: none; border-radius: 10px; background: #40acff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{sec.letter}}</span><span style="flex-grow: 1"></span><span style="font-size: 13px; color: #c4c4c4">Whole image, linear</span></div>
+<div role="table" aria-label="Statistics of the picked image" style="font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px">
+<div role="row" style="height: 22px; display: flex; align-items: center; color: #c4c4c4"><span role="columnheader" style="width: 76px; flex: none"></span><span role="columnheader" style="flex: 1; text-align: right; color: #ff7b7b">R</span><span role="columnheader" style="flex: 1; text-align: right; color: #6fdc7e">G</span><span role="columnheader" style="flex: 1; text-align: right; color: #6eb0ff">B</span><span role="columnheader" style="flex: 1; text-align: right">nits</span></div>
+<sc-for list="{{totals}}" as="x" hint-placeholder-count="3">
+<div role="row" style="height: 22px; display: flex; align-items: center"><span role="rowheader" style="width: 76px; flex: none; font-family: 'Segoe UI', Inter, system-ui, sans-serif; font-size: 14px; color: #c4c4c4">{{x.name}}</span><span role="cell" style="flex: 1; text-align: right">{{x.r}}</span><span role="cell" style="flex: 1; text-align: right">{{x.g}}</span><span role="cell" style="flex: 1; text-align: right">{{x.b}}</span><span role="cell" style="flex: 1; text-align: right">{{x.nits}}</span></div>
+</sc-for>
+</div>
+</section>
+</div>
+</aside>
+</sc-if>
+
+<sc-if value="{{tip.shown}}" hint-placeholder-val="{{false}}">
+<div role="tooltip" style="position: absolute; left: {{tip.left}}px; top: {{tip.top}}px; max-width: {{tip.width}}px; box-sizing: border-box; padding: 6px 8px; border: 1px solid #2b2b2b; border-radius: 6px; background: #252525; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.47); line-height: 19px">{{tip.text}}</div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"images":{"editor":"enum","options":["pair","four","long","last","png","sizes","odd","one","sdr"],"default":"pair"},"layout":{"editor":"enum","options":["split","side","grid"],"default":"split"},"difference":{"editor":"boolean","default":false},"flipping":{"editor":null,"default":false},"shown":{"editor":null,"default":0},"original":{"editor":null,"default":-1},"options":{"editor":null,"default":-1},"open":{"editor":"boolean","default":false},"picked":{"editor":null,"default":0},"actual":{"editor":null,"default":false},"spotX":{"editor":null,"default":0.6},"spotY":{"editor":null,"default":0.68},"fullscreen":{"editor":null,"default":false},"ready":{"editor":null,"default":8},"colors":{"editor":"enum","options":["rising","asked"],"default":"rising"},"hovered":{"editor":null,"default":false},"pointed":{"editor":null,"default":-1},"listed":{"editor":null,"default":false},"part":{"editor":null,"default":"all"},"width":{"editor":null,"default":1440},"height":{"editor":null,"default":900},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {};
+    const p = this.props || {};
+    const set = (patch) => this.setState({ touched: true, ...patch });
+    const accent = '#40acff';
+    const lit = 'rgba(64, 172, 255, 0.18)';
+    const muted = '#c4c4c4';
+    const faint = '#6a6a6a';
+    const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+
+    // ---- The images. Names and scene are made up.
+    const shot = 'Screenshot 2026.11.28 - 21.14.03.62';
+    const sets = {
+      pair: [['jxr', 'Lake at dusk.jxr'], ['q90', 'Lake at dusk q90.avif']],
+      four: [['jxr', 'Lake at dusk.jxr'], ['ultra', 'Lake at dusk Ultra HDR.jpg'], ['q98', 'Lake at dusk q98.avif'], ['q90', 'Lake at dusk q90.avif']],
+      long: [['jxr', shot + '.jxr'], ['q90', shot + ' q90.avif'], ['capped', shot + ' 1000 nits.avif']],
+      last: [['ultra', '01a lake Ultra HDR.jpg'], ['q90', '01b lake q90.avif'], ['jxr', '01c lake original.jxr']],
+      png: [['pngA', '02a lake curve A.png'], ['pngB', '02b lake curve B.png'], ['pngO', '02c lake original.png']],
+      sizes: [['jxr', 'Lake at dusk.jxr'], ['small', 'Lake at dusk 1440p.avif']],
+      odd: [['jxr', 'Lake at dusk.jxr'], ['ultra', 'Lake at dusk Ultra HDR.jpg'], ['small', 'Lake at dusk 1440p.avif'], ['q90', 'Lake at dusk q90.avif']],
+      one: [['jxr', 'Lake at dusk.jxr']],
+      sdr: [['jxr', 'Lake at dusk.jxr'], ['sdr', 'Lake at dusk SDR.jpg']]
+    };
+    const images = (sets[p.images] ?? sets.pair).map(([key, name]) => ({ key, name, size: key === 'small' ? [2560, 1440] : [3840, 2160] }));
+    const sizeText = (i) => images[i].size[0] + ' × ' + images[i].size[1];
+
+    // How far two files are apart: what the map looks like, then percent of
+    // the image that is slight, clear, strong and very strong, then the
+    // average, the strongest, and the point under the cursor.
+    const apart = {
+      'jxr q90': ['grain', 24, 12.2, 3.4, 0.4, '2.5', '37', '4.5'],
+      'jxr q98': ['grain', 4.9, 0.049, 0.001, 0, '0.8', '8.8', '0.6'],
+      'jxr ultra': ['gain', 5.2, 0.27, 0.03, 0, '0.9', '14', '1.1'],
+      'jxr capped': ['bright', 0.8, 0.5, 0.4, 0.3, '0.3', '41', '0.0'],
+      'jxr sdr': ['light', 14, 11, 8, 5, '4.4', '96', '18'],
+      'pngA pngO': ['tone', 33, 17, 3.8, 0.2, '2.9', '19', '3.2'],
+      'pngB pngO': ['tone', 24, 8.4, 0.6, 0, '2.1', '11', '2.4'],
+      'pngA pngB': ['tone', 27, 13.3, 0.7, 0, '2.3', '13', '1.9']
+    };
+    const between = (a, b) => apart[a + ' ' + b] ?? apart[b + ' ' + a]
+      ?? [apart['jxr ' + a], apart['jxr ' + b]].filter(Boolean).sort((x, y) => y[2] - x[2])[0];
+    const percent = (v) => (v === 0 ? '0%' : v < 0.01 ? '<0.01%' : v < 0.1 ? v.toFixed(2) + '%' : v < 10 ? Number(v.toFixed(1)) + '%' : Math.round(v) + '%');
+    const shareOf = (d) => percent(d[2] + d[3] + d[4]);
+
+    // ---- The original: chosen by hand, or the only JPEG XR, or the first.
+    const auto = images.filter((image) => image.key === 'jxr').length === 1 ? images.findIndex((image) => image.key === 'jxr') : 0;
+    const asked = s.original ?? p.original ?? -1;
+    const chosen = asked >= 0 && asked < images.length;
+    const original = chosen ? asked : auto;
+    const why = chosen ? 'chosen by you' : images[auto].key === 'jxr' ? 'the only JPEG XR' : 'the first image';
+    const sameSize = (i) => images[i].size[0] === images[original].size[0];
+    const usable = images.some((_, i) => i !== original && sameSize(i));
+
+    // ---- What shows.
+    const n = images.length;
+    const w = p.width ?? 1440;
+    const h = p.height ?? 900;
+    const fullscreen = p.fullscreen ?? false;
+    const barShown = !fullscreen;
+    const stageShown = (p.part ?? 'all') === 'all';
+    const wanted = s.layout ?? p.layout ?? 'split';
+    const layout = wanted === 'grid' && n < 3 ? 'side' : wanted === 'split' && n < 2 ? 'side' : wanted;
+    const flipping = s.flipping ?? p.flipping ?? false;
+    const on = (s.difference ?? p.difference ?? false) && usable;
+    const actual = s.actual ?? p.actual ?? false;
+    const sdrOn = s.sdr ?? false;
+    const details = stageShown && (s.open ?? p.open ?? false);
+    const picked = Math.min(s.picked ?? p.picked ?? 0, n - 1);
+    const sides = s.sides ?? [0, Math.min(1, n - 1)];
+    const onScreen = layout === 'split' ? sides : images.map((_, i) => i);
+    const shownAt = Math.min(s.shown ?? p.shown ?? 0, onScreen.length - 1);
+    const ready = p.ready ?? 8;
+    const colors = p.colors ?? 'rising';
+
+    // ---- The top bar. It refits by the window's width alone. Step 1:
+    // closer groups, and the zoom's percent goes. Step 2: HDR | SDR is one
+    // button, as in the image view. Step 3: "Difference" is "Diff". The
+    // widths are those of Segoe UI. On Linux, Inter is a little wider, so
+    // each step comes 6 to 31 points sooner. The tabs are icons below 930
+    // in every view, as their words need 923 with Inter.
+    const step = w >= 1132 ? 0 : w >= 791 ? 1 : w >= 734 ? 2 : 3;
+    const wordTabs = w >= 930;
+    const gap = step === 0 ? 16 : 8;
+    const diffWidth = step === 3 ? 48 : 90;
+    const zoomWidth = step === 0 ? 92 : 56;
+    const switchWidth = step >= 2 ? 70 : 127;
+    const right = 162 + diffWidth + zoomWidth + switchWidth + 80 + 5 * gap;
+    const countText = n === 1 ? '1 image' : n + ' images';
+    const countShown = 8 + (wordTabs ? 280 : 160) + 8 + 40 + 8 + 60 + 8 + right + 12 <= w;
+    const diffLeft = w - 12 - 80 - 2 * gap - switchWidth - gap - zoomWidth - gap - diffWidth;
+    const other = images.findIndex((_, i) => i !== original);
+    const diffHint = n === 1 ? 'Difference (D): needs another image to compare with'
+      : !usable ? 'Difference (D): needs images of the same size. ' + letters[original] + ' is ' + sizeText(original) + ', ' + letters[other] + ' is ' + sizeText(other)
+      : on ? 'Difference (D): back to the pictures'
+      : 'Difference (D): colors show where the others differ from the original, ' + letters[original];
+    const choice = (name, hint, off) => {
+      const now = name === 'flip' ? flipping : !flipping && layout === name;
+      return {
+        on: now, off, hint, cursor: off ? 'default' : 'pointer',
+        back: now ? lit : 'transparent', color: now ? accent : off ? faint : muted,
+        pick: () => set(name === 'flip' ? { flipping: !flipping, shown: Math.max(onScreen.indexOf(picked), 0) } : { layout: name, flipping: false, options: -1 })
+      };
+    };
+
+    // ---- The stage, laid out as the app does: bars of 36 above the
+    // images, tiles 2 apart.
+    const top = barShown ? 56 : 0;
+    const stage = { top, width: w - (details ? 420 : 0), height: h - top };
+    const single = flipping || layout === 'split';
+    const columns = single ? 1 : layout === 'side' ? n : 2;
+    const rows = !single && layout === 'grid' ? 2 : 1;
+    const cellW = (stage.width - 2 * (columns - 1)) / columns;
+    const cellH = (stage.height - 2 * (rows - 1)) / rows;
+    const cells = Array.from({ length: columns * rows }, (_, i) => ({
+      left: (i % columns) * (cellW + 2), top: Math.floor(i / columns) * (cellH + 2), width: cellW, height: cellH
+    }));
+    const spot = s.spot ?? [p.spotX ?? 0.6, p.spotY ?? 0.68];
+    const fitted = Math.min(cellW / 3840, (cellH - 36) / 2160);
+    const scale = actual ? 1 : fitted;
+    const sceneW = Math.round(3840 * scale);
+    const sceneH = Math.round(2160 * scale);
+    // At 1:1 the spot stays in the middle, as far as the image reaches.
+    const place = (area, scene, at) => (scene <= area ? Math.round((area - scene) / 2) : Math.round(Math.min(0, Math.max(area - scene, area / 2 - scene * at))));
+    const divider = s.divider ?? 0.5;
+    const dividerX = Math.round(stage.width * divider);
+
+    // What an image shows while Difference is on.
+    const copies = images.map((_, i) => i).filter((i) => i !== original && sameSize(i));
+    const stateOf = (i) => (!on ? 'picture' : i === original ? 'original' : !sameSize(i) ? 'size' : copies.indexOf(i) < ready ? 'map' : 'measuring');
+    const paper = 'grayscale(1) contrast(0.72) brightness(0.56)';
+    const looks = { ultra: 'saturate(0.97)', capped: 'brightness(0.99)', sdr: 'saturate(0.86) contrast(1.04) brightness(0.96)', pngA: 'saturate(0.9) contrast(1.08)', pngB: 'saturate(0.94) brightness(0.96)', pngO: 'saturate(0.92)' };
+    const picture = (i, area, clip) => {
+      const mapped = stateOf(i) === 'map';
+      return {
+        ...area, clip,
+        x: place(area.width, sceneW, spot[0]), y: place(area.height, sceneH, spot[1]), sceneW, sceneH, mapped,
+        alt: letters[i] + ': ' + images[i].name + (mapped ? ', the map of what differs' : ''),
+        filter: mapped ? paper : sdrOn ? 'saturate(0.88) contrast(1.06)' : looks[images[i].key] ?? 'none',
+        rendering: actual ? 'pixelated' : 'auto',
+        draw: mapped ? this.painter(between(images[i].key, images[original].key), i, colors) : undefined
+      };
+    };
+    const areaOf = (cell) => ({ left: cell.left, top: cell.top + 36, width: cell.width, height: cell.height - 36 });
+    let pictures;
+    if (flipping) pictures = [picture(onScreen[shownAt], areaOf(cells[0]), 'none')];
+    else if (single) {
+      pictures = [
+        picture(sides[0], areaOf(cells[0]), 'inset(0 ' + (stage.width - dividerX) + 'px 0 0)'),
+        picture(sides[1], areaOf(cells[0]), 'inset(0 0 0 ' + dividerX + 'px)')
+      ];
+    } else pictures = onScreen.map((i, k) => picture(i, areaOf(cells[k]), 'none'));
+
+    // ---- The bars above the images.
+    const pen = (this.pen ??= document.createElement('canvas').getContext('2d'));
+    const wide = (text, weight = 400) => {
+      pen.font = weight + " 13px 'Segoe UI', Inter, system-ui, sans-serif";
+      return pen.measureText(text).width;
+    };
+    const cut = (text, room) => {
+      if (wide(text) <= room) return text;
+      let end = text.length;
+      while (end > 1 && wide(text.slice(0, end) + '…') > room) end -= 1;
+      return text.slice(0, end).trimEnd() + '…';
+    };
+    const originalSeen = onScreen.includes(original);
+    const mark = (i, withWords) => {
+      const state = stateOf(i);
+      const words = (text) => ({ number: '', words: text });
+      if (state === 'picture') return words('');
+      if (state === 'original') return { ...words('Original'), hint: 'The others are measured against this image. To choose another, open its options (the gear) or the details' };
+      if (state === 'measuring') return { ...words('Measuring…'), hint: 'The picture stays until its map is ready' };
+      if (state === 'size') return { ...words(withWords ? 'Another size: ' + sizeText(i) : 'Another size'), hint: letters[i] + ' is ' + sizeText(i) + ' and the original, ' + letters[original] + ', ' + sizeText(original) + '. Only images of the same size can be compared' };
+      const share = shareOf(between(images[i].key, images[original].key));
+      return {
+        number: share,
+        words: withWords ? ' clearly different' + (originalSeen ? '' : ' from ' + letters[original]) : ' diff',
+        hint: share + ' of this image is clearly different from ' + letters[original] + ', the original', share
+      };
+    };
+    const markWidth = (m) => Math.ceil(wide(m.number, 600) + wide(m.words)) + 1;
+    const around = 28 + 2 + 2 + 28; // the letter and the gear, with their gaps
+    const nameWide = (i) => wide(images[i].name) + 30;
+    // Words where every name on screen leaves room for them, or in no bar.
+    const hintText = 'Space shows ' + letters[onScreen[(shownAt + 1) % onScreen.length]] + ' · Shift+Space the previous · Esc returns';
+    const hintWide = Math.ceil(wide(hintText)) + 1;
+    const hintShown = flipping && hintWide < cellW / 2 - 12;
+    const roomOf = flipping ? cellW - 6 - (hintShown ? hintWide + 12 + 24 : 12)
+      : single ? stage.width / 2 - 6 - 16 - 10
+      : cellW - 6 - 12;
+    const wordsFit = onScreen.every((i) => around + nameWide(i) + 12 + markWidth(mark(i, true)) <= roomOf);
+    const items = [];
+    const marks = [];
+    const bar = (i, cell, end) => {
+      const m = mark(i, wordsFit);
+      const width = markWidth(m);
+      const taken = m.number || m.words ? width + 12 : 0;
+      const name = cut(images[i].name, roomOf - around - taken - 30);
+      const nameWidth = Math.ceil(wide(name)) + 30;
+      const optionsOpen = i === (s.options ?? p.options ?? -1);
+      items.push({
+        letter: letters[i], name, nameWidth, top: cell.top,
+        left: end ? Math.round(cell.left + cell.width - 6 - around - nameWidth) : cell.left + 6,
+        disc: details && i === picked ? accent : '#ffffff',
+        gearBack: optionsOpen ? 'rgba(64, 172, 255, 0.14)' : 'transparent', gearColor: optionsOpen ? accent : muted,
+        pick: () => set({ picked: i, open: true }),
+        options: () => set({ options: optionsOpen ? -1 : i })
+      });
+      if (!taken) return;
+      const middle = Math.round(stage.width / 2);
+      const left = flipping ? cell.width - (hintShown ? 12 + hintWide + 24 : 12) - width
+        : single ? (end ? middle + 26 : middle - 26 - width)
+        : cell.left + cell.width - 12 - width;
+      marks.push({ ...m, i, end, over: () => set({ pointed: i }), out: () => set({ pointed: -1 }), width, left: Math.round(left), top: cell.top, align: single && end ? 'left' : 'right' });
+    };
+    if (flipping) bar(onScreen[shownAt], cells[0], false);
+    else if (single) {
+      bar(sides[0], cells[0], false);
+      bar(sides[1], cells[0], true);
+    } else onScreen.forEach((i, k) => bar(i, cells[k], false));
+
+    // ---- Input: drag the divider, or at 1:1 the images. A click picks.
+    const areas = (single ? [cells[0]] : cells.slice(0, n)).map((cell, k) => ({
+      ...areaOf(cell),
+      press: (event) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        const k1 = areaOf(cell).width / box.width;
+        const x = (event.clientX - box.left) * k1;
+        const onDivider = single && !flipping && Math.abs(x - dividerX) < 18;
+        this.held = { x: event.clientX, y: event.clientY, k: k1, spot, divider: onDivider };
+        if (event.currentTarget.setPointerCapture) event.currentTarget.setPointerCapture(event.pointerId);
+        if (!onDivider) set({ picked: flipping ? onScreen[shownAt] : single ? (x < dividerX ? sides[0] : sides[1]) : onScreen[k] });
+      },
+      move: (event) => {
+        const held = this.held;
+        if (!held) return;
+        const dx = (event.clientX - held.x) * held.k;
+        const dy = (event.clientY - held.y) * held.k;
+        if (held.divider) set({ divider: Math.min(0.98, Math.max(0.02, divider + dx / stage.width)) });
+        else if (actual) set({ spot: [Math.min(0.9, Math.max(0.1, held.spot[0] - dx / sceneW)), Math.min(0.9, Math.max(0.1, held.spot[1] - dy / sceneH))] });
+        if (held.divider) { held.x = event.clientX; held.y = event.clientY; }
+      },
+      release: () => { this.held = null; }
+    }));
+
+    // ---- The tooltip of what stands above an image. A number explains
+    // the colors too, as nothing is written on the map itself.
+    const pointed = marks.find((m) => m.i === (s.pointed ?? p.pointed ?? -1));
+    const steps = Component.palette(colors).map((c, i) => ({ name: ['None', 'Slight', 'Clear', 'Strong', 'Very strong'][i], color: c ? 'rgb(' + c.join(', ') + ')' : '#5a5a5a' }));
+    const key = pointed ? {
+      shown: true, text: pointed.hint, colors: !!pointed.share, steps, counted: 'counted in the ' + pointed.share, top: pointed.top + 38,
+      left: Math.max(8, Math.min(stage.width - 308, pointed.align === 'left' ? pointed.left - 10 : pointed.left + pointed.width + 10 - 300))
+    } : { shown: false };
+
+    // ---- An image's options, under its bar.
+    const optionsAt = s.options ?? p.options ?? -1;
+    const boxCell = flipping ? 0 : single ? 0 : onScreen.indexOf(optionsAt);
+    const boxShown = stageShown && optionsAt >= 0 && (flipping ? onScreen[shownAt] === optionsAt : onScreen.includes(optionsAt));
+    const boxRight = single && !flipping ? optionsAt === sides[1] : boxShown && cells[boxCell].left + cellW / 2 > stage.width / 2 + 1;
+    const isOriginal = optionsAt === original;
+    const box = boxShown ? {
+      open: true, letter: letters[optionsAt], file: images[optionsAt].name, path: 'D:\\Pictures\\Lake at dusk\\' + images[optionsAt].name,
+      left: Math.round(boxRight ? cells[boxCell].left + cellW - 8 - 340 : cells[boxCell].left + 8), top: cells[boxCell].top + 44,
+      original: isOriginal ? 'This image, ' + why + '. Difference shows where the others differ from it.'
+        : 'Now ' + letters[original] + ', ' + why + '. Difference shows where the others differ from it.',
+      actionShown: !isOriginal || chosen,
+      action: isOriginal ? 'Reset' : 'Use this image',
+      actionHint: isOriginal ? 'Back to ' + letters[auto] + ', ' + (images[auto].key === 'jxr' ? 'the only JPEG XR' : 'the first image') : 'Measure the others against this image',
+      act: () => set({ original: isOriginal ? -1 : optionsAt }),
+      close: () => set({ options: -1 })
+    } : { open: false };
+
+    // ---- The details: Difference, Pixel and Histogram.
+    const d = picked === original ? null : between(images[picked].key, images[original].key);
+    const status = picked === original ? 'original' : !sameSize(picked) ? 'size' : copies.indexOf(picked) < ready ? 'ready' : 'measuring';
+    const unit = 'In ΔE ITP: 1 is about the least an eye can see. ';
+    const sec = {
+      letter: letters[picked], from: letters[original], status,
+      choices: images.map((image, i) => ({ letter: letters[i], name: image.name })), choose: (i) => set({ original: i }),
+      share: d ? shareOf(d) : '', average: d ? d[5] : '', strongest: d ? d[6] : '', pointer: d ? d[7] : '',
+      note: status === 'size' ? letters[picked] + ' is ' + sizeText(picked) + ' and ' + letters[original] + ' ' + sizeText(original) + '. Only images of the same size can be compared.'
+        : status !== 'ready' ? ''
+        : images[picked].key === 'sdr' ? unit + letters[picked] + ' is SDR and ' + letters[original] + ' is HDR, so what is brighter than SDR white, 203 nits, differs anyway.'
+        : images[picked].key === 'ultra' ? unit + letters[picked] + ' is read at SDR white 203 nits, as set in Viewing.' : ''
+    };
+    const readings = {
+      jxr: [6.6484, 4.168, 1.7822, 361.8], ultra: [6.571, 4.1402, 1.8094, 359.1], q98: [6.6211, 4.1545, 1.8015, 360.7], q90: [6.2904, 4.221, 1.653, 358],
+      capped: [6.6484, 4.168, 1.7822, 361.8], small: [6.6012, 4.1613, 1.7904, 360.7], sdr: [2.5375, 2.3012, 1.4021, 182.9],
+      pngA: [2.4102, 2.0114, 1.2033, 163], pngB: [2.3321, 1.9502, 1.1804, 158.1], pngO: [2.4501, 2.0713, 1.1402, 166.7]
+    };
+    const pixels = onScreen.map((i) => {
+      const v = readings[images[i].key];
+      return { letter: letters[i], disc: i === picked ? accent : '#ffffff', r: v[0].toFixed(4), g: v[1].toFixed(4), b: v[2].toFixed(4), nits: v[3].toFixed(1) };
+    });
+
+    const top3 = { capped: [12.5, 12.5, 12.5, 1000], sdr: [2.5375, 2.5375, 2.5375, 203] }[images[picked].key] ?? (images[picked].key.startsWith('png') ? [2.5375, 2.5375, 2.5375, 203] : [18.6016, 18.1406, 16.9531, 1448.2]);
+    const totals = [['Minimum', [0.0012, 0.0014, 0.0021, 0.1]], ['Average', [0.6104, 0.4187, 0.5012, 36.4]], ['Maximum', top3]].map(([name, v]) => ({ name, r: v[0].toFixed(4), g: v[1].toFixed(4), b: v[2].toFixed(4), nits: v[3].toFixed(1) }));
+
+    // ---- The button's tooltip drawn on a board, until something is
+    // clicked.
+    const tip = { shown: (p.hovered ?? false) && !s.touched, text: diffHint, left: Math.min(diffLeft, w - 12 - 340), top: 51, width: 340 };
+
+    return {
+      w, h, barShown, stageShown, wordTabs, iconTabs: !wordTabs, count: n, countText, countShown, gap,
+      split: choice('split', n >= 2 ? 'Split: two candidates with a divider' : 'Split: takes two candidates', n < 2),
+      side: choice('side', 'Side by side: every candidate in its own column', false),
+      grid: choice('grid', n >= 3 ? 'Grid: two by two, for three or four candidates' : 'Grid: takes three or four candidates', n < 3),
+      flip: choice('flip', flipping ? 'Flip: back to the layout (Esc)' : 'Flip: one at a time (Space)', false),
+      diff: {
+        on, off: !usable, hint: diffHint, width: diffWidth, word: step === 3 ? 'Diff' : 'Difference',
+        back: on ? lit : 'transparent', color: on ? accent : usable ? '#ffffff' : faint, weight: on ? 600 : 400, cursor: usable ? 'pointer' : 'default',
+        pick: () => { if (usable) set({ difference: !on, measured: true, pointed: -1 }); }
+      },
+      zoom: {
+        width: zoomWidth, word: actual ? '1:1' : 'Fit', number: Math.round(fitted * 100) + '%', numberShown: !actual && step === 0,
+        hint: 'Zoom ' + Math.round(scale * 100) + '%. Fit (F) or 1:1 (1): a click switches, as a double-click on an image does',
+        pick: () => set({ actual: !actual })
+      },
+      bothHalves: step < 2, oneButton: step >= 2,
+      hdr: { on: !sdrOn, back: sdrOn ? 'transparent' : lit, color: sdrOn ? muted : accent, weight: sdrOn ? 400 : 600, pick: () => set({ sdr: false }) },
+      sdr: { on: sdrOn, back: sdrOn ? lit : 'transparent', color: sdrOn ? accent : muted, weight: sdrOn ? 600 : 400, pick: () => set({ sdr: true }) },
+      flipOutput: () => set({ sdr: !sdrOn }), oneWord: sdrOn ? 'SDR' : 'HDR', oneColor: sdrOn ? accent : '#ffffff',
+      details, detailsBack: details ? 'rgba(64, 172, 255, 0.14)' : 'transparent', detailsColor: details ? accent : muted,
+      toggleDetails: () => set({ open: !details }),
+      stage, pictures, areas, items, marks, box, key, totals, listed: p.listed ?? false,
+      empty: !single && layout === 'grid' && n === 3 ? { shown: true, ...cells[3] } : { shown: false },
+      outlines: details && !single ? onScreen.map((i, k) => ({ i, ...cells[k] })).filter((o) => o.i === picked) : [],
+      splitShown: single && !flipping, dividerX, handleY: Math.round(36 + (stage.height - 36) / 2), swapX: Math.round(stage.width / 2 - 16),
+      swap: () => set({ sides: [sides[1], sides[0]] }),
+      hintShown, flipHint: hintText,
+      sectionShown: on || !!s.measured, sec, pixels, colors, hist: this.histogram(images[picked].key), tip
+    };
+  }
+
+  // The picked image's histogram, as in the approved compare mockup.
+  histogram(key) {
+    const g = (t, mu, sd) => Math.exp(-0.5 * Math.pow((t - mu) / sd, 2));
+    const shape = (t) => g(t, 0.3, 0.45) + 0.8 * g(t, 1.6, 0.35) + 0.55 * g(t, 2.15, 0.2) + 0.12 * g(t, 2.75, 0.15) + 0.06 * g(t, 3.0, 0.04) + 0.05 * g(t, 3.15, 0.03);
+    const W = 372, bins = 160, cap = key === 'capped' ? 3 : key === 'sdr' || key.startsWith('png') ? Math.log10(203) : Math.log10(1488);
+    const at = (i) => -2 + (6 * i) / (bins - 1);
+    const noise = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+    const channel = (shift, k) => Array.from({ length: bins }, (_, i) => (at(i) > cap ? 0 : shape(at(i) - shift) * (0.86 + 0.28 * noise(i, k))));
+    const all = [channel(0, 1), channel(0.08, 2), channel(0, 3), channel(-0.22, 4)];
+    const peak = Math.max(...all.flat());
+    const [lum, r, gr, b] = all.map((values) => values.map((v, i) => (i ? 'L' : 'M') + ((i / (bins - 1)) * W).toFixed(1) + ' ' + (140 - (v / peak) * 114).toFixed(1)).join(' '));
+    const x = (nits) => ((Math.log10(nits) + 2) / 6) * W;
+    return { lum, r, g: gr, b, lumArea: lum + ' L372 140 L0 140 Z', whiteX: x(203).toFixed(1), peakX: x(1015).toFixed(1), overWidth: (W - x(1015)).toFixed(1) };
+  }
+
+  // The colors: none, slight, clear, strong, very strong. "rising" gets
+  // lighter at each step. "asked" is the order not chosen.
+  static palette(colors) {
+    const blue = [47, 104, 210], orange = [242, 125, 38], yellow = [255, 218, 70], white = [255, 255, 255];
+    return colors === 'asked' ? [null, blue, yellow, orange, white] : [null, blue, orange, yellow, white];
+  }
+
+  // A map's cells are 3 x 3 pixels of a 3840 x 2160 image, the square each
+  // pixel is averaged over. Everything here is drawn: noise laid over the
+  // boards' own scene, cut so that the colors take the shares given.
+  painter(d, seed, colors) {
+    const key = d.join() + ':' + seed + ':' + colors;
+    return (el) => {
+      if (!el || el.painted === key) return;
+      el.painted = key;
+      const W = 1280, H = 720;
+      const levels = this.levels(d, seed, W, H);
+      const pen = el.getContext('2d');
+      const out = pen.createImageData(W, H);
+      const palette = Component.palette(colors);
+      const alpha = [0, 190, 240, 248, 255];
+      for (let i = 0; i < levels.length; i += 1) {
+        const level = levels[i];
+        if (!level) continue;
+        const color = palette[level];
+        out.data[i * 4] = color[0];
+        out.data[i * 4 + 1] = color[1];
+        out.data[i * 4 + 2] = color[2];
+        out.data[i * 4 + 3] = alpha[level];
+      }
+      pen.putImageData(out, 0, 0);
+    };
+  }
+
+  // The scene as numbers: how light each cell is, how near an edge, and
+  // how far from the sun.
+  land(W, H) {
+    const kept = (globalThis.theiaDifferenceLand ??= {});
+    if (kept.light) return kept;
+    const el = document.createElement('canvas');
+    el.width = W;
+    el.height = H;
+    const pen = el.getContext('2d', { willReadFrequently: true });
+    const down = (y0, y1, stops) => { const g = pen.createLinearGradient(0, y0, 0, y1); stops.forEach(([at, color]) => g.addColorStop(at, color)); return g; };
+    const outlines = [];
+    const shape = (part, fill, x, y, width, height, points) => {
+      outlines.push([part, x, y, width, height, points]);
+      pen.fillStyle = fill;
+      pen.beginPath();
+      points.forEach(([px, py], i) => { const to = [x + (width * px) / 100, y + (height * py) / 100]; if (i) pen.lineTo(to[0], to[1]); else pen.moveTo(to[0], to[1]); });
+      pen.fill();
+    };
+    pen.fillStyle = down(0, H, [[0, '#0d1838'], [0.28, '#27346e'], [0.5, '#8c4f86'], [0.62, '#e07f6a'], [0.68, '#f7b267'], [0.72, '#ffd896']]);
+    pen.fillRect(0, 0, W, H);
+    const sx = 0.62 * W, sy = 0.66 * H, reach = Math.hypot(sx, sy);
+    const sun = pen.createRadialGradient(sx, sy, 0, sx, sy, reach);
+    [[0, '#fffaf0'], [0.016, '#fffaf0'], [0.026, 'rgba(255, 226, 160, 0.9)'], [0.09, 'rgba(255, 170, 90, 0.45)'], [0.26, 'rgba(255, 170, 90, 0)']].forEach(([at, color]) => sun.addColorStop(at, color));
+    pen.fillStyle = sun;
+    pen.fillRect(0, 0, W, H);
+    shape(1, down(0.5 * H, 0.72 * H, [[0, '#6a4f86'], [1, '#3d3260']]), 0, 0.5 * H, W, 0.22 * H, [[0, 70], [8, 40], [15, 55], [24, 20], [33, 50], [41, 35], [50, 60], [58, 30], [66, 52], [75, 18], [84, 45], [92, 32], [100, 50], [100, 100], [0, 100]]);
+    shape(2, '#231a36', 0, 0.58 * H, W, 0.14 * H, [[0, 40], [10, 70], [20, 30], [30, 65], [38, 50], [48, 80], [60, 45], [70, 75], [80, 35], [90, 60], [100, 25], [100, 100], [0, 100]]);
+    shape(3, down(0.72 * H, H, [[0, '#e9906a'], [0.3, '#8a4e74'], [0.7, '#2b2140'], [1, '#120e1f']]), 0, 0.72 * H, W, 0.28 * H, [[0, 0], [100, 0], [100, 100], [0, 100]]);
+    shape(4, '#07060c', 0, 0.5 * H, 0.3 * W, 0.5 * H, [[0, 0], [6, 18], [4, 18], [10, 34], [7, 34], [14, 50], [18, 38], [16, 38], [22, 54], [20, 54], [28, 72], [40, 80], [60, 88], [100, 100], [0, 100]]);
+    shape(4, '#07060c', 0.78 * W, 0.66 * H, 0.22 * W, 0.34 * H, [[100, 0], [88, 24], [91, 24], [80, 46], [84, 46], [70, 70], [40, 86], [0, 100], [100, 100]]);
+    const px = pen.getImageData(0, 0, W, H).data;
+    const count = W * H;
+    // Which part of the scene a cell is in: 0 sky, 1 far and 2 near
+    // mountains, 3 the lake, 4 the trees.
+    const parts = document.createElement('canvas');
+    parts.width = W;
+    parts.height = H;
+    const ink = parts.getContext('2d', { willReadFrequently: true });
+    ink.fillStyle = 'rgb(0, 0, 0)';
+    ink.fillRect(0, 0, W, H);
+    outlines.forEach(([part, x, y, width, height, points]) => {
+      ink.fillStyle = 'rgb(' + part * 60 + ', 0, 0)';
+      ink.beginPath();
+      points.forEach(([px1, py1], i) => { const to = [x + (width * px1) / 100, y + (height * py1) / 100]; if (i) ink.lineTo(to[0], to[1]); else ink.moveTo(to[0], to[1]); });
+      ink.fill();
+    });
+    const marks = ink.getImageData(0, 0, W, H).data;
+    const region = new Uint8Array(count);
+    for (let i = 0; i < count; i += 1) region[i] = Math.round(marks[i * 4] / 60);
+    const light = new Float32Array(count), near = new Float32Array(count), sunAt = new Float32Array(count), glitter = new Float32Array(count);
+    for (let i = 0; i < count; i += 1) light[i] = (0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]) / 255;
+    const edge = new Float32Array(count);
+    for (let y = 0, i = 0; y < H; y += 1) {
+      for (let x = 0; x < W; x += 1, i += 1) {
+        const step = (x + 1 < W ? Math.abs(light[i + 1] - light[i]) : 0) + (y + 1 < H ? Math.abs(light[i + W] - light[i]) : 0);
+        edge[i] = Math.min(1, Math.max(0, step - 0.03) * 12);
+        sunAt[i] = Math.hypot(x - sx, y - sy) / reach;
+        const ly = (y / H - 0.72) / 0.28, lx = (x / W - 0.62) / 0.07;
+        glitter[i] = ly >= 0 ? Math.max(0, 1 - Math.hypot(lx, ly / 0.7)) : 0;
+      }
+    }
+    // Compression spreads what an edge does over the cells around it.
+    const R = 4;
+    const across = new Float32Array(count);
+    for (let y = 0; y < H; y += 1) {
+      let sum = 0;
+      for (let x = -R; x < W; x += 1) {
+        if (x + R < W) sum += edge[y * W + x + R];
+        if (x - R - 1 >= 0) sum -= edge[y * W + x - R - 1];
+        if (x >= 0) across[y * W + x] = sum;
+      }
+    }
+    for (let x = 0; x < W; x += 1) {
+      let sum = 0;
+      for (let y = -R; y < H; y += 1) {
+        if (y + R < H) sum += across[(y + R) * W + x];
+        if (y - R - 1 >= 0) sum -= across[(y - R - 1) * W + x];
+        if (y >= 0) near[y * W + x] = Math.min(1, sum / 9);
+      }
+    }
+    return Object.assign(kept, { light, near, sunAt, glitter, region });
+  }
+
+  levels(d, seed, W, H) {
+    const kept = (globalThis.theiaDifferenceLevels ??= {});
+    const key = d.join() + ':' + seed;
+    if (kept[key]) return kept[key];
+    const { light, near, sunAt, glitter, region } = this.land(W, H);
+    const hash = (x, y, k) => {
+      let v = Math.imul(x + 1, 374761393) + Math.imul(y + 1, 668265263) + Math.imul(k + 1, 1274126177);
+      v = Math.imul(v ^ (v >>> 13), 1274126177);
+      return ((v ^ (v >>> 16)) >>> 0) / 4294967296;
+    };
+    // Noise in soft blots, size cells wide.
+    const soft = (x, y, size, k) => {
+      const gx = Math.floor(x / size), gy = Math.floor(y / size);
+      let fx = x / size - gx, fy = y / size - gy;
+      fx = fx * fx * (3 - 2 * fx);
+      fy = fy * fy * (3 - 2 * fy);
+      const upper = hash(gx, gy, k) * (1 - fx) + hash(gx + 1, gy, k) * fx;
+      const lower = hash(gx, gy + 1, k) * (1 - fx) + hash(gx + 1, gy + 1, k) * fx;
+      return upper * (1 - fy) + lower * fy;
+    };
+    const look = d[0];
+    const count = W * H;
+    const score = new Float32Array(count);
+    // Where compression hurts: hardly in the smooth sky, most in what has
+    // detail, and nowhere near black, where stray light hides it.
+    const texture = [0.13, 0.7, 0.55, 0.85, 0.1];
+    let least = Infinity, most = -Infinity;
+    for (let y = 0, i = 0; y < H; y += 1) {
+      for (let x = 0; x < W; x += 1, i += 1) {
+        const part = region[i];
+        const fine = hash(x, y, seed);
+        const blot = part === 3 ? soft(x, y * 3, 9, seed + 7) : soft(x, y, 5, seed + 7);
+        const patch = soft(x, y, 26, seed + 23);
+        const grain = 2.6 * Math.pow(0.3 * fine + 0.42 * blot + 0.28 * patch, 2.4);
+        const seen = Math.min(1, light[i] * 4.5);
+        let v;
+        if (look === 'grain') v = seen * texture[part] * grain + Math.pow(near[i], 1.4) * fine * (0.12 + 0.75 * blot + 0.3 * patch) * (part === 4 ? 0.45 : 0.95);
+        else if (look === 'gain') v = Math.exp(-Math.pow((sunAt[i] - 0.05) / 0.016, 2)) * (0.3 + 0.7 * blot) * (part === 0 ? 1 : 0.2) + glitter[i] * 0.8 * blot + near[i] * 0.42 * fine + 0.24 * seen * grain;
+        else if (look === 'bright') v = (part === 0 ? 1.2 * Math.exp(-Math.pow(sunAt[i] / 0.05, 2)) : 0) + 0.8 * glitter[i] + 0.05 * grain;
+        else if (look === 'light') v = light[i] * 0.9 + (part === 0 ? Math.exp(-Math.pow(sunAt[i] / 0.12, 2)) : 0) + 0.6 * glitter[i] + 0.06 * grain;
+        else v = seen * (0.55 - Math.abs(light[i] - (d[5] === '2.9' ? 0.52 : d[5] === '2.1' ? 0.36 : 0.62))) + 0.07 * grain + 0.05 * patch;
+        score[i] = v;
+        if (v < least) least = v;
+        if (v > most) most = v;
+      }
+    }
+    // Where to cut, so that each color takes its share.
+    const bins = 65536;
+    const tally = new Uint32Array(bins);
+    const k = (bins - 1) / (most - least);
+    for (let i = 0; i < count; i += 1) tally[((score[i] - least) * k) | 0] += 1;
+    const cuts = [];
+    let over = 0, bin = bins - 1;
+    for (const share of [d[4], d[4] + d[3], d[4] + d[3] + d[2], d[4] + d[3] + d[2] + d[1]]) {
+      const goal = (share / 100) * count;
+      while (bin >= 0 && over + tally[bin] <= goal) { over += tally[bin]; bin -= 1; }
+      cuts.push(bin);
+    }
+    const levels = new Uint8Array(count);
+    for (let i = 0; i < count; i += 1) {
+      const at = ((score[i] - least) * k) | 0;
+      levels[i] = at > cuts[0] ? 4 : at > cuts[1] ? 3 : at > cuts[2] ? 2 : at > cuts[3] ? 1 : 0;
+    }
+    kept[key] = levels;
+    return levels;
+  }
+}
+</script>
+</body>
+</html>

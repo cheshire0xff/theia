@@ -21,8 +21,8 @@ pub const HEIGHT: f32 = 56.0;
 const MARGINS: [i8; 2] = [8, 12];
 /// Below this width, in points, the tabs show only their icons and the
 /// output only its dot. It is the bar's, without its margins, so that
-/// happens in a window below 920 points.
-pub const NARROW: f32 = 900.0;
+/// happens in a window below 930 points.
+pub const NARROW: f32 = 910.0;
 /// Between the bar's controls, and between its two sides.
 pub const GAP: f32 = 8.0;
 /// An icon button's width.

@@ -12,6 +12,7 @@ use egui::{
 };
 
 use super::controls::{self, SwitchSize};
+use super::difference::{self, Readouts};
 use super::strip::Strip;
 use super::tools::explorer_label;
 use super::top_bar::{self, BUTTON, Bar, GAP as BAR_GAP, Tab, Under};
@@ -21,10 +22,15 @@ use crate::icons::Icon;
 use crate::session::{CompareTab, Session};
 use crate::theme::{self, Accent, tone};
 use crate::viewport::{Area, KEY_STEP, Viewport, WHEEL_STEP};
-use crate::widgets::{self, Choice};
+use crate::widgets::{self, Choice, OUTLINED_HEIGHT};
 
 /// The bar above each image, in points.
-const BAR: f32 = 36.0;
+pub(super) const BAR: f32 = 36.0;
+/// An image's letter and gear in it, with the gaps beside its name.
+const AROUND: f32 = 2.0 * 28.0 + 2.0 * 2.0;
+/// The least an image's name takes there, and all three of them.
+const LEAST_NAME: f32 = 40.0;
+pub(super) const LEAST_ITEM: f32 = AROUND + LEAST_NAME;
 /// Between the grid's and the columns' tiles.
 const GAP: f32 = 2.0;
 /// Panes narrower than this name images by the end of the file name.
@@ -118,6 +124,9 @@ fn keys(ctx: &Context, frame: &mut Frame<'_>, comparison: &mut Comparison) {
     if pressed(Key::Space) {
         comparison.flip(1);
     }
+    if pressed(Key::D) {
+        difference::toggle(frame, comparison);
+    }
     let session = &mut *frame.session;
     if pressed(Key::I) {
         session.compare_details_open = !session.compare_details_open;
@@ -204,31 +213,82 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
     }
 }
 
+/// How much of the bar's controls fits.
+#[derive(Clone, Copy, Debug)]
+struct BarFit {
+    /// The groups stand apart, and the zoom button has its percent.
+    wide: bool,
+    switch: SwitchSize,
+    /// "Diff" for "Difference".
+    short: bool,
+}
+
+/// What fits the window. As in the image view, only the window's width
+/// decides, and whether the strip is `folded` and leaves the bar Difference,
+/// the layouts and the count, so nothing else moves the controls. Where
+/// there is no room for it all beside the longest count, the groups move
+/// closer, and the zoom button's percent and "SDR, clipped" shorten; then
+/// HDR | SDR is one button; then Difference shortens.
+fn bar_fit(ui: &Ui, bar: Bar, folded: bool) -> BarFit {
+    let controls = |fit: BarFit, gap: f32| -> f32 {
+        let always = [
+            BUTTON,
+            controls::switch_width(ui, fit.switch, true),
+            controls::zoom_width(ui, fit.wide),
+        ];
+        let while_folded = [difference::button_width(ui, fit.short), layouts_width()];
+        let while_folded = while_folded.iter().filter(|_| folded);
+        always
+            .iter()
+            .chain(while_folded)
+            .map(|group| group + gap)
+            .sum()
+    };
+    let all = BarFit {
+        wide: true,
+        switch: SwitchSize::Full,
+        short: false,
+    };
+    let all_width = controls(all, 2.0 * BAR_GAP);
+    let count = widgets::text_width(ui, LONGEST_COUNT, &theme::text(theme::BODY));
+    let all_fits = if folded {
+        !bar.narrow && bar.room >= count + BAR_GAP + all_width
+    } else {
+        bar.room >= all_width
+    };
+    if all_fits {
+        return all;
+    }
+    let close = BarFit {
+        wide: false,
+        switch: SwitchSize::Short,
+        short: false,
+    };
+    let one_button = BarFit {
+        switch: SwitchSize::OneButton,
+        ..close
+    };
+    [close, one_button]
+        .into_iter()
+        .find(|fit| bar.room >= controls(*fit, BAR_GAP) - BAR_GAP)
+        .unwrap_or(BarFit {
+            short: true,
+            ..one_button
+        })
+}
+
 /// The bar's right side, laid out right to left from the gear: Details, HDR
-/// | SDR and the zoom button, then the layouts while the strip is folded.
-/// Where the window has no room for it all beside the longest count, the
-/// groups move closer, and the zoom button's percent and "SDR, clipped"
-/// shorten. As in the image view, only the window's width decides, and
-/// whether the strip is open and has the layouts, so nothing else moves the
-/// controls.
+/// | SDR and the zoom button, then Difference and the layouts while the strip
+/// is folded.
 fn bar_controls(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison, bar: Bar) {
     let accent = frame.accent;
-    let wide_gap = 2.0 * BAR_GAP;
-    let groups = [
-        BUTTON,
-        controls::switch_width(ui, SwitchSize::Full, true),
-        controls::zoom_width(ui, true),
-    ];
-    let controls: f32 = groups.iter().map(|group| group + wide_gap).sum();
     let folded = !frame.library.compare_strip_open;
-    let wide = if folded {
-        let layouts = widgets::joined_width(&[LAYOUT_WIDTH; 4]) + wide_gap;
-        let count = widgets::text_width(ui, LONGEST_COUNT, &theme::text(theme::BODY));
-        !bar.narrow && bar.room >= count + BAR_GAP + controls + layouts
-    } else {
-        bar.room >= controls
-    };
-    let next_group = |ui: &mut Ui| ui.add_space(if wide { wide_gap - BAR_GAP } else { 0.0 });
+    let BarFit {
+        wide,
+        switch,
+        short,
+    } = bar_fit(ui, bar, folded);
+    let next_group = |ui: &mut Ui| ui.add_space(if wide { BAR_GAP } else { 0.0 });
 
     next_group(ui);
     let open = &mut frame.session.compare_details_open;
@@ -237,12 +297,7 @@ fn bar_controls(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison,
     }
 
     next_group(ui);
-    let size = if wide {
-        SwitchSize::Full
-    } else {
-        SwitchSize::Short
-    };
-    controls::output_switch(ui, frame, size, "them");
+    controls::output_switch(ui, frame, switch, "them");
 
     next_group(ui);
     let placed = comparison.last_pane.zip(comparison.placed_canvas());
@@ -251,17 +306,26 @@ fn bar_controls(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison,
 
     if folded {
         next_group(ui);
-        layout_choice(ui, accent, comparison);
+        let size = vec2(difference::button_width(ui, short), OUTLINED_HEIGHT);
+        difference::button(ui, frame, comparison, short, size);
+
+        next_group(ui);
+        layout_choice(ui, accent, OUTLINED_HEIGHT, comparison);
     }
 }
 
 /// A layout's button.
 const LAYOUT_WIDTH: f32 = 38.0;
 
+/// The width of [`layout_choice`].
+pub(super) fn layouts_width() -> f32 {
+    widgets::joined_width(&[LAYOUT_WIDTH; 4])
+}
+
 /// Split, Side by side and Grid, then Flip, as icons in one group. The lit
 /// one is what shows: Flip while flipping. A layout needing more candidates
 /// than there are can't be picked.
-pub(super) fn layout_choice(ui: &mut Ui, accent: Accent, comparison: &mut Comparison) {
+pub(super) fn layout_choice(ui: &mut Ui, accent: Accent, height: f32, comparison: &mut Comparison) {
     let count = comparison.candidates().len();
     let shown = comparison.layout_shown();
     let choice = |tooltip, usable| Choice {
@@ -298,10 +362,11 @@ pub(super) fn layout_choice(ui: &mut Ui, accent: Accent, comparison: &mut Compar
     } else {
         Layout::ALL.iter().position(|layout| *layout == shown)
     };
-    let picked = widgets::joined(ui, accent, &choices, lit, |ui, index, rect, color| {
+    let paint = |ui: &Ui, index: usize, rect: Rect, color: Color32| {
         let icon = Rect::from_center_size(rect.center(), Vec2::splat(20.0));
         icons[index].paint(ui, icon, color);
-    });
+    };
+    let picked = widgets::joined(ui, accent, height, &choices, lit, paint);
     let Some(picked) = picked else {
         return;
     };
@@ -427,10 +492,11 @@ fn stage(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) -> Opt
     let mut anchor = None;
     match arrangement {
         Arrangement::Tiles { .. } => {
+            let wide = cells[0].width();
+            let bars = Bars::new(ui, frame, comparison, wide, wide - BUTTONS_IN - TEXT_IN);
             for (cell, index) in cells.iter().zip(&on_screen) {
-                let short = cell.width() < FULL_NAME_MIN_WIDTH;
                 let bar = bar_of(*cell);
-                let gear = pane_bar(ui, frame, comparison, bar, *index, Chooser::Pane, short);
+                let gear = pane_bar(ui, frame, comparison, bar, *index, Chooser::Pane, bars);
                 if gear {
                     anchor = Some(Anchor {
                         pane: *cell,
@@ -458,15 +524,15 @@ fn stage(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) -> Opt
         }
         Arrangement::Flip => {
             if let Some(shown) = comparison.flipped() {
-                let bar = bar_of(rect);
-                let short = rect.width() < FULL_NAME_MIN_WIDTH;
-                if pane_bar(ui, frame, comparison, bar, shown, Chooser::Flip, short) {
+                let bar = flip_hint(ui, comparison, bar_of(rect));
+                let room = bar.width() - BUTTONS_IN - TEXT_IN;
+                let bars = Bars::new(ui, frame, comparison, rect.width(), room);
+                if pane_bar(ui, frame, comparison, bar, shown, Chooser::Flip, bars) {
                     anchor = Some(Anchor {
                         pane: rect,
                         right: false,
                     });
                 }
-                flip_hint(ui, comparison, bar);
             }
         }
     }
@@ -593,10 +659,12 @@ fn stage(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) -> Opt
             Some(Current::Ready(loaded)) => {
                 let size = [loaded.image.width, loaded.image.height];
                 if let Some(canvas) = canvas {
+                    let map = difference::map_shown(frame, comparison, *index);
                     frame.panes.push(PaneDraw {
                         path: path.clone(),
                         placement: comparison.placement(*index, size, physical(*area), canvas),
                         clip: physical(clip),
+                        map,
                     });
                 }
             }
@@ -809,9 +877,36 @@ fn empty_cell(ui: &mut Ui, frame: &mut Frame<'_>, cell: Rect) {
     }
 }
 
+/// How the bars above the images name them and show Difference this frame.
+#[derive(Clone, Copy, Debug)]
+struct Bars {
+    /// By the end of the file name.
+    short: bool,
+    readouts: Readouts,
+}
+
+impl Bars {
+    /// For panes this `wide`, each with `room` in its bar for the image's
+    /// letter, name, gear and readout.
+    fn new(ui: &Ui, frame: &Frame<'_>, comparison: &Comparison, wide: f32, room: f32) -> Self {
+        let short = wide < FULL_NAME_MIN_WIDTH;
+        let item = |index| AROUND + menu_width(ui, comparison, index, short, f32::INFINITY);
+        Self {
+            short,
+            readouts: Readouts::new(ui, frame, comparison, room, item),
+        }
+    }
+}
+
+/// Between a bar's sides and what it shows: buttons, which have a margin of
+/// their own, and text.
+const BUTTONS_IN: f32 = 6.0;
+const TEXT_IN: f32 = 12.0;
+
 /// The bar above a pane: the image's letter, which picks it for the
-/// details, a drop-down of images, and the gear for its options. Returns
-/// whether its options box is open.
+/// details, a drop-down of images, and the gear for its options; at its
+/// right end the image's readout, while Difference is on. Returns whether
+/// its options box is open.
 fn pane_bar(
     ui: &mut Ui,
     frame: &Frame<'_>,
@@ -819,18 +914,22 @@ fn pane_bar(
     bar: Rect,
     index: usize,
     chooser: Chooser,
-    short: bool,
+    bars: Bars,
 ) -> bool {
-    let inner = bar.shrink2(vec2(6.0, 0.0));
+    let inner = bar.shrink2(vec2(BUTTONS_IN, 0.0));
+    let at = pos2(bar.right() - TEXT_IN, bar.center().y);
+    let readouts = bars.readouts;
+    let readout = readouts.show(ui, frame, comparison, index, at, Align2::RIGHT_CENTER);
+    let end = readout.map_or(inner.right(), |readout| readout.left() - difference::GAP);
     let mut child = ui.new_child(
         UiBuilder::new()
             .max_rect(inner)
             .layout(EguiLayout::left_to_right(Align::Center)),
     );
     child.spacing_mut().item_spacing.x = 2.0;
-    let menu_room = (inner.width() - 2.0 * 28.0 - 4.0).max(40.0);
+    let menu_room = (end - inner.left() - AROUND).max(LEAST_NAME);
     bar_item(
-        &mut child, frame, comparison, index, chooser, short, menu_room,
+        &mut child, frame, comparison, index, chooser, bars.short, menu_room,
     )
 }
 
@@ -889,21 +988,30 @@ fn bar_item(
 }
 
 /// The split's one bar: the left side's letter, drop-down and gear at the
-/// left, Swap between, and the right side's at the right. Returns the side
-/// whose options box is open.
+/// left, Swap between, and the right side's at the right. The sides'
+/// readouts are beside Swap. Returns the side whose options box is open.
 fn split_bar(
     ui: &mut Ui,
     frame: &Frame<'_>,
     comparison: &mut Comparison,
     bar: Rect,
 ) -> Option<usize> {
-    let inner = bar.shrink2(vec2(6.0, 0.0));
+    let inner = bar.shrink2(vec2(BUTTONS_IN, 0.0));
     let half = (inner.width() - 32.0) / 2.0 - 8.0;
-    let short = bar.width() / 2.0 < FULL_NAME_MIN_WIDTH;
-    let menu_room = (half - 2.0 * 28.0 - 4.0).max(40.0);
+    // From the bar's middle to the readouts, past half of Swap.
+    let middle = 16.0 + 10.0;
+    let wide = bar.width() / 2.0;
+    let room = wide - BUTTONS_IN - middle;
+    let Bars { short, readouts } = Bars::new(ui, frame, comparison, wide, room);
     let [left, right] = comparison.sides();
     let mut open = None;
 
+    let at = inner.center() - vec2(middle, 0.0);
+    let readout = readouts.show(ui, frame, comparison, left, at, Align2::RIGHT_CENTER);
+    let end = readout.map_or(inner.left() + half, |readout| {
+        readout.left() - difference::GAP
+    });
+    let menu_room = (end - inner.left() - AROUND).max(LEAST_NAME);
     let mut left_ui = ui.new_child(
         UiBuilder::new()
             .max_rect(Rect::from_min_size(inner.min, vec2(half, inner.height())))
@@ -940,7 +1048,13 @@ fn split_bar(
     }
 
     // The right side's item, measured first so it ends at the bar's end.
-    let right_width = 28.0 + 2.0 + menu_width(ui, comparison, right, short, menu_room) + 2.0 + 28.0;
+    let at = inner.center() + vec2(middle, 0.0);
+    let readout = readouts.show(ui, frame, comparison, right, at, Align2::LEFT_CENTER);
+    let start = readout.map_or(inner.right() - half, |readout| {
+        readout.right() + difference::GAP
+    });
+    let menu_room = (inner.right() - start - AROUND).max(LEAST_NAME);
+    let right_width = AROUND + menu_width(ui, comparison, right, short, menu_room);
     let mut right_ui = ui.new_child(
         UiBuilder::new()
             .max_rect(Rect::from_min_max(
@@ -966,29 +1080,40 @@ fn split_bar(
     open
 }
 
-/// While flipping, what Space shows next, at the bar's right end.
-fn flip_hint(ui: &Ui, comparison: &Comparison, bar: Rect) {
+/// While flipping, what Space shows next, at the bar's right end. Returns
+/// what is left of the bar beside it, which is the same for every image.
+fn flip_hint(ui: &Ui, comparison: &Comparison, bar: Rect) -> Rect {
     let Some(next) = comparison.next_flipped() else {
-        return;
+        return bar;
     };
-    let text = format!(
-        "Space shows {} · Shift+Space the previous · Esc returns",
-        letter(next)
-    );
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text, theme::text(theme::SMALL), tone::MUTED);
-    // Only where it leaves the drop-down room.
-    if galley.size().x < bar.width() / 2.0 - 12.0 {
-        ui.painter().galley(
-            pos2(
-                bar.right() - 12.0 - galley.size().x,
-                bar.center().y - galley.size().y / 2.0,
-            ),
-            galley,
-            tone::MUTED,
+    let galley = |next| {
+        let text = format!(
+            "Space shows {} · Shift+Space the previous · Esc returns",
+            letter(next)
         );
+        ui.painter()
+            .layout_no_wrap(text, theme::text(theme::SMALL), tone::MUTED)
+    };
+    let widest = comparison
+        .on_screen()
+        .into_iter()
+        .map(|index| galley(index).size().x)
+        .fold(0.0, f32::max);
+    // Only where it leaves the drop-down room.
+    if widest >= bar.width() / 2.0 - TEXT_IN {
+        return bar;
     }
+    let galley = galley(next);
+    ui.painter().galley(
+        pos2(
+            bar.right() - TEXT_IN - galley.size().x,
+            bar.center().y - galley.size().y / 2.0,
+        ),
+        galley,
+        tone::MUTED,
+    );
+    // A readout stays 24 points clear of the hint.
+    Rect::from_min_max(bar.min, pos2(bar.right() - widest - 24.0, bar.bottom()))
 }
 
 /// An image's letter, which picks it for the details: a 20 px disc,
@@ -1099,7 +1224,7 @@ fn image_menu(
 }
 
 /// A drop-down's row: the image's letter and full name.
-fn menu_row(
+pub(super) fn menu_row(
     ui: &mut Ui,
     accent: Accent,
     comparison: &Comparison,
@@ -1139,7 +1264,7 @@ fn menu_row(
 /// Returns whether it is open.
 fn gear(ui: &mut Ui, accent: Accent, comparison: &mut Comparison, index: usize) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-    let response = response.on_hover_text("Options: file, label and alignment");
+    let response = response.on_hover_text("Options: file, original, label and alignment");
     if response.clicked() {
         comparison.options = if comparison.options == Some(index) {
             None
@@ -1167,8 +1292,8 @@ fn gear(ui: &mut Ui, accent: Accent, comparison: &mut Comparison, index: usize) 
 }
 
 /// An image's options, in a box under its bar, like ICAT's: where the
-/// file is, its label, and scale and position to line it up with the
-/// others.
+/// file is, which image is the original, its label, and scale and position
+/// to line it up with the others.
 fn options_box(
     ctx: &Context,
     accent: Accent,
@@ -1206,6 +1331,8 @@ fn options_box(
                     close = options_heading(ui, index, &file_name);
                     ui.add_space(12.0);
                     file_section(ui, accent, actions, &comparison.images[index].path);
+                    ui.add_space(12.0);
+                    difference::original_field(ui, accent, comparison, index);
                     ui.add_space(12.0);
                     label_field(ui, accent, comparison, index, &file_name);
                     ui.add_space(12.0);
@@ -1422,7 +1549,7 @@ fn number_field(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -1433,10 +1560,12 @@ mod tests {
     use theia_core::color::{ColorDescription, ColorOrigin, SdrHighlights, Viewing};
 
     use super::*;
+    use crate::difference::Maps;
     use crate::library::Library;
     use crate::loader::LoadedImage;
     use crate::session::{Page, Session};
-    use crate::views::{Compared, Stats};
+    use crate::thumbs::Facts;
+    use crate::views::{Compared, Stats, Thumb, ThumbDraw};
 
     /// A small gray image of a size, named `name`.
     fn image(name: &str, size: [u32; 2], gray: u8) -> LoadedImage {
@@ -1456,11 +1585,18 @@ mod tests {
         }
     }
 
-    struct Harness {
-        ctx: egui::Context,
-        session: Session,
-        images: Vec<LoadedImage>,
-        panes: Vec<PaneDraw>,
+    pub struct Harness {
+        pub ctx: egui::Context,
+        pub session: Session,
+        /// With the strip folded, as it has its own tests.
+        pub library: Library,
+        pub images: Vec<LoadedImage>,
+        pub maps: Maps,
+        pub width: f32,
+        pub fullscreen: bool,
+        pub panes: Vec<PaneDraw>,
+        /// The strip's previews.
+        pub previews: Vec<ThumbDraw>,
         /// The last frame's actions, shapes and copied text.
         actions: Vec<Action>,
         shapes: Vec<egui::epaint::ClippedShape>,
@@ -1475,11 +1611,11 @@ mod tests {
             Self::of(&paths)
         }
 
-        fn of(paths: &[String]) -> Self {
+        pub fn of(paths: &[String]) -> Self {
             let images: Vec<LoadedImage> = paths
                 .iter()
                 .enumerate()
-                .map(|(index, path)| image(path, [400, 200], 40 * index as u8))
+                .map(|(index, path)| image(path, [400, 200], 30 * index as u8))
                 .collect();
             let mut session = Session::new(Viewing::default());
             session.files = images
@@ -1496,36 +1632,48 @@ mod tests {
             Self {
                 ctx,
                 session,
+                library: Library {
+                    compare_strip_open: false,
+                    ..Library::default()
+                },
                 images,
+                maps: Maps::default(),
+                width: 1200.0,
+                fullscreen: false,
                 panes: Vec::new(),
+                previews: Vec::new(),
                 actions: Vec::new(),
                 shapes: Vec::new(),
                 copied: Vec::new(),
             }
         }
 
-        /// Click the middle of the text drawn last frame.
-        fn click_text(&mut self, text: &str) {
-            let at = self
-                .shapes
+        /// The texts drawn last frame, and where.
+        pub fn texts(&self) -> Vec<(String, Rect)> {
+            self.shapes
                 .iter()
-                .find_map(|clipped| match &clipped.shape {
-                    egui::Shape::Text(shape) if shape.galley.text() == text => {
-                        Some(Rect::from_min_size(shape.pos, shape.galley.size()).center())
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(shape) => {
+                        let rect = Rect::from_min_size(shape.pos, shape.galley.size());
+                        Some((shape.galley.text().to_owned(), rect))
                     }
                     _ => None,
                 })
-                .unwrap_or_else(|| {
-                    let texts: Vec<String> = self
-                        .shapes
-                        .iter()
-                        .filter_map(|clipped| match &clipped.shape {
-                            egui::Shape::Text(shape) => Some(shape.galley.text().to_owned()),
-                            _ => None,
-                        })
-                        .collect();
-                    panic!("“{text}” is on screen: {texts:?}")
-                });
+                .collect()
+        }
+
+        /// Where a text was drawn last frame.
+        pub fn find(&self, text: &str) -> Rect {
+            let texts = self.texts();
+            let found = texts.iter().find(|(shown, _)| shown == text);
+            found
+                .unwrap_or_else(|| panic!("“{text}” is on screen: {texts:?}"))
+                .1
+        }
+
+        /// Click the middle of the text drawn last frame.
+        pub fn click_text(&mut self, text: &str) {
+            let at = self.find(text).center();
             self.run(vec![Event::PointerMoved(at)]);
             self.run(vec![Event::PointerButton {
                 pos: at,
@@ -1541,26 +1689,38 @@ mod tests {
             }]);
         }
 
-        fn comparison(&mut self) -> &mut Comparison {
+        pub fn comparison(&mut self) -> &mut Comparison {
             self.session.comparison.as_mut().unwrap()
         }
 
-        fn run(&mut self, events: Vec<Event>) {
+        pub fn run(&mut self, events: Vec<Event>) {
             let images = &self.images;
+            let maps = &self.maps;
+            let fullscreen = self.fullscreen;
+            let size = vec2(self.width, 700.0);
             let input = RawInput {
-                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1200.0, 700.0))),
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), size)),
                 events,
                 ..RawInput::default()
             };
             let mut panes = Vec::new();
+            let mut previews = Vec::new();
             let mut actions = Vec::new();
             let session = &mut self.session;
-            // Without the strip's row, which has its own tests.
-            let mut library = Library {
-                compare_strip_open: false,
-                ..Library::default()
+            let library = &mut self.library;
+            let thumb = Thumb::Ready {
+                facts: Facts {
+                    size: [400, 200],
+                    peak: 203.0,
+                    relative: true,
+                    hdr_file: false,
+                },
+                drawable: true,
             };
-            let thumbs = HashMap::new();
+            let thumbs: HashMap<PathBuf, Thumb> = images
+                .iter()
+                .map(|loaded| (loaded.image.path.clone(), thumb.clone()))
+                .collect();
             let mut output = self.ctx.run_ui(input, |ui| {
                 let compared: HashMap<PathBuf, Compared<'_>> = images
                     .iter()
@@ -1576,16 +1736,20 @@ mod tests {
                     .collect();
                 let mut frame = Frame {
                     compared,
-                    ..Frame::test(&mut *session, &mut library, &thumbs)
+                    maps,
+                    fullscreen,
+                    ..Frame::test(&mut *session, &mut *library, &thumbs)
                 };
                 crate::views::show(ui, &mut frame);
                 panes = std::mem::take(&mut frame.panes);
+                previews = std::mem::take(&mut frame.thumb_draws);
                 actions = std::mem::take(&mut frame.actions);
             });
             // The frame's texture updates are not drawn; epaint checks they
             // are handled.
             output.textures_delta.clear();
             self.panes = panes;
+            self.previews = previews;
             self.actions = actions;
             self.shapes = output.shapes;
             self.copied = output
@@ -1600,7 +1764,7 @@ mod tests {
         }
     }
 
-    fn key(key: Key, modifiers: Modifiers) -> Event {
+    pub fn key(key: Key, modifiers: Modifiers) -> Event {
         Event::Key {
             key,
             physical_key: None,

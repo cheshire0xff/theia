@@ -605,6 +605,228 @@
       "x": 11152,
       "y": 20700
     },
+    "Difference.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "Compare: Difference is off, and the pictures are as before. Its button (D) stands beside the layouts",
+      "w": 1440,
+      "x": 0,
+      "y": 22200
+    },
+    "DifferenceSplitOn.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "Difference on: the original stays a picture, and the copy turns into its map. The number says how much of it is clearly different",
+      "w": 1440,
+      "x": 1520,
+      "y": 22200
+    },
+    "DifferenceSplitNumber.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "Pointing at the number explains the colors. Nothing is written on the map itself",
+      "w": 1440,
+      "x": 3040,
+      "y": 22200
+    },
+    "DifferenceSplitCloseOn.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "At 1:1, by the water: each square of color is 3 by 3 pixels",
+      "w": 1440,
+      "x": 4560,
+      "y": 22200
+    },
+    "DifferenceSplitCloseOff.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "Off again: the pictures, at the same zoom and spot, to see whether you would have noticed",
+      "w": 1440,
+      "x": 6080,
+      "y": 22200
+    },
+    "DifferenceGridOn.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "Four images. The Inspect tab has a Difference section for the picked image, above Pixel",
+      "w": 1440,
+      "x": 7600,
+      "y": 22200
+    },
+    "DifferenceSplitSdr.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "An SDR copy of an HDR original: it works, but everything brighter than SDR white differs, and the section says so",
+      "w": 1440,
+      "x": 9120,
+      "y": 22200
+    },
+    "DifferenceSideLong.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "Side by side, with long names: only the short form fits. The 1000-nit copy differs in the highlights and nowhere else",
+      "w": 1440,
+      "x": 0,
+      "y": 23220
+    },
+    "DifferenceSplitLast.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "Two copies in Split, while the original, C, is off screen: both are maps, and the numbers name it",
+      "w": 1440,
+      "x": 1520,
+      "y": 23220
+    },
+    "DifferenceFlipCopy.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "Flip: a copy comes up as its map, with its number",
+      "w": 1440,
+      "x": 3040,
+      "y": 23220
+    },
+    "DifferenceFlipOriginal.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "Flip: the original comes up as the picture, and says Original",
+      "w": 1440,
+      "x": 4560,
+      "y": 23220
+    },
+    "DifferenceOriginalChoose.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "Which image is the original: no JPEG XR here, so it is A. The gear of any image has Original: Use this image",
+      "w": 1440,
+      "x": 6080,
+      "y": 23220
+    },
+    "DifferenceOriginalChosen.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "After the click: C is the original, and the others are measured against it. Reset goes back to A",
+      "w": 1440,
+      "x": 7600,
+      "y": 23220
+    },
+    "DifferenceOriginalList.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "The details choose it too, as the original may be off screen: from C, with a list of all the images",
+      "w": 1440,
+      "x": 9120,
+      "y": 23220
+    },
+    "DifferenceOtherSizes.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "Two sizes: the button is faint, and its tooltip says why",
+      "w": 1440,
+      "x": 0,
+      "y": 24240
+    },
+    "DifferenceOddSize.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "One odd size among four: that image stays a picture and says so. The others are measured",
+      "w": 1440,
+      "x": 1520,
+      "y": 24240
+    },
+    "DifferenceOneImage.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "One image: nothing to compare it with",
+      "w": 1440,
+      "x": 3040,
+      "y": 24240
+    },
+    "DifferenceMeasuring.dc.html": {
+      "h": 900,
+      "is_interactive": true,
+      "title": "Four large images take a moment: each picture stays until its map is ready, so gray always means no difference",
+      "w": 1440,
+      "x": 4560,
+      "y": 24240
+    },
+    "DifferenceFullScreen.dc.html": {
+      "h": 810,
+      "is_interactive": true,
+      "title": "Full screen: Original and the number above the images tell that it is on",
+      "w": 1440,
+      "x": 6080,
+      "y": 24240
+    },
+    "DifferenceNarrowGrid.dc.html": {
+      "h": 480,
+      "is_interactive": true,
+      "title": "768 points, four images: the short form above each",
+      "w": 768,
+      "x": 7600,
+      "y": 24240
+    },
+    "DifferenceNarrowest.dc.html": {
+      "h": 480,
+      "is_interactive": true,
+      "title": "720 points, the narrowest window: the button says Diff",
+      "w": 720,
+      "x": 8448,
+      "y": 24240
+    },
+    "DifferenceAboveImage.dc.html": {
+      "h": 560,
+      "title": "What can stand above an image, at the right end of its bar",
+      "w": 1152,
+      "x": 0,
+      "y": 25260
+    },
+    "DifferenceColors.dc.html": {
+      "h": 1270,
+      "title": "The order of the colors: orange before yellow is approved, the other was not chosen",
+      "w": 1440,
+      "x": 1232,
+      "y": 25260
+    },
+    "DifferenceSectionStates.dc.html": {
+      "h": 640,
+      "is_interactive": true,
+      "title": "The Difference section in each state",
+      "w": 1440,
+      "x": 2752,
+      "y": 25260
+    },
+    "DifferenceSection.dc.html": {
+      "h": 200,
+      "is_interactive": true,
+      "title": "The section by itself, which the other boards use",
+      "w": 420,
+      "x": 4272,
+      "y": 25260
+    },
+    "DifferenceBarWidths.dc.html": {
+      "h": 910,
+      "is_interactive": true,
+      "title": "Between 1440 and 720 points: what gives way, step by step. Only the window's width decides",
+      "w": 1440,
+      "x": 4772,
+      "y": 25260
+    },
+    "DifferenceRow.dc.html": {
+      "h": 882,
+      "is_interactive": true,
+      "title": "In the strip's row: every copy's map and number, and what the colors mean. The button, the layouts, the previews and V work",
+      "w": 1440,
+      "x": 6292,
+      "y": 25260
+    },
+    "DifferenceRowStates.dc.html": {
+      "h": 1366,
+      "is_interactive": true,
+      "title": "The strip's row in each state: off, on, eight images, one of another size and one still being measured, and the narrowest window",
+      "w": 1440,
+      "x": 7812,
+      "y": 25260
+    },
     "Strip.dc.html": {
       "h": 882,
       "is_interactive": true,
@@ -771,6 +993,13 @@
       "kind": "title1",
       "maxW": 11872
     },
+    "difference": {
+      "x": 0,
+      "y": 21900,
+      "text": "Difference in Compare, approved on 2026-12-23: where a copy differs from its original, and how much",
+      "kind": "title1",
+      "maxW": 10560
+    },
     "strip": {
       "x": 0,
       "y": 27090,
@@ -847,6 +1076,34 @@
     "TopBarWidths.dc.html",
     "TopBarNarrow.dc.html",
     "TopBarNarrowest.dc.html",
+    "Difference.dc.html",
+    "DifferenceSplitOn.dc.html",
+    "DifferenceSplitNumber.dc.html",
+    "DifferenceSplitCloseOn.dc.html",
+    "DifferenceSplitCloseOff.dc.html",
+    "DifferenceGridOn.dc.html",
+    "DifferenceSplitSdr.dc.html",
+    "DifferenceSideLong.dc.html",
+    "DifferenceSplitLast.dc.html",
+    "DifferenceFlipCopy.dc.html",
+    "DifferenceFlipOriginal.dc.html",
+    "DifferenceOriginalChoose.dc.html",
+    "DifferenceOriginalChosen.dc.html",
+    "DifferenceOriginalList.dc.html",
+    "DifferenceOtherSizes.dc.html",
+    "DifferenceOddSize.dc.html",
+    "DifferenceOneImage.dc.html",
+    "DifferenceMeasuring.dc.html",
+    "DifferenceFullScreen.dc.html",
+    "DifferenceNarrowGrid.dc.html",
+    "DifferenceNarrowest.dc.html",
+    "DifferenceAboveImage.dc.html",
+    "DifferenceColors.dc.html",
+    "DifferenceSectionStates.dc.html",
+    "DifferenceSection.dc.html",
+    "DifferenceBarWidths.dc.html",
+    "DifferenceRow.dc.html",
+    "DifferenceRowStates.dc.html",
     "Strip.dc.html",
     "StripFolded.dc.html",
     "StripCompare.dc.html",

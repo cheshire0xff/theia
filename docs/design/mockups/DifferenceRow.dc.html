@@ -1,0 +1,855 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia, Difference in the row under the top bar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.cell:hover .pic{opacity:1!important}
+.cell:hover .cap{color:#ffffff!important}
+.flat:hover{color:#ffffff!important}
+@media (prefers-reduced-motion: reduce){.moves{transition:none!important}}
+</style>
+</helmet>
+<div style="width: {{w}}px; height: {{boardH}}px; overflow: hidden; background: #2a2a2a; color: #ffffff; font-family: 'Segoe UI', Inter, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column">
+<sc-if value="{{keys}}" hint-placeholder-val="{{true}}">
+<div style="height: 72px; flex: none; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; gap: 8px; white-space: nowrap">
+<button type="button" onClick="{{toggle}}" style="height: 44px; flex: none; box-sizing: border-box; padding: 0 14px 0 12px; border: 0; border-radius: 6px; background: #ffffff; color: #0b0b0b; font: inherit; font-weight: 600; display: flex; align-items: center; gap: 8px; cursor: pointer">V<span style="font-weight: 400">{{foldSays}}</span></button>
+<span style="width: 16px"></span>
+<button type="button" onClick="{{diff.pick}}" style="height: 44px; flex: none; box-sizing: border-box; padding: 0 14px 0 12px; border: 1px solid #6a6a6a; border-radius: 6px; background: transparent; color: #ffffff; font: inherit; font-weight: 600; display: flex; align-items: center; gap: 8px; cursor: pointer">D<span style="font-weight: 400">{{diffSays}}</span></button>
+<span style="width: 16px"></span>
+<button type="button" onClick="{{left}}" style="height: 44px; flex: none; box-sizing: border-box; padding: 0 14px 0 12px; border: 1px solid #6a6a6a; border-radius: 6px; background: transparent; color: #ffffff; font: inherit; font-weight: 600; display: flex; align-items: center; gap: 8px; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg>Left</button>
+<button type="button" onClick="{{right}}" style="height: 44px; flex: none; box-sizing: border-box; padding: 0 14px 0 12px; border: 1px solid #6a6a6a; border-radius: 6px; background: transparent; color: #ffffff; font: inherit; font-weight: 600; display: flex; align-items: center; gap: 8px; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg>Right</button>
+<span style="padding-left: 12px; color: #c4c4c4">{{keysSay}}</span>
+<span style="margin-left: auto; color: #c4c4c4">This row plays the keys. It is not part of Theia</span>
+</div>
+</sc-if>
+<div style="position: relative; width: {{w}}px; height: {{h}}px; flex: none; overflow: hidden; background: #0b0b0b">
+
+<header style="position: absolute; left: 0; right: 0; top: 0; height: 56px; background: #0b0b0b">
+<div style="position: absolute; left: 8px; top: 0; height: 56px; display: flex; align-items: center; gap: 8px">
+<nav aria-label="Views" style="height: 56px; display: flex">
+<sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+<button type="button" class="flat" onClick="{{t.pick}}" aria-label="{{t.name}}" aria-current="{{t.current}}" title="{{t.hint}}" style="position: relative; height: 56px; min-width: {{t.min}}px; padding: 0 {{t.pad}}px; border: 0; background: transparent; color: {{t.color}}; font: inherit; font-size: 15px; font-weight: {{t.weight}}; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer"><sc-if value="{{wide}}" hint-placeholder-val="{{true}}">{{t.name}}</sc-if><sc-if value="{{t.libraryIcon}}" hint-placeholder-val="{{false}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m22 11-1.296-1.296a2.4 2.4 0 0 0-3.408 0L11 16"></path><path d="M4 8a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2"></path><circle cx="13" cy="7" r="1" fill="currentColor"></circle><rect x="8" y="2" width="14" height="14" rx="2"></rect></svg></sc-if><sc-if value="{{t.imageIcon}}" hint-placeholder-val="{{false}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path></svg></sc-if><sc-if value="{{t.compareIcon}}" hint-placeholder-val="{{false}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M12 3v18"></path></svg></sc-if><sc-if value="{{t.badge}}" hint-placeholder-val="{{false}}"><span style="min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 6px; border-radius: 10px; background: #40acff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{count}}</span></sc-if><span aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 2px; background: {{t.line}}"></span></button>
+</sc-for>
+</nav>
+<sc-if value="{{viewing}}" hint-placeholder-val="{{true}}">
+<button type="button" class="flat" aria-label="Go to folder (Ctrl+P)" title="Go to folder (Ctrl+P)" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #c4c4c4"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1"></path><path d="m21 21-1.9-1.9"></path><circle cx="17" cy="17" r="3"></circle></svg></button>
+</sc-if>
+<sc-if value="{{inImage}}" hint-placeholder-val="{{true}}">
+<span title="{{path}}" style="flex: none; max-width: {{nameRoom}}px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600">{{name}}</span>
+<sc-if value="{{showSummary}}" hint-placeholder-val="{{true}}"><span style="flex: none; color: #c4c4c4; font-size: 13px; white-space: nowrap">{{summary}}</span></sc-if>
+</sc-if>
+<sc-if value="{{countShown}}" hint-placeholder-val="{{false}}">
+<button type="button" title="The images in this comparison" style="height: 34px; padding: 0; border: 0; background: transparent; color: #40acff; font: inherit; cursor: pointer; white-space: nowrap">{{count}} images</button>
+</sc-if>
+</div>
+
+<sc-if value="{{viewing}}" hint-placeholder-val="{{true}}">
+<div style="position: absolute; right: 12px; top: 0; height: 56px; display: flex; align-items: center; gap: {{groupGap}}px">
+<sc-if value="{{chipShown}}" hint-placeholder-val="{{false}}">
+<button type="button" title="Exposure +0.5 EV: reset it (E)" style="height: 28px; flex: none; box-sizing: border-box; padding: 0 8px 0 12px; border: 0; border-radius: 14px; background: rgba(64, 172, 255, 0.14); color: #40acff; font: inherit; font-weight: 600; display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap">+0.5 EV<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+</sc-if>
+<sc-if value="{{pagerInBar}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; align-items: center; flex: none">
+<button type="button" class="flat" onClick="{{left}}" aria-label="Previous image (Left)" title="Previous image (Left)" style="width: 36px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #c4c4c4"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m15 18-6-6 6-6"></path></svg></button>
+<sc-if value="{{pagerWords}}" hint-placeholder-val="{{true}}"><span title="The image's place in its folder" style="min-width: 76px; text-align: center; color: #c4c4c4; font-variant-numeric: tabular-nums; white-space: nowrap">{{position}}</span></sc-if>
+<button type="button" class="flat" onClick="{{right}}" aria-label="Next image (Right)" title="Next image (Right)" style="width: 36px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #c4c4c4"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 18 6-6-6-6"></path></svg></button>
+</div>
+</sc-if>
+<sc-if value="{{toolsInBar}}" hint-placeholder-val="{{false}}">
+<div role="group" aria-label="Layout" style="height: {{toolH}}px; box-sizing: border-box; display: flex; gap: 2px; padding: 1px; flex: none; border: 1px solid #2b2b2b; border-radius: 6px">
+<button type="button" onClick="{{split.pick}}" aria-pressed="{{split.on}}" aria-label="Split" title="{{split.hint}}" style="width: 38px; height: {{toolIn}}px; padding: 0; border: 0; border-radius: 4px; background: {{split.back}}; color: {{split.color}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M8 19H5c-1.1 0-2-.9-2-2V7c0-1.1.9-2 2-2h3"></path><path d="M16 5h3c1.1 0 2 .9 2 2v10c0 1.1-.9 2-2 2h-3"></path><path d="M12 4v16"></path></svg></button>
+<button type="button" onClick="{{side.pick}}" aria-pressed="{{side.on}}" aria-label="Side by side" title="{{side.hint}}" style="width: 38px; height: {{toolIn}}px; padding: 0; border: 0; border-radius: 4px; background: {{side.back}}; color: {{side.color}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><rect width="8" height="14" x="2" y="5" rx="1.5"></rect><rect width="8" height="14" x="14" y="5" rx="1.5"></rect></svg></button>
+<button type="button" onClick="{{grid.pick}}" aria-pressed="{{grid.on}}" aria-label="Grid" title="{{grid.hint}}" style="width: 38px; height: {{toolIn}}px; padding: 0; border: 0; border-radius: 4px; background: {{grid.back}}; color: {{grid.color}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M3 12h18"></path><path d="M12 3v18"></path></svg></button>
+<button type="button" onClick="{{flip.pick}}" aria-pressed="{{flip.on}}" aria-label="Flip" title="{{flip.hint}}" style="width: 38px; height: {{toolIn}}px; padding: 0; border: 0; border-radius: 4px; background: {{flip.back}}; color: {{flip.color}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M13 13.74a2 2 0 0 1-2 0L2.5 8.87a1 1 0 0 1 0-1.74L11 2.26a2 2 0 0 1 2 0l8.5 4.87a1 1 0 0 1 0 1.74z"></path><path d="m20 14.285 1.5.845a1 1 0 0 1 0 1.74L13 21.74a2 2 0 0 1-2 0l-8.5-4.87a1 1 0 0 1 0-1.74l1.5-.845"></path></svg></button>
+</div>
+<button type="button" onClick="{{diff.pick}}" aria-pressed="{{diff.on}}" aria-label="Difference (D)" title="{{diff.hint}}" style="width: {{diff.width}}px; height: {{toolH}}px; flex: none; box-sizing: border-box; padding: 0; border: 1px solid #2b2b2b; border-radius: 4px; background: {{diff.back}}; color: {{diff.color}}; font: inherit; font-weight: {{diff.weight}}; cursor: pointer; white-space: nowrap">{{diff.word}}</button>
+</sc-if>
+<button type="button" title="Zoom {{percent}}. Fit (F) or 1:1 (1): a click switches, as a double-click on the image does" style="height: 34px; min-width: {{zoomMin}}px; flex: none; box-sizing: border-box; padding: 0 11px; border: 1px solid #2b2b2b; border-radius: 4px; background: transparent; color: #ffffff; font: inherit; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; white-space: nowrap">Fit<sc-if value="{{zoomShowPercent}}" hint-placeholder-val="{{true}}"><span style="color: #c4c4c4; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px">{{percent}}</span></sc-if></button>
+<sc-if value="{{showSwitch}}" hint-placeholder-val="{{true}}">
+<div role="group" aria-label="What the screen shows" style="height: 34px; box-sizing: border-box; display: flex; gap: 2px; padding: 1px; flex: none; border: 1px solid #2b2b2b; border-radius: 6px">
+<button type="button" aria-pressed="true" title="HDR, as captured. HDR output, SDR white 203 nits (S)" style="height: 30px; width: 70px; box-sizing: border-box; padding: 0 0 0 12px; border: 0; border-radius: 4px; background: rgba(64, 172, 255, 0.18); color: #40acff; font: inherit; font-weight: 600; display: flex; align-items: center; gap: 8px; cursor: pointer"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 4px; background: #6ccb5f"></span>HDR</button>
+<button type="button" aria-pressed="false" title="SDR preview (S), tone curve: as an SDR screen would show it. Shift+S switches" style="height: 30px; width: 51px; box-sizing: border-box; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; font: inherit; cursor: pointer">SDR</button>
+</div>
+</sc-if>
+<sc-if value="{{showToggle}}" hint-placeholder-val="{{false}}">
+<button type="button" aria-pressed="false" title="HDR output. SDR preview (S), tone curve. Shift+S switches" style="height: 34px; width: 70px; flex: none; box-sizing: border-box; padding: 0 0 0 11px; border: 1px solid #2b2b2b; border-radius: 4px; background: transparent; color: #ffffff; font: inherit; display: flex; align-items: center; gap: 8px; cursor: pointer"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 4px; background: #6ccb5f"></span>HDR</button>
+</sc-if>
+<div style="display: flex; align-items: center; gap: 8px; flex: none">
+<sc-if value="{{inImage}}" hint-placeholder-val="{{true}}">
+<button type="button" aria-label="Mark for comparing (M)" title="{{markTip}}" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #c4c4c4"><span style="width: 20px; height: 20px; box-sizing: border-box; border-radius: 10px; border: 2px solid {{markRing}}; background: {{markDisc}}; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{markLetter}}</span></button>
+<button type="button" class="flat" aria-haspopup="menu" aria-label="More: this file and the tools (T)" title="More: this file and the tools (T)" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #c4c4c4"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><circle cx="5" cy="12" r="1" fill="currentColor"></circle><circle cx="12" cy="12" r="1" fill="currentColor"></circle><circle cx="19" cy="12" r="1" fill="currentColor"></circle></svg></button>
+</sc-if>
+<sc-if value="{{detailsInBar}}" hint-placeholder-val="{{true}}">
+<button type="button" class="flat" aria-label="Details (I)" title="Details (I)" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #c4c4c4"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M15 3v18"></path></svg></button>
+</sc-if>
+</div>
+<button type="button" class="flat" aria-label="Settings" title="Settings" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #c4c4c4"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+</div>
+</sc-if>
+<sc-if value="{{inLibrary}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; left: 296px; right: 12px; top: 0; height: 56px; display: flex; align-items: center; gap: 8px; white-space: nowrap">
+<button type="button" title="Go to any folder in the library (Ctrl+P)" style="width: 400px; height: 36px; box-sizing: border-box; border: 0; border-radius: 4px; padding: 0 8px 0 12px; background: #1c1c1c; color: #c4c4c4; font: inherit; display: flex; align-items: center; gap: 10px; cursor: text"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1"></path><path d="m21 21-1.9-1.9"></path><circle cx="17" cy="17" r="3"></circle></svg><span style="flex-grow: 1; text-align: left">Go to folder…</span><span style="height: 22px; box-sizing: border-box; padding: 0 6px; border: 1px solid #2b2b2b; border-radius: 4px; font-size: 12px; display: flex; align-items: center">Ctrl+P</span></button>
+<span style="margin-left: auto; color: #c4c4c4">{{shelfSays}}</span>
+<button type="button" title="Sort" style="height: 36px; border: 0; padding: 0 8px; background: transparent; color: #ffffff; font: inherit; display: flex; align-items: center; gap: 8px; cursor: pointer">Name A–Z<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m6 9 6 6 6-6"></path></svg></button>
+<span aria-hidden="true" style="width: 1px; height: 24px; margin: 0 4px; background: #2b2b2b"></span>
+<span title="HDR output · SDR white 203 nits" style="padding: 0 6px; display: flex; align-items: center; gap: 8px; color: #c4c4c4"><span style="width: 8px; height: 8px; border-radius: 4px; background: #6ccb5f"></span>HDR</span>
+<button type="button" class="flat" aria-label="Settings" title="Settings" style="width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #c4c4c4"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+</div>
+</sc-if>
+</header>
+
+<sc-if value="{{inLibrary}}" hint-placeholder-val="{{false}}">
+<div style="position: absolute; left: 24px; right: 24px; top: 56px; height: 72px; padding-top: 4px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; white-space: nowrap">
+<nav aria-label="Folder" style="height: 40px; margin-right: 12px; display: flex; align-items: center; gap: 4px; font-size: 15px"><button type="button" class="flat" aria-label="All folders" title="All folders" style="width: 32px; height: 32px; padding: 0; border: 0; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></button><span style="color: #6a6a6a; display: flex"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 18 6-6-6-6"></path></svg></span><span style="padding: 0 4px; color: #c4c4c4">Renders</span><span style="color: #6a6a6a; display: flex"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 18 6-6-6-6"></path></svg></span><span aria-current="page" style="padding: 0 4px; font-weight: 600">{{shelf}}</span></nav>
+<div style="width: 320px; height: 40px; box-sizing: border-box; padding: 0 12px; border-radius: 4px; background: #1c1c1c; color: #c4c4c4; display: flex; align-items: center; gap: 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"></path></svg>Filter by name</div>
+<div role="group" aria-label="Show" style="display: flex; gap: 6px"><button type="button" aria-pressed="true" style="height: 40px; box-sizing: border-box; padding: 0 16px; border-radius: 4px; border: 1px solid #40acff; background: rgba(64, 172, 255, 0.18); color: #40acff; font: inherit; font-weight: 600; cursor: pointer">All</button><button type="button" aria-pressed="false" style="height: 40px; box-sizing: border-box; padding: 0 16px; border-radius: 4px; border: 1px solid #2b2b2b; background: transparent; color: #ffffff; font: inherit; cursor: pointer">HDR</button><button type="button" aria-pressed="false" style="height: 40px; box-sizing: border-box; padding: 0 16px; border-radius: 4px; border: 1px solid #2b2b2b; background: transparent; color: #ffffff; font: inherit; cursor: pointer">SDR</button></div>
+<button type="button" role="switch" aria-checked="false" title="Names on every tile" style="margin-left: auto; height: 40px; padding: 0 8px; border: 0; background: transparent; color: #ffffff; font: inherit; display: flex; align-items: center; gap: 10px; cursor: pointer">Names<span aria-hidden="true" style="width: 40px; height: 20px; box-sizing: border-box; padding: 3px; border: 1px solid #c4c4c4; border-radius: 10px; display: flex"><span style="width: 12px; height: 12px; border-radius: 6px; background: #c4c4c4"></span></span></button>
+<div title="Thumbnail size" style="position: relative; width: 140px; height: 40px"><span style="position: absolute; left: 0; right: 0; top: 18px; height: 4px; border-radius: 2px; background: #2b2b2b"></span><span style="position: absolute; left: 0; width: 60px; top: 18px; height: 4px; border-radius: 2px; background: #40acff"></span><span style="position: absolute; left: 52px; top: 12px; width: 16px; height: 16px; border-radius: 8px; background: #40acff"></span></div>
+</div>
+<div style="position: absolute; left: 24px; right: 24px; top: 132px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px">
+<sc-for list="{{tiles}}" as="x" hint-placeholder-count="10">
+<button type="button" onClick="{{x.open}}" aria-label="{{x.name}}" title="{{x.name}}" style="position: relative; height: 151px; padding: 0; border: 0; border-radius: 6px; background: #151515; box-shadow: {{x.ring}}; color: #ffffff; font: inherit; cursor: pointer"><span style="position: absolute; inset: 0; border-radius: 6px; overflow: hidden; background: {{x.pic}}; filter: {{x.filter}}"><sc-if value="{{x.isLake}}" hint-placeholder-val="{{true}}"><svg viewBox="0 0 160 90" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><polygon points="0,58.9 12.8,52.9 24,55.9 38.4,49 52.8,54.9 65.6,51.9 80,56.9 92.8,50.9 105.6,55.3 120,48.6 134.4,53.9 147.2,51.3 160,54.9 160,64.8 0,64.8" fill="{{x.scene.far2}}"></polygon><polygon points="0,57.2 16,61 32,56 48,60.4 60.8,58.5 76.8,62.3 96,57.9 112,61.7 128,56.6 144,59.8 160,55.4 160,64.8 0,64.8" fill="{{x.scene.near}}"></polygon></svg></sc-if><sc-if value="{{x.isBridge}}" hint-placeholder-val="{{false}}"><svg viewBox="0 0 160 90" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><polygon points="0,62 0,54 18,49 38,56 64,51.5 90,57.5 120,50 142,55 160,52 160,62" fill="{{x.scene.hills}}"></polygon><path d="M48.5 19 8.5 58M48.5 26 24.5 58M48.5 33 40.5 58M48.5 19 88.5 58M48.5 26 72.5 58M48.5 33 56.5 58M111.5 19 71.5 58M111.5 26 87.5 58M111.5 33 103.5 58M111.5 19 151.5 58M111.5 26 135.5 58M111.5 33 119.5 58" fill="none" stroke="{{x.scene.steel}}" stroke-width="0.8"></path><path d="M0 58.8H160" stroke="{{x.scene.steel}}" stroke-width="2.4"></path><path d="M48.5 16V80M111.5 16V80" stroke="{{x.scene.steel}}" stroke-width="4"></path></svg></sc-if></span><span style="position: absolute; left: 8px; top: 8px; height: 22px; padding: 0 8px; border-radius: 11px; background: rgba(0, 0, 0, 0.62); font-size: 12px; display: flex; align-items: center">{{x.format}}</span></button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{viewing}}" hint-placeholder-val="{{true}}">
+<section aria-label="Strip" class="moves" style="position: absolute; left: 0; right: 0; top: 56px; height: {{rowH}}px; overflow: hidden; background: #0b0b0b; transition: height {{ease}}">
+<sc-if value="{{inImage}}" hint-placeholder-val="{{true}}">
+<div class="moves" style="position: absolute; left: 16px; top: 8px; width: {{columnW}}px; display: flex; flex-direction: column; opacity: {{rowShown}}; transition: opacity {{ease}}">
+<sc-for list="{{walks}}" as="k" hint-placeholder-count="2">
+<div style="height: 28px; border-radius: 4px; background: {{k.bg}}; display: flex; align-items: center">
+<button type="button" class="flat" onClick="{{k.back}}" aria-label="{{k.backTip}}" title="{{k.backTip}}" style="width: 28px; height: 28px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: {{k.arrows}}"><sc-if value="{{k.across}}" hint-placeholder-val="{{true}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg></sc-if><sc-if value="{{k.upright}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg></sc-if></button>
+<button type="button" class="flat" onClick="{{k.on}}" aria-label="{{k.onTip}}" title="{{k.onTip}}" style="width: 28px; height: 28px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: {{k.arrows}}"><sc-if value="{{k.across}}" hint-placeholder-val="{{true}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></sc-if><sc-if value="{{k.upright}}" hint-placeholder-val="{{false}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 5v14"></path><path d="m19 12-7 7-7-7"></path></svg></sc-if></button>
+<button type="button" onClick="{{k.show}}" aria-pressed="{{k.lit}}" title="{{k.tip}}" style="flex: 1 1 0; min-width: 0; height: 28px; padding: 0 8px 0 6px; border: 0; background: transparent; color: {{k.color}}; font: inherit; font-weight: {{k.weight}}; display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; white-space: nowrap"><sc-if value="{{k.labelled}}" hint-placeholder-val="{{true}}"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{k.label}}</span></sc-if><span style="flex: none; font-weight: 400; font-variant-numeric: tabular-nums">{{k.place}}</span></button>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{inCompare}}" hint-placeholder-val="{{false}}">
+<div class="moves" style="position: absolute; left: {{toolsLeft}}px; top: 0; height: 72px; display: flex; flex-direction: {{toolsRun}}; align-items: {{toolsAlign}}; justify-content: center; gap: {{toolsGap}}px; opacity: {{rowShown}}; transition: opacity {{ease}}">
+<div role="group" aria-label="Layout" style="height: {{toolH}}px; box-sizing: border-box; display: flex; gap: 2px; padding: 1px; flex: none; border: 1px solid #2b2b2b; border-radius: 6px">
+<button type="button" onClick="{{split.pick}}" aria-pressed="{{split.on}}" aria-label="Split" title="{{split.hint}}" style="width: 38px; height: {{toolIn}}px; padding: 0; border: 0; border-radius: 4px; background: {{split.back}}; color: {{split.color}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M8 19H5c-1.1 0-2-.9-2-2V7c0-1.1.9-2 2-2h3"></path><path d="M16 5h3c1.1 0 2 .9 2 2v10c0 1.1-.9 2-2 2h-3"></path><path d="M12 4v16"></path></svg></button>
+<button type="button" onClick="{{side.pick}}" aria-pressed="{{side.on}}" aria-label="Side by side" title="{{side.hint}}" style="width: 38px; height: {{toolIn}}px; padding: 0; border: 0; border-radius: 4px; background: {{side.back}}; color: {{side.color}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><rect width="8" height="14" x="2" y="5" rx="1.5"></rect><rect width="8" height="14" x="14" y="5" rx="1.5"></rect></svg></button>
+<button type="button" onClick="{{grid.pick}}" aria-pressed="{{grid.on}}" aria-label="Grid" title="{{grid.hint}}" style="width: 38px; height: {{toolIn}}px; padding: 0; border: 0; border-radius: 4px; background: {{grid.back}}; color: {{grid.color}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M3 12h18"></path><path d="M12 3v18"></path></svg></button>
+<button type="button" onClick="{{flip.pick}}" aria-pressed="{{flip.on}}" aria-label="Flip" title="{{flip.hint}}" style="width: 38px; height: {{toolIn}}px; padding: 0; border: 0; border-radius: 4px; background: {{flip.back}}; color: {{flip.color}}; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M13 13.74a2 2 0 0 1-2 0L2.5 8.87a1 1 0 0 1 0-1.74L11 2.26a2 2 0 0 1 2 0l8.5 4.87a1 1 0 0 1 0 1.74z"></path><path d="m20 14.285 1.5.845a1 1 0 0 1 0 1.74L13 21.74a2 2 0 0 1-2 0l-8.5-4.87a1 1 0 0 1 0-1.74l1.5-.845"></path></svg></button>
+</div>
+<button type="button" onClick="{{diff.pick}}" aria-pressed="{{diff.on}}" aria-label="Difference (D)" title="{{diff.hint}}" style="width: {{diff.width}}px; height: {{toolH}}px; flex: none; box-sizing: border-box; padding: 0; border: 1px solid #2b2b2b; border-radius: 4px; background: {{diff.back}}; color: {{diff.color}}; font: inherit; font-weight: {{diff.weight}}; cursor: pointer; white-space: nowrap">{{diff.word}}</button>
+</div>
+</sc-if>
+<sc-if value="{{keyShown}}" hint-placeholder-val="{{true}}">
+<div role="img" aria-label="{{keySays}}" class="moves" style="position: absolute; right: 68px; top: 6px; width: {{keyW}}px; font-size: 12px; line-height: 16px; color: #c4c4c4; text-align: center; white-space: nowrap; opacity: {{rowShown}}; transition: opacity {{ease}}">
+<div style="display: flex; gap: 2px"><sc-for list="{{steps}}" as="k" hint-placeholder-count="5"><span style="width: {{k.w}}px; flex: none">{{k.name}}</span></sc-for></div>
+<div style="margin-top: 3px; display: flex; gap: 2px; border-radius: 2px; overflow: hidden"><sc-for list="{{steps}}" as="k" hint-placeholder-count="5"><span style="width: {{k.w}}px; height: 10px; flex: none; background: {{k.color}}"></span></sc-for></div>
+<div style="width: {{countedW}}px; height: 5px; margin: 3px 0 0 auto; box-sizing: border-box; border: 1px solid #6a6a6a; border-top: 0"></div>
+<div style="width: {{countedW}}px; margin: 2px 0 0 auto">clearly different from A</div>
+</div>
+</sc-if>
+<button type="button" class="flat moves" onClick="{{toggle}}" aria-label="Fold the strip (V)" title="Fold the strip (V)" style="position: absolute; right: 12px; top: 16px; width: 40px; height: 40px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #c4c4c4; opacity: {{rowShown}}; transition: opacity {{ease}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m18 15-6-6-6 6"></path></svg></button>
+</section>
+
+<sc-if value="{{folded}}" hint-placeholder-val="{{false}}">
+<button type="button" onClick="{{toggle}}" onMouseEnter="{{edgeIn}}" onMouseLeave="{{edgeOut}}" aria-label="{{edgeTip}}" title="{{edgeTip}}" style="position: absolute; left: {{filmL}}px; top: 48px; width: {{filmW}}px; height: 12px; z-index: 3; padding: 0; border: 0; background: transparent; cursor: pointer"></button>
+</sc-if>
+<div class="film moves" aria-label="{{filmSays}}" style="position: absolute; left: {{filmL}}px; top: 44px; width: {{filmW}}px; height: {{filmH}}px; z-index: 2; overflow: hidden; pointer-events: {{filmHit}}; mask-image: {{fade}}; -webkit-mask-image: {{fade}}; transition: height {{ease}}, width {{ease}}">
+<span class="line moves" aria-hidden="true" style="position: absolute; left: 0; right: 0; top: {{lineY}}px; height: {{lineH}}px; border-radius: 1px; background: {{rail}}; opacity: {{railSeen}}; transition: top .12s, height .12s, opacity {{ease}}"></span>
+<sc-if value="{{lineShown}}" hint-placeholder-val="{{false}}">
+<span class="line moves" aria-hidden="true" style="position: absolute; left: {{lineAt}}px; width: {{lineW}}px; top: {{lineY}}px; height: {{lineH}}px; border-radius: 2px; background: #40acff; transition: left {{ease}}, top .12s, height .12s"></span>
+</sc-if>
+<sc-for list="{{cells}}" as="c" hint-placeholder-count="12">
+<button type="button" class="cell moves" onClick="{{c.pick}}" tabindex="{{cellTab}}" aria-label="{{c.name}}" aria-current="{{c.current}}" title="{{c.tip}}" style="position: absolute; left: {{c.x}}px; top: {{c.y}}px; width: {{c.w}}px; height: {{c.h}}px; padding: 0; border: 0; border-radius: {{c.round}}px; background: {{c.back}}; box-shadow: {{c.ring}}; opacity: {{c.seen}}; color: #c4c4c4; font: inherit; cursor: pointer; transition: left {{ease}}, width {{ease}}, top {{ease}} {{c.late}}ms, height {{ease}} {{c.late}}ms, box-shadow {{ease}} {{c.late}}ms, opacity {{ease}}">
+<span class="moves" style="position: absolute; inset: 0; border-radius: {{c.round}}px; overflow: hidden"><span class="pic moves" style="position: absolute; left: 0; right: 0; top: 50%; height: {{c.picH}}px; margin-top: {{c.picUp}}px; background: {{c.pic}}; filter: {{c.filter}}; opacity: {{c.bright}}; transition: opacity .15s"><sc-if value="{{c.isLake}}" hint-placeholder-val="{{true}}"><svg viewBox="0 0 160 90" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><polygon points="0,58.9 12.8,52.9 24,55.9 38.4,49 52.8,54.9 65.6,51.9 80,56.9 92.8,50.9 105.6,55.3 120,48.6 134.4,53.9 147.2,51.3 160,54.9 160,64.8 0,64.8" fill="{{c.scene.far2}}"></polygon><polygon points="0,57.2 16,61 32,56 48,60.4 60.8,58.5 76.8,62.3 96,57.9 112,61.7 128,56.6 144,59.8 160,55.4 160,64.8 0,64.8" fill="{{c.scene.near}}"></polygon></svg></sc-if><sc-if value="{{c.isBridge}}" hint-placeholder-val="{{false}}"><svg viewBox="0 0 160 90" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><polygon points="0,62 0,54 18,49 38,56 64,51.5 90,57.5 120,50 142,55 160,52 160,62" fill="{{c.scene.hills}}"></polygon><path d="M48.5 19 8.5 58M48.5 26 24.5 58M48.5 33 40.5 58M48.5 19 88.5 58M48.5 26 72.5 58M48.5 33 56.5 58M111.5 19 71.5 58M111.5 26 87.5 58M111.5 33 103.5 58M111.5 19 151.5 58M111.5 26 135.5 58M111.5 33 119.5 58" fill="none" stroke="{{c.scene.steel}}" stroke-width="0.8"></path><path d="M0 58.8H160" stroke="{{c.scene.steel}}" stroke-width="2.4"></path><path d="M48.5 16V80M111.5 16V80" stroke="{{c.scene.steel}}" stroke-width="4"></path></svg></sc-if></span></span>
+<sc-if value="{{c.mapped}}" hint-placeholder-val="{{false}}"><span class="moves" style="position: absolute; inset: 0; border-radius: {{c.round}}px; overflow: hidden"><canvas ref="{{c.draw}}" width="240" height="135" aria-hidden="true" class="moves" style="position: absolute; left: 0; width: 100%; top: 50%; height: {{c.picH}}px; margin-top: {{c.picUp}}px; opacity: {{c.colored}}"></canvas></span></sc-if>
+<sc-if value="{{c.adds}}" hint-placeholder-val="{{false}}"><span style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: {{rowShown}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></span></sc-if>
+<sc-if value="{{c.making}}" hint-placeholder-val="{{false}}"><span style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #6a6a6a; opacity: {{rowShown}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg></span></sc-if>
+<sc-if value="{{c.lettered}}" hint-placeholder-val="{{false}}"><span class="moves" style="position: absolute; left: 4px; top: 4px; width: 18px; height: 18px; border-radius: 9px; background: {{c.disc}}; color: #0b0b0b; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; opacity: {{rowShown}}; transition: opacity {{ease}}">{{c.letter}}</span></sc-if>
+<sc-if value="{{c.tagged}}" hint-placeholder-val="{{false}}"><span class="moves" style="position: absolute; right: {{c.tagIn}}px; bottom: {{c.tagIn}}px; height: 15px; padding: 0 {{c.tagPad}}px; border-radius: 3px; background: rgba(11, 11, 11, 0.86); color: {{c.tagInk}}; font-size: 12px; line-height: 15px; font-weight: 600; white-space: nowrap; opacity: {{rowShown}}; transition: opacity {{ease}}">{{c.tag}}<span style="color: #c4c4c4; font-weight: 400">{{c.tagWord}}</span></span></sc-if>
+<span class="cap moves" style="position: absolute; left: -4px; right: -4px; top: 100%; margin-top: 5px; height: 16px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-size: 12px; font-weight: {{c.weight}}; color: {{c.ink}}; opacity: {{rowShown}}; transition: opacity {{ease}}">{{c.caption}}</span>
+</button>
+</sc-for>
+</div>
+
+<main class="moves" style="position: absolute; left: 0; right: 0; top: {{stageTop}}px; height: {{stageH}}px; overflow: hidden; background: {{stageBack}}; transition: top {{ease}}, height {{ease}}">
+<sc-for list="{{pictures}}" as="p" hint-placeholder-count="1">
+<div class="moves" style="position: absolute; left: {{p.left}}px; top: {{p.top}}px; width: {{p.width}}px; height: {{p.height}}px; overflow: hidden; clip-path: {{p.clip}}; background: #151515; transition: height {{ease}}">
+<div role="img" aria-label="{{p.alt}}" class="moves" style="position: absolute; left: {{p.x}}px; top: {{p.y}}px; width: {{p.sceneW}}px; height: {{p.sceneH}}px; overflow: hidden; background: {{p.pic.sky}}; filter: {{p.filter}}; transition: left {{ease}}, top {{ease}}, width {{ease}}, height {{ease}}">
+<sc-if value="{{p.isLake}}" hint-placeholder-val="{{true}}">
+<div style="position: absolute; inset: 0; background: {{p.pic.sun}}"></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 22%; background: {{p.pic.far}}; clip-path: polygon(0 70%, 8% 40%, 15% 55%, 24% 20%, 33% 50%, 41% 35%, 50% 60%, 58% 30%, 66% 52%, 75% 18%, 84% 45%, 92% 32%, 100% 50%, 100% 100%, 0 100%)"></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 28%; height: 14%; background: {{p.pic.near}}; clip-path: polygon(0 40%, 10% 70%, 20% 30%, 30% 65%, 38% 50%, 48% 80%, 60% 45%, 70% 75%, 80% 35%, 90% 60%, 100% 25%, 100% 100%, 0 100%)"></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; height: 28%; background: {{p.pic.water}}"></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 0; height: 28%; background: {{p.pic.glint}}"></div>
+<div style="position: absolute; left: 0; bottom: 0; width: 30%; height: 50%; background: {{p.pic.fore}}; clip-path: polygon(0 0, 6% 18%, 4% 18%, 10% 34%, 7% 34%, 14% 50%, 18% 38%, 16% 38%, 22% 54%, 20% 54%, 28% 72%, 40% 80%, 60% 88%, 100% 100%, 0 100%)"></div>
+<div style="position: absolute; right: 0; bottom: 0; width: 22%; height: 34%; background: {{p.pic.fore}}; clip-path: polygon(100% 0, 88% 24%, 91% 24%, 80% 46%, 84% 46%, 70% 70%, 40% 86%, 0 100%, 100% 100%)"></div>
+</sc-if>
+<sc-if value="{{p.isBridge}}" hint-placeholder-val="{{false}}">
+<svg viewBox="0 0 1600 900" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><circle cx="1240" cy="210" r="46" fill="{{p.pic.disc}}"></circle><polygon points="0,620 0,540 180,490 380,560 640,515 900,575 1200,500 1420,550 1600,520 1600,620" fill="{{p.pic.hills}}"></polygon><rect y="618" width="1600" height="282" fill="{{p.pic.sea}}"></rect><path d="M485 190 85 580M485 225 165 580M485 260 245 580M485 295 325 580M485 330 405 580M485 190 885 580M485 225 805 580M485 260 725 580M485 295 645 580M485 330 565 580M1115 190 715 580M1115 225 795 580M1115 260 875 580M1115 295 955 580M1115 330 1035 580M1115 190 1515 580M1115 225 1435 580M1115 260 1355 580M1115 295 1275 580M1115 330 1195 580" fill="none" stroke="{{p.pic.steel}}" stroke-width="4"></path><rect y="578" width="1600" height="20" fill="{{p.pic.steel}}"></rect><polygon points="470,160 500,160 516,780 454,780" fill="{{p.pic.steel}}"></polygon><polygon points="1100,160 1130,160 1146,780 1084,780" fill="{{p.pic.steel}}"></polygon></svg>
+</sc-if>
+<sc-if value="{{p.isChart}}" hint-placeholder-val="{{false}}">
+<svg viewBox="0 0 1600 900" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%"><path d="M0 150H1600M0 300H1600M0 450H1600M0 600H1600M0 750H1600M200 0V900M350 0V900M500 0V900M650 0V900M800 0V900M950 0V900M1100 0V900M1250 0V900M1400 0V900" stroke="#d8d8d8" stroke-width="3"></path><circle cx="800" cy="450" r="380" fill="none" stroke="#f4f4f4" stroke-width="5"></circle><circle cx="800" cy="450" r="150" fill="#1b1b1b"></circle><path d="M800 300A150 150 0 0 1 950 450H800ZM800 600A150 150 0 0 1 650 450H800Z" fill="#f4f4f4"></path><path d="M200 60H320V120H200ZM1280 60H1400V120H1280ZM200 780H320V840H200ZM1280 780H1400V840H1280Z" fill="#1b1b1b"></path></svg>
+</sc-if>
+</div>
+<sc-if value="{{p.mapped}}" hint-placeholder-val="{{false}}">
+<canvas ref="{{p.draw}}" width="1280" height="720" aria-hidden="true" class="moves" style="position: absolute; left: {{p.x}}px; top: {{p.y}}px; width: {{p.sceneW}}px; height: {{p.sceneH}}px; transition: left {{ease}}, top {{ease}}, width {{ease}}, height {{ease}}"></canvas>
+</sc-if>
+</div>
+</sc-for>
+<sc-if value="{{splitShown}}" hint-placeholder-val="{{false}}">
+<div aria-hidden="true" style="position: absolute; top: 36px; bottom: 0; left: {{dividerX}}px; width: 2px; margin-left: -1px; background: rgba(255, 255, 255, 0.85)"></div>
+<div aria-hidden="true" style="position: absolute; top: 50%; left: {{dividerX}}px; width: 36px; height: 36px; margin: 0 0 0 -18px; box-sizing: border-box; border: 2px solid #ffffff; border-radius: 18px; background: rgba(0, 0, 0, 0.45); color: #ffffff; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 7-5 5 5 5"></path><path d="m15 7 5 5-5 5"></path></svg></div>
+<button type="button" onClick="{{swap}}" aria-label="Swap the sides" title="Swap the sides" style="position: absolute; left: {{swapX}}px; top: 2px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #ffffff; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M8 3 4 7l4 4"></path><path d="M4 7h16"></path><path d="m16 21 4-4-4-4"></path><path d="M20 17H4"></path></svg></button>
+</sc-if>
+<sc-for list="{{names}}" as="t" hint-placeholder-count="0">
+<div style="position: absolute; left: {{t.left}}px; top: {{t.top}}px; height: 36px; display: flex; align-items: center; gap: 2px; white-space: nowrap">
+<span style="width: 28px; height: 28px; flex: none; display: flex; align-items: center; justify-content: center"><span style="width: 20px; height: 20px; border-radius: 10px; background: #ffffff; color: #0b0b0b; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center">{{t.letter}}</span></span>
+<button type="button" title="Choose the image here" style="height: 28px; flex: none; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: #ffffff; font: inherit; font-size: 13px; display: flex; align-items: center; gap: 6px; cursor: pointer">{{t.name}}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m6 9 6 6 6-6"></path></svg></button>
+<button type="button" class="flat" aria-label="Options: file, original, label and alignment" title="Options: file, original, label and alignment" style="width: 28px; height: 28px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; color: #c4c4c4"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+</div>
+</sc-for>
+<sc-for list="{{shares}}" as="m" hint-placeholder-count="0">
+<span style="position: absolute; left: {{m.left}}px; top: {{m.top}}px; width: {{m.width}}px; height: 36px; font-size: 13px; line-height: 36px; text-align: {{m.align}}; white-space: nowrap; color: #c4c4c4"><span style="color: #ffffff; font-weight: 600">{{m.number}}</span>{{m.words}}</span>
+</sc-for>
+</main>
+</sc-if>
+
+<sc-if value="{{tipShown}}" hint-placeholder-val="{{false}}">
+<div role="tooltip" style="position: absolute; left: {{tipX}}px; top: 66px; z-index: 5; padding: 7px 10px; border: 1px solid #2b2b2b; border-radius: 6px; background: #1c1c1c; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); white-space: nowrap">{{edgeTip}}</div>
+<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="position: absolute; left: {{pointerX}}px; top: 50px; z-index: 6"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z" fill="#ffffff" stroke="#0b0b0b" stroke-width="1.5"></path></svg>
+</sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"images":{"editor":"enum","options":["five","eight","odd"],"default":"five"},"sides":{"editor":null},"waiting":{"editor":null},"open":{"editor":"boolean","default":true},"t":{"editor":null},"kind":{"editor":"enum","options":["renders","set","shots"],"default":"renders"},"start":{"editor":null},"byFolder":{"editor":"boolean","default":false},"pointed":{"editor":null,"default":false},"making":{"editor":null,"default":false},"layout":{"editor":"enum","options":["split","side","grid","flip"],"default":"split"},"difference":{"editor":"boolean","default":true},"marks":{"editor":null},"exposureOn":{"editor":null,"default":false},"moves":{"editor":null},"width":{"editor":"int","default":1440,"min":720,"max":1920},"height":{"editor":"int","default":810,"min":120,"max":1080},"keys":{"editor":"boolean","default":true},"$preview":{"width":1440,"height":882}}'>
+class Component extends DCLogic {
+  // Made-up folders, with names in the shapes the matching knows. A higher
+  // `at` was written later.
+  files(kind) {
+    this.cache = this.cache || {};
+    if (this.cache[kind]) return this.cache[kind];
+    const png = 'PNG · 3840 × 2160', jpg = 'JPEG · 3840 × 2160', jxr = 'JPEG XR · 3840 × 2160';
+    const f = (name, summary, scene, light, filter, at) => ({ name, summary, scene, light, filter, at });
+    const two = (n) => String(n).padStart(2, '0');
+    let made;
+    if (kind === 'set') {
+      const sdr = 'saturate(0.8) contrast(1.06) brightness(0.92)', dim = 'saturate(0.78) contrast(1.02) brightness(0.8)';
+      const shots = [['lake', 'lake', 0], ['bridge', 'bridge', 1], ['lake night', 'lake', 4], ['bridge fog', 'bridge', 2], ['lake noon', 'lake', 2], ['bridge noon', 'bridge', 0]];
+      made = { folder: 'D:\\Projects\\hdr-comparisons\\', called: 'hdr-comparisons', first: 1, files: shots.flatMap(([name, scene, light], i) => [
+        f(two(i + 1) + 'a ' + name + ' Ultra HDR white203.jpg', jpg, scene, light, 'none'), f(two(i + 1) + 'b ' + name + ' SDR peak800.jpg', jpg, scene, light, sdr),
+        f(two(i + 1) + 'c ' + name + ' SDR peak500.jpg', jpg, scene, light, dim), f(two(i + 1) + 'd ' + name + '.jxr', jxr, scene, light, 'none')
+      ]) };
+      made.total = made.files.length;
+    } else if (kind === 'shots') {
+      // An ordinary folder of captures. One of them is there as a PNG too.
+      const shot = 'Cyberpunk 2077 Screenshot 2026.12.18 - ';
+      const files = [];
+      for (let i = 0; files.length < 312; i += 1) {
+        const time = 20 * 3600 + 11 * 60 + i * 47 + (i * i * 13) % 31;
+        const name = shot + two(Math.floor(time / 3600)) + '.' + two(Math.floor(time / 60) % 60) + '.' + two(time % 60) + '.' + two((i * 37) % 100);
+        const scene = [0, 1, 1, 0, 1, 0, 0, 1][i % 8] ? 'bridge' : 'lake', light = Math.floor(i / 3) % 6;
+        files.push(f(name + '.jxr', jxr, scene, light, 'none'));
+        if (i === 40) files.push(f(name + '.png', png, scene, light, 'saturate(0.8) contrast(1.12)'));
+      }
+      made = { folder: 'D:\\Videos\\NVIDIA\\Cyberpunk 2077\\', called: 'Cyberpunk 2077', first: 1, total: 312, files };
+    } else {
+      // 42 runs of a lake and 40 of a bridge, and one test picture that
+      // has no other version.
+      const files = [];
+      for (let run = 1; run <= 42; run += 1) {
+        if (run <= 40) files.push(f('run' + run + '_bridge.png', png, 'bridge', run % 3, 'none', run));
+        files.push(f('run' + run + '_lake.png', png, 'lake', (run + 5) % 6, 'none', run));
+        if (run === 31) files.push(f('run31_lens test.png', png, 'chart', 0, 'none', run));
+      }
+      made = { folder: 'D:\\Renders\\coast\\', called: 'coast', first: 118, total: 312, files };
+    }
+    this.cache[kind] = made;
+    return made;
+  }
+
+  // The files in the folder that show the same thing, by their names. The
+  // first rule that finds more than one file counts: the same number at
+  // the start, then the same whole name, then the same text after the
+  // first _. A set goes by letter and runs go newest first.
+  versions(file, all) {
+    const stem = (f) => f.name.replace(/\.[^.]+$/, '');
+    const number = (f) => (/^(\d+)[a-z](?![a-z])/i.exec(f.name) || [])[1];
+    const ending = (f) => { const at = stem(f).indexOf('_'); return at < 0 ? undefined : stem(f).slice(at + 1); };
+    const alike = (key) => key(file) === undefined ? [] : all.filter((f) => key(f) === key(file));
+    const set = alike(number);
+    if (set.length > 1) return { files: set, matched: number(file), says: 'names that start with “' + number(file) + '”', order: 'set', part: (f) => stem(f).slice(number(f).length) };
+    const same = alike(stem);
+    if (same.length > 1) return { files: same, matched: 'Same name', says: 'the same name in another format', order: 'name', part: (f) => f.summary.split(' · ')[0] };
+    const runs = alike(ending).sort((a, b) => b.at - a.at);
+    if (runs.length > 1) return { files: runs, matched: ending(file), says: 'names that end in “_' + ending(file) + '”', order: 'time', part: (f) => stem(f).split('_')[0] };
+    return null;
+  }
+
+  // Where a key leads: always to a file that Left and Right reach too.
+  step(index, move, all) {
+    if (move === 'left' || move === 'right') return Math.max(0, Math.min(all.length - 1, index + (move === 'left' ? -1 : 1)));
+    const found = this.versions(all[index], all);
+    if (!found) return index;
+    const at = found.files.indexOf(all[index]) + (move === 'up' ? -1 : 1);
+    return all.indexOf(found.files[Math.max(0, Math.min(found.files.length - 1, at))]);
+  }
+
+  width(text, size, weight) {
+    if (!this.pen) {
+      const canvas = typeof document === 'undefined' ? null : document.createElement('canvas');
+      this.pen = canvas && canvas.getContext('2d');
+    }
+    if (!this.pen) return text.length * size * 0.52;
+    this.pen.font = (weight || 400) + ' ' + size + "px 'Segoe UI', Inter, system-ui, sans-serif";
+    return this.pen.measureText(text).width;
+  }
+
+  picture(scene, light) {
+    const lake = [
+      { sun: 'radial-gradient(circle at 62% 66%, #fffaf0 0 1.6%, rgba(255, 226, 160, 0.9) 2.6%, rgba(255, 170, 90, 0.45) 9%, transparent 26%)', sky: 'linear-gradient(180deg, #0d1838 0%, #27346e 28%, #8c4f86 50%, #e07f6a 62%, #f7b267 68%, #ffd896 72%)', far: 'linear-gradient(180deg, #6a4f86 0%, #3d3260 100%)', far2: '#534073', near: '#231a36', glint: 'radial-gradient(ellipse 7% 70% at 62% 0%, rgba(255, 226, 160, 0.85) 0 20%, rgba(255, 170, 90, 0.35) 50%, transparent 100%)', water: 'linear-gradient(180deg, #e9906a 0%, #8a4e74 30%, #2b2140 70%, #120e1f 100%)', fore: '#07060c' },
+      { sun: 'radial-gradient(circle at 62% 60%, #ffffff 0 2.2%, rgba(255, 244, 214, 0.8) 3.4%, rgba(255, 220, 170, 0.35) 12%, transparent 32%)', sky: 'linear-gradient(180deg, #3b5c93 0%, #7a93bd 30%, #c6b7c4 52%, #f1cdb4 64%, #ffe7c4 72%)', far: 'linear-gradient(180deg, #8b8cb0 0%, #626891 100%)', far2: '#767aa0', near: '#3a4462', glint: 'radial-gradient(ellipse 8% 70% at 62% 0%, rgba(255, 246, 220, 0.85) 0 20%, rgba(255, 224, 180, 0.35) 50%, transparent 100%)', water: 'linear-gradient(180deg, #e6cbb8 0%, #8f93b3 34%, #3f4d74 74%, #1f2946 100%)', fore: '#10141f' },
+      { sun: 'radial-gradient(circle at 62% 24%, #ffffff 0 2.4%, rgba(255, 255, 255, 0.55) 4%, rgba(255, 255, 255, 0.2) 14%, transparent 30%)', sky: 'linear-gradient(180deg, #2566ab 0%, #5b9bd3 34%, #a9d0ea 58%, #dceef7 72%)', far: 'linear-gradient(180deg, #7c98b5 0%, #55708c 100%)', far2: '#6884a0', near: '#2d4a43', glint: 'radial-gradient(ellipse 12% 60% at 62% 10%, rgba(255, 255, 255, 0.5) 0 20%, transparent 100%)', water: 'linear-gradient(180deg, #8bbcd8 0%, #3d7ba6 40%, #1c4a6d 78%, #113149 100%)', fore: '#0d1a14' },
+      { sun: 'radial-gradient(circle at 62% 40%, rgba(255, 255, 255, 0.35) 0 6%, transparent 34%)', sky: 'linear-gradient(180deg, #56606b 0%, #808b96 34%, #aab3ba 56%, #ccd2d5 72%)', far: 'linear-gradient(180deg, #87919b 0%, #6a747e 100%)', far2: '#78828c', near: '#3c4549', glint: 'radial-gradient(ellipse 20% 50% at 62% 0%, rgba(255, 255, 255, 0.25) 0 20%, transparent 100%)', water: 'linear-gradient(180deg, #a9b1b6 0%, #6b757d 40%, #3b444b 78%, #252c31 100%)', fore: '#12171a' },
+      { sun: 'radial-gradient(circle at 62% 30%, #f4f8ff 0 1.5%, rgba(190, 212, 255, 0.35) 3%, rgba(120, 150, 220, 0.18) 12%, transparent 30%)', sky: 'linear-gradient(180deg, #03060f 0%, #0a142b 34%, #182a4d 58%, #2a4169 72%)', far: 'linear-gradient(180deg, #1b2a49 0%, #111c34 100%)', far2: '#16233e', near: '#080f1f', glint: 'radial-gradient(ellipse 5% 70% at 62% 0%, rgba(210, 226, 255, 0.55) 0 16%, rgba(130, 160, 220, 0.2) 55%, transparent 100%)', water: 'linear-gradient(180deg, #253c63 0%, #101d38 42%, #070d1b 78%, #04070e 100%)', fore: '#020408' },
+      { sun: 'radial-gradient(circle at 62% 66%, #fff4e4 0 2.4%, rgba(255, 190, 120, 0.9) 3.6%, rgba(255, 120, 70, 0.5) 12%, transparent 34%)', sky: 'linear-gradient(180deg, #1a1233 0%, #4a1f55 28%, #a83a5c 48%, #ee6a48 62%, #ffa04f 70%, #ffc672 74%)', far: 'linear-gradient(180deg, #6d3358 0%, #3f1f45 100%)', far2: '#56294e', near: '#240f28', glint: 'radial-gradient(ellipse 8% 74% at 62% 0%, rgba(255, 206, 140, 0.9) 0 20%, rgba(255, 130, 80, 0.4) 50%, transparent 100%)', water: 'linear-gradient(180deg, #ee7a50 0%, #97385a 32%, #35173d 72%, #160a1c 100%)', fore: '#080409' }
+    ];
+    const bridge = [
+      { sky: 'linear-gradient(180deg, #3f6f9f 0%, #93b8d4 40%, #dfe6e4 66%)', disc: '#ffffff', hills: '#6f8794', sea: '#3c6278', steel: '#26323a' },
+      { sky: 'linear-gradient(180deg, #0b1024 0%, #1d2850 40%, #4b4a7a 66%)', disc: '#dfe7ff', hills: '#1a2140', sea: '#101731', steel: '#d9a05a' },
+      { sky: 'linear-gradient(180deg, #6b7480 0%, #a4abb2 40%, #cfd3d5 66%)', disc: '#e6e9ea', hills: '#8b949b', sea: '#66717a', steel: '#343b41' }
+    ];
+    if (scene === 'lake') return lake[light % lake.length];
+    if (scene === 'bridge') return bridge[light % bridge.length];
+    return { sky: '#7f7f7f' };
+  }
+
+  // The same picture as a preview, drawn with gradients only.
+  small(scene, light) {
+    const p = this.picture(scene, light);
+    const flat = (color, from, to) => 'linear-gradient(180deg, transparent ' + from + '%, ' + color + ' ' + from + '% ' + to + '%, transparent ' + to + '%)';
+    if (scene === 'lake') return p.glint + ' 0 100% / 100% 28% no-repeat, ' + p.water + ' 0 100% / 100% 28% no-repeat, ' + p.sun + ', ' + p.sky;
+    if (scene === 'bridge') return flat(p.sea, 68, 100) + ', ' + p.sky;
+    return 'radial-gradient(circle at 50% 50%, #1b1b1b 0 16%, transparent 17%), linear-gradient(90deg, transparent 49%, #d8d8d8 49% 51%, transparent 51%), #7f7f7f';
+  }
+
+  renderVals() {
+    const s = this.state || {};
+    const p = this.props || {};
+    const accent = '#40acff', lit = 'rgba(64, 172, 255, 0.18)', fill = 'rgba(64, 172, 255, 0.14)', muted = '#c4c4c4', faint = '#6a6a6a';
+    const w = p.width ?? 1440;
+    const h = p.height ?? 810;
+    const keys = p.keys ?? true;
+    const view = 'compare';
+    const library = view === 'library', image = view !== 'compare';
+    const opened = s.opened ?? {};
+    const open = opened[view] ?? p.open ?? true;
+    const t = s.opened ? (open ? 1 : 0) : p.t ?? (open ? 1 : 0);
+    const between = (a, b) => a + (b - a) * t;
+    const pointed = !open && (s.pointed ?? p.pointed ?? false);
+    const toggle = () => library || this.setState({ opened: { ...opened, [view]: !open }, pointed: false, spread: true });
+    const ROW = 72;
+    const rowH = between(0, ROW);
+    const narrow = w < 930;
+
+    // ---- The image view: which file shows, and what it belongs to.
+    const kind = p.kind ?? 'renders';
+    const folder = this.files(kind);
+    const all = folder.files;
+    const starts = { renders: 'run31_lake.png', set: '01b lake SDR peak800.jpg', shots: all[8].name };
+    const first = Math.max(0, all.findIndex((f) => f.name === (p.start ?? starts[kind])));
+    const index = s.index ?? (p.moves ?? []).reduce((at, move) => this.step(at, move, all), p.start === 'pair' ? all.findIndex((f) => f.name.endsWith('.png')) - 1 : first);
+    const file = all[index];
+    const found = this.versions(file, all);
+    const go = (move) => this.setState({ index: this.step(index, move, all), spread: false });
+    const byFolder = !found || (s.byFolder ?? p.byFolder ?? false);
+
+    // ---- The comparison: four runs, marked in this same folder.
+    const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+    const chosen = p.marks ?? ['run31_lake.png', 'run25_lake.png', 'run19_lake.png', 'run13_lake.png'];
+    const five = ['jxr', 'ultra', 'q98', 'q90', 'sdr'];
+    const called = { jxr: 'Lake at dusk.jxr', ultra: 'Lake at dusk Ultra HDR.jpg', q98: 'Lake at dusk q98.avif', q90: 'Lake at dusk q90.avif', sdr: 'Lake at dusk SDR.jpg', q80: 'Lake at dusk q80.avif', capped: 'Lake at dusk 1000 nits.avif', peak: 'Lake at dusk SDR peak800.jpg', small: 'Lake at dusk 1440p.avif' };
+    const looks = { ultra: 'saturate(0.97)', capped: 'brightness(0.99)', sdr: 'saturate(0.86) contrast(1.04) brightness(0.96)', peak: 'saturate(0.84) contrast(1.02) brightness(0.9)' };
+    // How far each is from A: what its map looks like, then percent of it
+    // that is slight, clear, strong and very strong, and the map's seed,
+    // which is the one of the approved boards.
+    const apart = {
+      ultra: [['gain', 5.2, 0.27, 0.03, 0, '0.9', '14', '1.1'], 1], q98: [['grain', 4.9, 0.049, 0.001, 0, '0.8', '8.8', '0.6'], 2], q90: [['grain', 24, 12.2, 3.4, 0.4, '2.5', '37', '4.5'], 1],
+      sdr: [['light', 14, 11, 8, 5, '4.4', '96', '18'], 1], q80: [['grain', 28, 20, 7, 1.4, '3.6', '52', '6'], 5], capped: [['bright', 0.8, 0.5, 0.4, 0.3, '0.3', '41', '0.0'], 2], peak: [['light', 15, 12, 10, 8, '5.2', '104', '20'], 1]
+    };
+    const sets = { five, eight: [...five, 'q80', 'capped', 'peak'], odd: ['jxr', 'q90', 'small', 'ultra'] };
+    const compared = (sets[p.images] ?? five).map((key) => ({ key, name: called[key], scene: 'lake', light: 0, filter: looks[key] ?? 'none' }));
+    const n = compared.length;
+    const percentOf = (v) => (v === 0 ? '0%' : v < 0.01 ? '< 0.01%' : v < 0.1 ? v.toFixed(2) + '%' : v < 10 ? Number(v.toFixed(1)) + '%' : Math.round(v) + '%');
+    const waiting = p.waiting ?? [];
+    const measured = (i) => !!apart[compared[i].key] && !waiting.includes(i);
+    const shareOf = (i) => { const d = apart[compared[i].key][0]; return percentOf(d[2] + d[3] + d[4]); };
+    const flat = s.layout ?? p.layout ?? 'split';
+    const flipping = flat === 'flip';
+    const layout = flipping ? 'split' : flat;
+    const sides = s.sides ?? p.sides ?? [0, Math.min(3, n - 1)];
+    const out = s.out ?? compared.map((_, i) => i).slice(4);
+    const difference = s.difference ?? p.difference ?? true;
+    const onScreen = flipping ? [s.flipAt ?? 0] : layout === 'split' ? sides : compared.map((_, i) => i).filter((i) => !out.includes(i));
+
+    // ---- The bar's right side. It depends on the window's width, and on
+    // whether the strip is open: then the pager, or Compare's layouts and
+    // Difference, are in the strip's row.
+    const step = image
+      ? (open ? (w >= 1079 ? 0 : w >= 957 ? 1 : w >= 930 ? 3 : w >= 797 ? 1 : 3) : (w >= 1243 ? 0 : w >= 1113 ? 1 : w >= 1037 ? 2 : w >= 930 ? 3 : w >= 877 ? 2 : 3))
+      : (open ? 0 : w >= 1132 ? 0 : w >= 791 ? 1 : 3);
+    const groupGap = step >= 1 ? 8 : 16;
+    const wordDiff = open || w >= 734;
+    const zoomMin = step >= 1 ? 56 : 92;
+    const switchW = step >= 3 ? 70 : 127;
+    const barWidth = (chip) => {
+      const parts = [zoomMin, switchW, narrow ? 88 : 136, 40];
+      if (!open) parts.push(step >= 2 ? 72 : 148);
+      if (chip) parts.push(89);
+      return parts.reduce((a, b) => a + b, 0) + groupGap * (parts.length - 1);
+    };
+    const roomBeside = (bar) => w - 12 - bar - (8 + (narrow ? 160 : 272) + 8 + 40 + 8) - 8;
+    const chipShown = image && (p.exposureOn ?? false) && roomBeside(barWidth(true)) >= 100;
+    const room = Math.max(60, roomBeside(barWidth(chipShown)));
+    const nameW = Math.ceil(this.width(file.name, 15, 600)) + 1;
+    const summaryW = Math.ceil(this.width(file.summary, 13)) + 8;
+    const showSummary = Math.min(nameW, 120) + summaryW <= room && (nameW + summaryW <= room || room - summaryW >= 120);
+    const compareRight = 162 + (wordDiff ? 90 : 48) + zoomMin + switchW + 80 + 5 * groupGap;
+    const countShown = !image && !open && 8 + (narrow ? 160 : 280) + 8 + 40 + 8 + 60 + 8 + compareRight + 12 <= w;
+
+    // ---- The strip. Its pictures stand in two places: in the row when it
+    // is open, and in a line 3 points tall on the bar's own bottom edge
+    // when it is folded. Opening moves each from one to the other.
+    const ease = '.24s cubic-bezier(.2,.8,.2,1)';
+    const filmL = narrow ? 184 : 296;
+    const filmW = w - filmL - between(12, 60);
+    const edgeW = w - filmL - 12;
+    const SMALL = 34, BIG = 42, GAP = 10, FLOOR = 58;
+    const stem = (f) => f.name.replace(/\.[^.]+$/, '');
+    let list, current, caption, total, place;
+    if (image) {
+      list = byFolder ? all : found.files;
+      current = list.indexOf(file);
+      caption = byFolder ? (f) => (kind === 'shots' ? stem(f).split(' - ')[1].slice(0, 8) : stem(f)) : (f) => found.part(f);
+      total = byFolder ? folder.total : list.length;
+      place = byFolder ? folder.first + current - 1 : current;
+    } else {
+      list = compared;
+      current = -1;
+      caption = stem;
+      total = n;
+    }
+    // Long folders: only the pictures around this one are there.
+    const from = list.length > 100 ? Math.max(0, Math.floor((current - 36) / 24) * 24) : 0;
+    const near = list.length > 100 ? list.slice(from, from + 96) : list;
+    const isOn = (i) => (image ? i === current : onScreen.includes(i));
+    const wide = near.map((f, k) => {
+      const on = isOn(from + k);
+      const text = Math.ceil(this.width(caption(f), 12, on ? 600 : 400)) + 2;
+      return Math.max(on ? Math.round(BIG * 16 / 9) : Math.round(SMALL * 16 / 9), Math.min(190, text));
+    });
+    const lefts = [];
+    let run = 4;
+    wide.forEach((x) => { lefts.push(run); run += x + GAP; });
+    const adds = !image && n < 8;
+    const length = run - GAP + 4 + (adds ? 52 : 0);
+    const inner = w - filmL - 60;
+    const at = image ? current - from : 0;
+    const most = Math.max(0, length - inner);
+    const slid = image ? Math.max(0, Math.min(most, lefts[at] + wide[at] / 2 - (w / 2 - filmL))) : 0;
+    // Folded, a few pictures lie flat right where they stand in the row. More
+    // share the whole line, and past 4 points each they are a plain line with
+    // the place lit.
+    const fits = image && length <= edgeW || !image;
+    const slice = (edgeW - (total - 1) * 2) / total;
+    const lineShown = !fits && slice < 4 || total !== list.length;
+    const making = p.making ?? false;
+    const letterOf = (f) => letters[chosen.indexOf(f.name)];
+    // The image view's own is lit in the accent, as in the library. In Compare
+    // those on screen are lit in white, as their letters are.
+    const light = image ? accent : '#ffffff';
+    const paper = 'grayscale(1) contrast(0.72) brightness(0.56)';
+    const mapped = (i) => difference && !image && i > 0 && measured(i);
+    const says = (i) => (!difference ? '' : i === 0 ? '. The original' : compared[i].key === 'small' ? '. Another size: 2560 × 1440' : measured(i) ? '. ' + shareOf(i) + ' of it is clearly different from A' : '. Measuring…');
+    const cells = near.map((f, k) => {
+      const i = from + k, on = isOn(i);
+      const high = on ? BIG : SMALL;
+      const letter = image ? (kind === 'renders' ? letterOf(f) : undefined) : letters[i];
+      const waits = making && !on && k % 3 !== 0;
+      const asLine = !lineShown;
+      const away = image ? Math.abs(i - current) : 0;
+      const way = s.opened ? t : Math.max(0, Math.min(1, t * 1.6 - 0.06 * Math.min(10, away)));
+      // They move sideways together, so none passes another, and grow one
+      // after the other, starting at the one on screen.
+      const grow = (a, b) => a + (b - a) * way;
+      // "diff" after a number, where the preview is wide enough. What the
+      // tag has beside its text gives way first.
+      const tagged = (i, room) => {
+        const spare = i && measured(i) ? room - this.width(shareOf(i), 12, 600) - this.width(' diff', 12) : -1;
+        return spare >= 3 ? { tagWord: ' diff', tagPad: Math.min(4, spare / 2) } : { tagWord: '', tagPad: 4 };
+      };
+      return {
+        x: between(asLine && !fits ? i * (slice + 2) : lefts[k] - (fits ? 0 : slid), lefts[k] - slid), w: between(asLine && !fits ? slice : wide[k], wide[k]),
+        y: grow(pointed ? 3 : 9, FLOOR - high), h: grow(pointed ? 9 : 3, high),
+        round: grow(pointed ? 2 : 1, 4), seen: lineShown ? way : 1,
+        back: way < 0.5 && on ? light : way < 0.5 ? '#4a4a4a' : waits ? '#1c1c1c' : '#0b0b0b', ring: open && on ? '0 0 0 1px #0b0b0b, 0 0 0 3px ' + light : '0 0 0 1px transparent, 0 0 0 3px transparent',
+        picH: Math.max(high, wide[k] * 9 / 16), picUp: -Math.max(high, wide[k] * 9 / 16) / 2, pic: waits ? 'transparent' : this.small(f.scene, f.light), filter: mapped(i) ? paper : f.filter ?? 'none', scene: this.picture(f.scene, f.light),
+        isLake: f.scene === 'lake' && !waits, isBridge: f.scene === 'bridge' && !waits,
+        bright: on ? grow(0, 1) : grow(pointed ? 0.8 : 0.55, image ? Math.max(0.42, 0.8 - 0.05 * away) : mapped(i) ? 0.8 : 0.5), making: open && waits,
+        mapped: mapped(i), draw: mapped(i) ? this.smallPainter(apart[f.key][0], apart[f.key][1]) : undefined, colored: on ? grow(0, 1) : grow(0.55, 0.8),
+        tagged: difference && !image && (i === 0 ? high === BIG || wide[k] >= 80 : measured(i)), tag: i ? (measured(i) ? shareOf(i) : '') : 'Original', tagIn: on ? 3 : 1, ...tagged(i, wide[k] - (on ? 3 : 1)), tagInk: on ? '#ffffff' : '#dcdcdc',
+        caption: caption(f), ink: on ? '#ffffff' : muted, weight: on ? 600 : 400,
+        lettered: !!letter, letter, disc: image ? accent : on ? '#ffffff' : '#8a8a8a', late: s.spread ? Math.min(10, away) * 14 : 0,
+        name: f.name, current: on ? 'true' : 'false', adds: false,
+        tip: image ? f.name : letters[i] + ': ' + f.name + says(i) + (on ? '' : '. Not on screen: a click shows it'),
+        pick: () => (image ? this.setState({ index: all.indexOf(f), spread: false }) : this.show(i, { flat, sides, out, n }))
+      };
+    });
+    if (adds) {
+      cells.push({
+        x: between(edgeW, run - slid), w: 46, y: between(9, FLOOR - SMALL), h: between(3, SMALL), round: 4, seen: t, back: '#1c1c1c', ring: 'none', picH: 0, picUp: 0, pic: 'none', filter: 'none', bright: 0, isLake: false, isBridge: false,
+        caption: 'Add', ink: muted, weight: 400, lettered: false, name: 'Add an image', current: 'false', adds: true, making: false, late: 0, tip: 'Add an image', pick: () => {}
+      });
+    }
+    const softL = open && slid > 1, softR = open && slid < most - 1;
+    const soft = (left, right) => 'linear-gradient(90deg, ' + (left ? 'transparent, #000 36px' : '#000') + ', ' + (right ? '#000 calc(100% - 36px), transparent' : '#000') + ')';
+
+    // ---- The row's left end: the two ways to walk, or Compare's tools.
+    const walk = (move, back, on, label, where, tips, shown, usable) => ({
+      across: move === 'across', upright: move === 'upright', back, on, label, place: where, labelled: !narrow || !where, lit: shown,
+      backTip: tips[0], onTip: tips[1], tip: tips[2], bg: shown ? fill : 'transparent', color: !usable ? faint : shown ? accent : muted, arrows: !usable ? faint : shown ? accent : muted, weight: shown ? 600 : 400,
+      show: () => { if (usable) this.setState({ byFolder: move === 'across' }); }
+    });
+    const upTips = !found ? ['No other version', 'No other version', 'No other file here shows the same thing, by its name']
+      : [found.order === 'time' ? 'Newer version (Up)' : 'Previous version (Up)', found.order === 'time' ? 'Older version (Down)' : 'Next version (Down)', 'Versions of this shot: ' + found.says];
+    const walks = [
+      walk('across', () => go('left'), () => go('right'), folder.called, (folder.first + index) + ' of ' + folder.total, ['Previous image (Left)', 'Next image (Right)', 'The images in ' + folder.folder], byFolder, true),
+      walk('upright', () => go('up'), () => go('down'), found ? found.matched : 'No other version', found ? (found.files.indexOf(file) + 1) + ' of ' + found.files.length : '', upTips, !byFolder, !!found)
+    ];
+    const choice = (name, hint) => {
+      const now = flat === name;
+      return { on: now, hint, back: now ? lit : 'transparent', color: now ? accent : muted, pick: () => this.setState({ layout: name }) };
+    };
+
+    // ---- What shows under it.
+    const stageTop = 56 + rowH;
+    const stageH = h - stageTop;
+    const pictures = [], names = [], shares = [];
+    const alts = { lake: 'A render: a lake below mountains', bridge: 'A bridge over water', chart: 'A lens test chart' };
+    const picture = (f, area, clip, more) => {
+      const sceneW = Math.round(Math.min(area.width, area.height * 16 / 9)), sceneH = Math.round(Math.min(area.width * 9 / 16, area.height));
+      return { ...area, clip, sceneW, sceneH, x: Math.round((area.width - sceneW) / 2), y: Math.round((area.height - sceneH) / 2), pic: this.picture(f.scene, f.light), filter: f.filter, alt: alts[f.scene], isLake: f.scene === 'lake', isBridge: f.scene === 'bridge', isChart: f.scene === 'chart', mapped: false, ...more };
+    };
+    let percent;
+    if (image) {
+      pictures.push(picture(file, { left: 0, top: 0, width: w, height: stageH }, 'none'));
+      percent = Math.min(w / 3840, stageH / 2160);
+    } else {
+      const look = (i) => (mapped(i) ? { mapped: true, filter: paper, alt: 'The map of what differs from A', draw: this.painter(...apart[compared[i].key], 'rising') } : {});
+      const single = layout === 'split';
+      const columns = single ? 1 : layout === 'side' ? onScreen.length : 2, rows = !single && layout === 'grid' ? Math.ceil(onScreen.length / 2) : 1;
+      const cellW = (w - 2 * (columns - 1)) / columns, cellH = (stageH - 2 * (rows - 1)) / rows;
+      const box = (k) => ({ left: Math.round((k % columns) * (cellW + 2)), top: Math.round(Math.floor(k / columns) * (cellH + 2)) + 36, width: Math.round(cellW), height: Math.round(cellH) - 36 });
+      const wideOf = (text, weight) => Math.ceil(this.width(text, 13, weight));
+      // Words where every name on screen leaves room for them, or in no bar.
+      const saidOf = (i) => (measured(i) ? [shareOf(i), ' clearly different' + (onScreen.includes(0) ? '' : ' from A')] : ['', !i ? 'Original' : compared[i].key === 'small' ? 'Another size: 2560 × 1440' : 'Measuring…']);
+      const roomFor = single && !flipping ? w / 2 - 6 - 26 : cellW - 6 - 12;
+      const wordsFit = onScreen.every((i) => 28 + 2 + wideOf(compared[i].name) + 32 + 2 + 28 + 12 + wideOf(saidOf(i)[0], 600) + wideOf(saidOf(i)[1]) + 2 <= roomFor);
+      const named = (i, area, end) => {
+        const nameW2 = 28 + 2 + wideOf(compared[i].name) + 32 + 2 + 28;
+        names.push({ letter: letters[i], name: compared[i].name, top: area.top - 36, left: end ? area.left + area.width - 6 - nameW2 : area.left + 6 });
+        if (!difference) return;
+        const [share, said] = saidOf(i);
+        const words = wordsFit || !share ? said : ' diff';
+        const width = wideOf(share, 600) + wideOf(words) + 2;
+        const left = !single || flipping ? area.left + area.width - 12 - width : end ? w / 2 + 26 : w / 2 - 26 - width;
+        shares.push({ number: share, words, width, left: Math.round(left), top: area.top - 36, align: end ? 'left' : 'right' });
+      };
+      if (flipping || !single) onScreen.forEach((i, k) => { pictures.push(picture(compared[i], box(k), 'none', look(i))); named(i, box(k), false); });
+      else {
+        pictures.push(picture(compared[sides[0]], box(0), 'inset(0 ' + (w - Math.round(w / 2)) + 'px 0 0)', look(sides[0])));
+        pictures.push(picture(compared[sides[1]], box(0), 'inset(0 0 0 ' + Math.round(w / 2) + 'px)', look(sides[1])));
+        named(sides[0], box(0), false);
+        named(sides[1], box(0), true);
+      }
+      percent = Math.min(cellW / 3840, (cellH - 36) / 2160);
+    }
+    const splitShown = !image && layout === 'split' && !flipping;
+    const steps = Component.palette('rising').map((c, i) => {
+      const name = ['None', 'Slight', 'Clear', 'Strong', 'Very strong'][i];
+      return { name, color: c ? 'rgb(' + c.join(', ') + ')' : '#5a5a5a', w: Math.ceil(this.width(name, 12)) + 18 };
+    });
+    const keyW = steps.reduce((sum, k) => sum + k.w, 0) + 8;
+    const countedW = steps.slice(2).reduce((sum, k) => sum + k.w, 0) + 4;
+    const keyShown = difference && open && !narrow && length + 32 + keyW <= inner;
+
+    const tab = (name, key) => {
+      const now = view === key;
+      return {
+        name, current: now ? 'page' : 'false', color: now ? '#ffffff' : muted, weight: now ? 600 : 400, line: now ? accent : 'transparent', min: 44, pad: narrow ? 12 : 16, badge: key === 'compare',
+        libraryIcon: narrow && key === 'library', imageIcon: narrow && key === 'image', compareIcon: narrow && key === 'compare',
+        hint: { library: 'Library: the folders and their images', image: 'Image: the one you were viewing', compare: 'Compare the marked images (C)' }[key],
+        pick: () => {}
+      };
+    };
+    const tiles = !library ? [] : all.slice(Math.max(0, index - index % 5 - 5)).slice(0, 25).map((f) => ({
+      name: f.name, format: f.summary.split(' · ')[0], pic: this.small(f.scene, f.light), filter: f.filter, scene: this.picture(f.scene, f.light), isLake: f.scene === 'lake', isBridge: f.scene === 'bridge',
+      ring: f === file ? '0 0 0 2px #0b0b0b, 0 0 0 4px ' + accent : 'none', open: () => this.setState({ index: all.indexOf(f), view: 'image', spread: false })
+    }));
+    const mark = kind === 'renders' ? letterOf(file) : undefined;
+    const what = image ? (byFolder ? 'The images in ' + folder.called + ': ' + (folder.first + index) + ' of ' + folder.total : 'Versions of this shot: ' + (current + 1) + ' of ' + total) : 'The ' + n + ' images compared';
+    return {
+      steps, keyW, countedW, keyShown, keySays: 'The colors: none, slight, clear, strong and very strong. The last three count as clearly different from A', diffSays: difference ? 'shows the pictures' : 'shows what differs',
+      w, h, boardH: h + (keys ? 72 : 0), keys, wide: !narrow, narrow, inImage: view === 'image', inCompare: view === 'compare', inLibrary: library, viewing: !library, tiles, shelf: folder.called, shelfSays: folder.total + ' images', toggle, openNow: open, folded: !open && !library, foldSays: library ? 'does nothing in the library' : open ? 'folds the strip' : 'opens the strip', ease,
+      up: () => { if (view === 'image') go('up'); }, down: () => { if (view === 'image') go('down'); },
+      left: () => (library ? go('left') : image ? go('left') : this.setState({ sides: [sides[0], this.other(sides, n, -1)] })), right: () => (image ? go('right') : this.setState({ sides: [sides[0], this.other(sides, n, 1)] })),
+      keysSay: library ? 'The library has had its own row under the bar all along' : image ? 'Up and Down go through the versions, Left and Right through the folder' : 'Left and Right change the image on the right',
+      tabs: [tab('Library', 'library'), tab('Image', 'image'), tab('Compare', 'compare')], count: n, countShown,
+      name: file.name, path: folder.folder + file.name, summary: file.summary, showSummary, nameRoom: Math.floor(showSummary ? room - summaryW : room),
+      groupGap, chipShown, pagerInBar: image && !open, pagerWords: step < 2, position: (folder.first + index) + ' of ' + folder.total, toolsInBar: !image && !open,
+      percent: Math.round(percent * 100) + '%', zoomMin, zoomShowPercent: step < 1, showSwitch: step < 3, showToggle: step >= 3, detailsInBar: !image || !narrow,
+      markTip: mark ? 'Marked for comparing, as ' + mark + ' (M)' : 'Mark for comparing (M)', markRing: mark ? accent : muted, markDisc: mark ? accent : 'transparent', markLetter: mark ?? '',
+      split: choice('split', 'Split: two images with a divider'), side: choice('side', 'Side by side'), grid: choice('grid', 'Grid: two by two'), flip: choice('flip', 'Flip: one image at a time (Space)'),
+      diff: { on: difference, word: wordDiff ? 'Difference' : 'Diff', width: open && narrow ? 162 : wordDiff ? 90 : 48, back: difference ? lit : 'transparent', color: difference ? accent : '#ffffff', weight: difference ? 600 : 400, hint: difference ? 'Difference (D): back to the pictures' : 'Difference (D): colors show where the others differ from the original, A', pick: () => this.setState({ difference: !difference }) },
+      toolH: open && narrow ? 30 : 34, toolIn: open && narrow ? 26 : 30, toolsLeft: 14, toolsRun: narrow ? 'column' : 'row', toolsAlign: 'center', toolsGap: narrow ? 4 : 8,
+      rowH, rowShown: Math.max(0, t * 2 - 1), columnW: narrow ? 156 : 264, walks,
+      filmL, filmW, filmH: 12 + rowH, filmHit: open ? 'auto' : 'none', filmSays: what, fade: softL || softR ? soft(softL, softR) : 'none', cells, cellTab: open ? 0 : -1,
+      rail: pointed ? '#2b2b2b' : '#212121', railSeen: 1 - t, lineShown: !open && lineShown, lineAt: image ? Math.round((edgeW - Math.max(10, edgeW / total)) * place / Math.max(1, total - 1)) : 0, lineW: Math.max(10, Math.round(edgeW / total)), lineY: pointed ? 3 : 9, lineH: pointed ? 9 : 3,
+      edgeTip: what + '. Click to open the strip (V)', edgeIn: () => this.setState({ pointed: true }), edgeOut: () => this.setState({ pointed: false }),
+      tipShown: !!p.pointed && !open && !s.opened, tipX: Math.round(filmL + edgeW * 0.32), pointerX: Math.round(filmL + edgeW * 0.32) + 24,
+      stageTop, stageH, stageBack: image ? '#151515' : '#0b0b0b', pictures, names, shares, splitShown, dividerX: Math.round(w / 2), swapX: Math.round(w / 2) - 16, swap: () => this.setState({ sides: [sides[1], sides[0]] })
+    };
+  }
+
+  // A click on a picture in Compare's strip: on the right of a split, on
+  // screen or off it in the other layouts.
+  show(i, { flat, sides, out, n }) {
+    if (flat === 'flip') this.setState({ flipAt: i });
+    else if (flat === 'split') { if (i !== sides[0] && i !== sides[1]) this.setState({ sides: [sides[0], i] }); }
+    else if (out.includes(i)) { if (n - out.length < 4) this.setState({ out: out.filter((k) => k !== i) }); }
+    else if (n - out.length > 1) this.setState({ out: [...out, i] });
+  }
+
+  other(sides, n, by) {
+    let next = sides[1];
+    do next = (next + by + n) % n; while (next === sides[0]);
+    return next;
+  }
+
+  // The colors: none, slight, clear, strong, very strong. "rising" gets
+  // lighter at each step. "asked" is the order not chosen.
+  static palette(colors) {
+    const blue = [47, 104, 210], orange = [242, 125, 38], yellow = [255, 218, 70], white = [255, 255, 255];
+    return colors === 'asked' ? [null, blue, yellow, orange, white] : [null, blue, orange, yellow, white];
+  }
+
+  // A map's cells are 3 x 3 pixels of a 3840 x 2160 image, the square each
+  // pixel is averaged over. Everything here is drawn: noise laid over the
+  // boards' own scene, cut so that the colors take the shares given.
+  painter(d, seed, colors) {
+    const key = d.join() + ':' + seed + ':' + colors;
+    return (el) => {
+      if (!el || el.painted === key) return;
+      el.painted = key;
+      const W = 1280, H = 720;
+      const levels = this.levels(d, seed, W, H);
+      const pen = el.getContext('2d');
+      const out = pen.createImageData(W, H);
+      const palette = Component.palette(colors);
+      const alpha = [0, 190, 240, 248, 255];
+      for (let i = 0; i < levels.length; i += 1) {
+        const level = levels[i];
+        if (!level) continue;
+        const color = palette[level];
+        out.data[i * 4] = color[0];
+        out.data[i * 4 + 1] = color[1];
+        out.data[i * 4 + 2] = color[2];
+        out.data[i * 4 + 3] = alpha[level];
+      }
+      pen.putImageData(out, 0, 0);
+    };
+  }
+
+  // A map as small as a preview. Each of its pixels covers many of the
+  // map's and shows the step of their fourth-power mean, as the large map
+  // does zoomed out, so a small strong spot stays.
+  smallPainter(d, seed) {
+    const key = 'small:' + d.join() + ':' + seed;
+    return (el) => {
+      if (!el || el.painted === key) return;
+      el.painted = key;
+      const W = 1280, H = 720, w = el.width, h = el.height;
+      const levels = this.levels(d, seed, W, H);
+      const worth = [0.8, 2.8, 5.6, 11, 22].map((v) => v ** 4), cuts = [2, 4, 8, 16].map((v) => v ** 4);
+      const pen = el.getContext('2d');
+      const out = pen.createImageData(w, h);
+      const palette = Component.palette('rising');
+      for (let y = 0, i = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1, i += 1) {
+          const x0 = Math.floor((x * W) / w), x1 = Math.floor(((x + 1) * W) / w), y0 = Math.floor((y * H) / h), y1 = Math.floor(((y + 1) * H) / h);
+          let sum = 0;
+          for (let v = y0; v < y1; v += 1) for (let u = x0; u < x1; u += 1) sum += worth[levels[v * W + u]];
+          const color = palette[cuts.filter((cut) => sum / ((x1 - x0) * (y1 - y0)) >= cut).length];
+          if (color) out.data.set([...color, 245], i * 4);
+        }
+      }
+      pen.putImageData(out, 0, 0);
+    };
+  }
+
+  // The scene as numbers: how light each cell is, how near an edge, and
+  // how far from the sun.
+  land(W, H) {
+    const kept = (globalThis.theiaDifferenceLand ??= {});
+    if (kept.light) return kept;
+    const el = document.createElement('canvas');
+    el.width = W;
+    el.height = H;
+    const pen = el.getContext('2d', { willReadFrequently: true });
+    const down = (y0, y1, stops) => { const g = pen.createLinearGradient(0, y0, 0, y1); stops.forEach(([at, color]) => g.addColorStop(at, color)); return g; };
+    const outlines = [];
+    const shape = (part, fill, x, y, width, height, points) => {
+      outlines.push([part, x, y, width, height, points]);
+      pen.fillStyle = fill;
+      pen.beginPath();
+      points.forEach(([px, py], i) => { const to = [x + (width * px) / 100, y + (height * py) / 100]; if (i) pen.lineTo(to[0], to[1]); else pen.moveTo(to[0], to[1]); });
+      pen.fill();
+    };
+    pen.fillStyle = down(0, H, [[0, '#0d1838'], [0.28, '#27346e'], [0.5, '#8c4f86'], [0.62, '#e07f6a'], [0.68, '#f7b267'], [0.72, '#ffd896']]);
+    pen.fillRect(0, 0, W, H);
+    const sx = 0.62 * W, sy = 0.66 * H, reach = Math.hypot(sx, sy);
+    const sun = pen.createRadialGradient(sx, sy, 0, sx, sy, reach);
+    [[0, '#fffaf0'], [0.016, '#fffaf0'], [0.026, 'rgba(255, 226, 160, 0.9)'], [0.09, 'rgba(255, 170, 90, 0.45)'], [0.26, 'rgba(255, 170, 90, 0)']].forEach(([at, color]) => sun.addColorStop(at, color));
+    pen.fillStyle = sun;
+    pen.fillRect(0, 0, W, H);
+    shape(1, down(0.5 * H, 0.72 * H, [[0, '#6a4f86'], [1, '#3d3260']]), 0, 0.5 * H, W, 0.22 * H, [[0, 70], [8, 40], [15, 55], [24, 20], [33, 50], [41, 35], [50, 60], [58, 30], [66, 52], [75, 18], [84, 45], [92, 32], [100, 50], [100, 100], [0, 100]]);
+    shape(2, '#231a36', 0, 0.58 * H, W, 0.14 * H, [[0, 40], [10, 70], [20, 30], [30, 65], [38, 50], [48, 80], [60, 45], [70, 75], [80, 35], [90, 60], [100, 25], [100, 100], [0, 100]]);
+    shape(3, down(0.72 * H, H, [[0, '#e9906a'], [0.3, '#8a4e74'], [0.7, '#2b2140'], [1, '#120e1f']]), 0, 0.72 * H, W, 0.28 * H, [[0, 0], [100, 0], [100, 100], [0, 100]]);
+    shape(4, '#07060c', 0, 0.5 * H, 0.3 * W, 0.5 * H, [[0, 0], [6, 18], [4, 18], [10, 34], [7, 34], [14, 50], [18, 38], [16, 38], [22, 54], [20, 54], [28, 72], [40, 80], [60, 88], [100, 100], [0, 100]]);
+    shape(4, '#07060c', 0.78 * W, 0.66 * H, 0.22 * W, 0.34 * H, [[100, 0], [88, 24], [91, 24], [80, 46], [84, 46], [70, 70], [40, 86], [0, 100], [100, 100]]);
+    const px = pen.getImageData(0, 0, W, H).data;
+    const count = W * H;
+    // Which part of the scene a cell is in: 0 sky, 1 far and 2 near
+    // mountains, 3 the lake, 4 the trees.
+    const parts = document.createElement('canvas');
+    parts.width = W;
+    parts.height = H;
+    const ink = parts.getContext('2d', { willReadFrequently: true });
+    ink.fillStyle = 'rgb(0, 0, 0)';
+    ink.fillRect(0, 0, W, H);
+    outlines.forEach(([part, x, y, width, height, points]) => {
+      ink.fillStyle = 'rgb(' + part * 60 + ', 0, 0)';
+      ink.beginPath();
+      points.forEach(([px1, py1], i) => { const to = [x + (width * px1) / 100, y + (height * py1) / 100]; if (i) ink.lineTo(to[0], to[1]); else ink.moveTo(to[0], to[1]); });
+      ink.fill();
+    });
+    const marks = ink.getImageData(0, 0, W, H).data;
+    const region = new Uint8Array(count);
+    for (let i = 0; i < count; i += 1) region[i] = Math.round(marks[i * 4] / 60);
+    const light = new Float32Array(count), near = new Float32Array(count), sunAt = new Float32Array(count), glitter = new Float32Array(count);
+    for (let i = 0; i < count; i += 1) light[i] = (0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]) / 255;
+    const edge = new Float32Array(count);
+    for (let y = 0, i = 0; y < H; y += 1) {
+      for (let x = 0; x < W; x += 1, i += 1) {
+        const step = (x + 1 < W ? Math.abs(light[i + 1] - light[i]) : 0) + (y + 1 < H ? Math.abs(light[i + W] - light[i]) : 0);
+        edge[i] = Math.min(1, Math.max(0, step - 0.03) * 12);
+        sunAt[i] = Math.hypot(x - sx, y - sy) / reach;
+        const ly = (y / H - 0.72) / 0.28, lx = (x / W - 0.62) / 0.07;
+        glitter[i] = ly >= 0 ? Math.max(0, 1 - Math.hypot(lx, ly / 0.7)) : 0;
+      }
+    }
+    // Compression spreads what an edge does over the cells around it.
+    const R = 4;
+    const across = new Float32Array(count);
+    for (let y = 0; y < H; y += 1) {
+      let sum = 0;
+      for (let x = -R; x < W; x += 1) {
+        if (x + R < W) sum += edge[y * W + x + R];
+        if (x - R - 1 >= 0) sum -= edge[y * W + x - R - 1];
+        if (x >= 0) across[y * W + x] = sum;
+      }
+    }
+    for (let x = 0; x < W; x += 1) {
+      let sum = 0;
+      for (let y = -R; y < H; y += 1) {
+        if (y + R < H) sum += across[(y + R) * W + x];
+        if (y - R - 1 >= 0) sum -= across[(y - R - 1) * W + x];
+        if (y >= 0) near[y * W + x] = Math.min(1, sum / 9);
+      }
+    }
+    return Object.assign(kept, { light, near, sunAt, glitter, region });
+  }
+
+  levels(d, seed, W, H) {
+    const kept = (globalThis.theiaDifferenceLevels ??= {});
+    const key = d.join() + ':' + seed;
+    if (kept[key]) return kept[key];
+    const { light, near, sunAt, glitter, region } = this.land(W, H);
+    const hash = (x, y, k) => {
+      let v = Math.imul(x + 1, 374761393) + Math.imul(y + 1, 668265263) + Math.imul(k + 1, 1274126177);
+      v = Math.imul(v ^ (v >>> 13), 1274126177);
+      return ((v ^ (v >>> 16)) >>> 0) / 4294967296;
+    };
+    // Noise in soft blots, size cells wide.
+    const soft = (x, y, size, k) => {
+      const gx = Math.floor(x / size), gy = Math.floor(y / size);
+      let fx = x / size - gx, fy = y / size - gy;
+      fx = fx * fx * (3 - 2 * fx);
+      fy = fy * fy * (3 - 2 * fy);
+      const upper = hash(gx, gy, k) * (1 - fx) + hash(gx + 1, gy, k) * fx;
+      const lower = hash(gx, gy + 1, k) * (1 - fx) + hash(gx + 1, gy + 1, k) * fx;
+      return upper * (1 - fy) + lower * fy;
+    };
+    const look = d[0];
+    const count = W * H;
+    const score = new Float32Array(count);
+    // Where compression hurts: hardly in the smooth sky, most in what has
+    // detail, and nowhere near black, where stray light hides it.
+    const texture = [0.13, 0.7, 0.55, 0.85, 0.1];
+    let least = Infinity, most = -Infinity;
+    for (let y = 0, i = 0; y < H; y += 1) {
+      for (let x = 0; x < W; x += 1, i += 1) {
+        const part = region[i];
+        const fine = hash(x, y, seed);
+        const blot = part === 3 ? soft(x, y * 3, 9, seed + 7) : soft(x, y, 5, seed + 7);
+        const patch = soft(x, y, 26, seed + 23);
+        const grain = 2.6 * Math.pow(0.3 * fine + 0.42 * blot + 0.28 * patch, 2.4);
+        const seen = Math.min(1, light[i] * 4.5);
+        let v;
+        if (look === 'grain') v = seen * texture[part] * grain + Math.pow(near[i], 1.4) * fine * (0.12 + 0.75 * blot + 0.3 * patch) * (part === 4 ? 0.45 : 0.95);
+        else if (look === 'gain') v = Math.exp(-Math.pow((sunAt[i] - 0.05) / 0.016, 2)) * (0.3 + 0.7 * blot) * (part === 0 ? 1 : 0.2) + glitter[i] * 0.8 * blot + near[i] * 0.42 * fine + 0.24 * seen * grain;
+        else if (look === 'bright') v = (part === 0 ? 1.2 * Math.exp(-Math.pow(sunAt[i] / 0.05, 2)) : 0) + 0.8 * glitter[i] + 0.05 * grain;
+        else if (look === 'light') v = light[i] * 0.9 + (part === 0 ? Math.exp(-Math.pow(sunAt[i] / 0.12, 2)) : 0) + 0.6 * glitter[i] + 0.06 * grain;
+        else v = seen * (0.55 - Math.abs(light[i] - (d[5] === '2.9' ? 0.52 : d[5] === '2.1' ? 0.36 : 0.62))) + 0.07 * grain + 0.05 * patch;
+        score[i] = v;
+        if (v < least) least = v;
+        if (v > most) most = v;
+      }
+    }
+    // Where to cut, so that each color takes its share.
+    const bins = 65536;
+    const tally = new Uint32Array(bins);
+    const k = (bins - 1) / (most - least);
+    for (let i = 0; i < count; i += 1) tally[((score[i] - least) * k) | 0] += 1;
+    const cuts = [];
+    let over = 0, bin = bins - 1;
+    for (const share of [d[4], d[4] + d[3], d[4] + d[3] + d[2], d[4] + d[3] + d[2] + d[1]]) {
+      const goal = (share / 100) * count;
+      while (bin >= 0 && over + tally[bin] <= goal) { over += tally[bin]; bin -= 1; }
+      cuts.push(bin);
+    }
+    const levels = new Uint8Array(count);
+    for (let i = 0; i < count; i += 1) {
+      const at = ((score[i] - least) * k) | 0;
+      levels[i] = at > cuts[0] ? 4 : at > cuts[1] ? 3 : at > cuts[2] ? 2 : at > cuts[3] ? 1 : 0;
+    }
+    kept[key] = levels;
+    return levels;
+  }
+}
+</script>
+</body>
+</html>

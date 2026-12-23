@@ -515,3 +515,44 @@ highlights clip. `SdrLook` in `theia-core` is the reference; the shader's
 `sdr_look` mirrors it, and a test checks the chart's PQ PNG against the
 plugin's JPEG of it, `test_assets/hdr-chart-pq-sdr-look.jpg`, within
 JPEG's error.
+
+## How different two colors look
+
+Difference in the compare view (FR-6.4) measures $\Delta E_{ITP}$ (ITU-R
+BT.2124), which was made for HDR: 1 is about the least difference an eye
+can see. It compares the light in the two files, so exposure, SDR preview
+and the display don't count. A gain-map image is its HDR picture in full,
+and light that is relative to SDR white is read at the one set in Viewing.
+
+1. The light goes to Rec. 2020 primaries, in nits, from 0 to 10,000.
+2. Each pixel is averaged with its neighbors, 3 by 3. A conversion changes
+   the noise of single pixels, which nobody sees.
+3. Every channel gets 0.5 nits more, for the stray light on any screen in
+   a room. Without it, near-blacks that look the same count as very
+   different.
+4. Then BT.2100's $IC_TC_P$ for PQ, with $L'$, $M'$ and $S'$ the PQ codes:
+
+$$
+\begin{aligned}
+L &= (1688R + 2146G + 262B) / 4096 & I &= 0.5L' + 0.5M' \\
+M &= (683R + 2951G + 462B) / 4096 & C_T &= (6610L' - 13613M' + 7003S') / 4096 \\
+S &= (99R + 309G + 3688B) / 4096 & C_P &= (17933L' - 17390M' - 543S') / 4096
+\end{aligned}
+$$
+
+$$
+\Delta E_{ITP} = 720 \sqrt{\Delta I^2 + (0.5\,\Delta C_T)^2 + \Delta C_P^2}
+$$
+
+A map shows steps of it, which start at 2, 4, 8 and 16. Zoomed out, a
+screen pixel covers several map pixels, each with an area $a$ and a
+difference $d$, and shows the step of their fourth-power mean:
+
+$$
+\left(\frac{\sum a\,d^4}{\sum a}\right)^{1/4}
+$$
+
+`Itp`, `DifferenceStep` and `map_light` in `theia-core` are the reference.
+`Pair::measure` in `theia-codecs` goes over whole images, with a table for
+PQ, and the map's shader mirrors `map_light`. The strip's previews draw a
+smaller copy of the map, whose pixels are such means too (`map_together`).

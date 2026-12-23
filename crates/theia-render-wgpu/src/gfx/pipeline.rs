@@ -145,19 +145,25 @@ impl ImageUniform {
     /// `[left, top, right, bottom]`, drawn at `scale` target pixels per
     /// image pixel.
     pub fn placed(self, rectangle: [f32; 4], target: [u32; 2], scale: f32) -> Self {
-        let [left, top, right, bottom] = rectangle;
-        let (width, height) = (target[0].max(1) as f32, target[1].max(1) as f32);
         Self {
-            placement: [
-                left / width * 2.0 - 1.0,
-                1.0 - top / height * 2.0,
-                right / width * 2.0 - 1.0,
-                1.0 - bottom / height * 2.0,
-            ],
+            placement: device_rectangle(rectangle, target),
             texels_per_pixel: 1.0 / scale,
             ..self
         }
     }
+}
+
+/// A rectangle of a `target` of physical pixels, `[left, top, right,
+/// bottom]`, in normalized device coordinates.
+pub(super) fn device_rectangle(rectangle: [f32; 4], target: [u32; 2]) -> [f32; 4] {
+    let [left, top, right, bottom] = rectangle;
+    let (width, height) = (target[0].max(1) as f32, target[1].max(1) as f32);
+    [
+        left / width * 2.0 - 1.0,
+        1.0 - top / height * 2.0,
+        right / width * 2.0 - 1.0,
+        1.0 - bottom / height * 2.0,
+    ]
 }
 
 /// Rows of a 3x3 matrix as a WGSL `mat3x3<f32>` in a uniform: columns,
@@ -331,43 +337,24 @@ impl HdrPipeline {
 mod tests {
     use std::mem::{offset_of, size_of};
 
-    use naga::{Expression, Literal, TypeInner};
+    use naga::Literal;
     use theia_core::color::{
         HLG_SYSTEM_GAMMA, PQ_SCRGB_SCALE, SDR_LOOK_BLACK, SDR_LOOK_FADE_EXPONENT,
         SDR_LOOK_FADE_START, SDR_LOOK_FADE_STRENGTH,
     };
 
     use super::*;
+    use crate::gfx::shader_checks::{self, struct_layout};
 
     fn shader() -> naga::Module {
-        naga::front::wgsl::parse_str(include_str!("../shader.wgsl")).expect("shader parses")
+        shader_checks::parse(include_str!("../shader.wgsl"))
     }
 
     /// NFR-5.2: the Rust uniform must have the shader's size and offsets.
     #[test]
     fn image_uniform_matches_shader_layout() {
-        let module = shader();
-        let (members, span) = module
-            .types
-            .iter()
-            .find_map(|(_, ty)| match (&ty.name, &ty.inner) {
-                (Some(name), TypeInner::Struct { members, span }) if name == "ImageUniform" => {
-                    Some((members.clone(), *span))
-                }
-                _ => None,
-            })
-            .expect("shader declares ImageUniform");
-        let offsets = members
-            .iter()
-            .map(|member| {
-                (
-                    member.name.clone().unwrap_or_default(),
-                    member.offset as usize,
-                )
-            })
-            .collect::<Vec<_>>();
-
-        assert_eq!(span as usize, size_of::<ImageUniform>());
+        let (offsets, size) = struct_layout(&shader(), "ImageUniform");
+        assert_eq!(size, size_of::<ImageUniform>());
         assert_eq!(
             offsets,
             [
@@ -441,17 +428,7 @@ mod tests {
     #[test]
     fn shader_constants_match_rust() {
         let module = shader();
-        let constant = |name: &str| {
-            let (_, constant) = module
-                .constants
-                .iter()
-                .find(|(_, constant)| constant.name.as_deref() == Some(name))
-                .unwrap_or_else(|| panic!("shader defines {name}"));
-            match module.global_expressions[constant.init] {
-                Expression::Literal(literal) => literal,
-                ref other => panic!("{name} is {other:?}"),
-            }
-        };
+        let constant = |name: &str| shader_checks::constant(&module, name);
         assert_eq!(constant("TRANSFER_SRGB"), Literal::U32(transfer_id::SRGB));
         assert_eq!(constant("TRANSFER_GAMMA"), Literal::U32(transfer_id::GAMMA));
         assert_eq!(constant("TRANSFER_BT709"), Literal::U32(transfer_id::BT709));

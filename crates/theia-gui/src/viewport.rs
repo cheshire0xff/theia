@@ -15,6 +15,16 @@ impl Area {
     pub fn center(&self) -> [f32; 2] {
         [self.left + self.width / 2.0, self.top + self.height / 2.0]
     }
+
+    /// Left, top, right and bottom.
+    pub fn rectangle(&self) -> [f32; 4] {
+        [
+            self.left,
+            self.top,
+            self.left + self.width,
+            self.top + self.height,
+        ]
+    }
 }
 
 /// How the image sits in its area.

@@ -3,16 +3,16 @@
 //! as wide in every state, and says how wide before it is drawn, so a bar
 //! can choose what fits the window and then hold still.
 
-use egui::{Color32, FontId, Rect, Ui, pos2};
+use egui::{Color32, FontId, Rect, Ui, pos2, vec2};
 use theia_core::color::{Output, SdrHighlights};
 
 use super::Frame;
 use crate::theme::{self, Accent, tone};
 use crate::viewport::{Area, MAX_SCALE, Viewport};
-use crate::widgets::{self, Choice};
+use crate::widgets::{self, Choice, OUTLINED_HEIGHT};
 
 /// Between a control's edge and its text.
-const PADDING: f32 = 12.0;
+pub const PADDING: f32 = 12.0;
 /// Between what a control shows, such as the dot and "HDR".
 const INNER_GAP: f32 = 8.0;
 /// The screen's dot in HDR | SDR.
@@ -66,8 +66,8 @@ pub fn zoom_button(
     } else {
         (None, percent.as_deref())
     };
-    let width = zoom_width(ui, wide);
-    let response = widgets::outlined_button(ui, accent, width, false, true, |ui, rect, color| {
+    let size = vec2(zoom_width(ui, wide), OUTLINED_HEIGHT);
+    let response = widgets::outlined_button(ui, accent, size, false, true, |ui, rect, color| {
         let words = word.map(|word| (word, theme::text(theme::BODY), color));
         // The number is muted beside a word, and the main text without one.
         let number_color = if word.is_some() { tone::MUTED } else { color };
@@ -179,11 +179,11 @@ pub fn output_switch(ui: &mut Ui, frame: &mut Frame<'_>, size: SwitchSize, it: &
         } else {
             sdr_screen
         };
-        let width = switch_width(ui, size, clipped);
+        let size = vec2(switch_width(ui, size, clipped), OUTLINED_HEIGHT);
         let response = widgets::outlined_button(
             ui,
             accent,
-            width,
+            size,
             previewing,
             hdr_screen,
             |ui, rect, color| {
@@ -221,7 +221,7 @@ pub fn output_switch(ui: &mut Ui, frame: &mut Frame<'_>, size: SwitchSize, it: &
         },
     ];
     let lit = usize::from(previewing || !hdr_screen);
-    let picked = widgets::joined(ui, accent, &choices, Some(lit), |ui, half, rect, color| {
+    let paint = |ui: &Ui, half: usize, rect: Rect, color: Color32| {
         if half == 0 {
             paint_with_dot(ui, rect, dot, "HDR", lit == 0, color);
         } else {
@@ -232,7 +232,8 @@ pub fn output_switch(ui: &mut Ui, frame: &mut Frame<'_>, size: SwitchSize, it: &
                 std::iter::once((sdr_label(size, clipped), font, color)),
             );
         }
-    });
+    };
+    let picked = widgets::joined(ui, accent, OUTLINED_HEIGHT, &choices, Some(lit), paint);
     if let Some(half) = picked {
         viewing.sdr_preview = half == 1;
     }
@@ -252,7 +253,7 @@ fn paint_with_dot(ui: &Ui, rect: Rect, dot: Color32, label: &str, lit: bool, col
 }
 
 /// Bold for what is lit.
-fn weight(lit: bool) -> FontId {
+pub fn weight(lit: bool) -> FontId {
     if lit {
         theme::strong(theme::BODY)
     } else {

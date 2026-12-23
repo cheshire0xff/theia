@@ -9,7 +9,7 @@ use egui::{
 use theia_core::color::PixelReading;
 
 use super::details::{self, VALUE_HEADINGS, heading, muted_note, section};
-use super::{Action, Current, Frame, Stats, compare::count_text};
+use super::{Action, Current, Frame, Stats, compare::count_text, difference};
 use crate::compare::{Comparison, MAX_CANDIDATES, MAX_IMAGES, letter, name_end};
 use crate::folder;
 use crate::icons::Icon;
@@ -48,7 +48,7 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
 }
 
 /// An image of the comparison as far as it has arrived.
-fn image_of<'a>(
+pub(super) fn image_of<'a>(
     frame: &Frame<'a>,
     comparison: &Comparison,
     index: usize,
@@ -99,6 +99,10 @@ fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) 
             PixelRow { index, at, reading }
         })
         .collect();
+    // Once Difference was on, it stays, so that the rows below don't jump.
+    if comparison.difference_seen {
+        difference::section(ui, frame, comparison);
+    }
     pixel_section(ui, frame, comparison, &rows);
 
     let picked = comparison.picked;
