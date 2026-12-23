@@ -63,6 +63,11 @@ cargo test --workspace
   The Linux tests run in CI. WSL on the development machine has no Rust
   toolchain yet.
 - GPU tests skip themselves when there is no GPU adapter.
+- The tests never start Theia itself. CI does, with
+  `scripts/window_check.py`: it opens the real window out of sight, opens
+  most features by their keys and closes it. It fails on a crash, a hang or a
+  logged warning. Leave it to CI unless the user asks for it. A new feature
+  with a key gets a line in its `KEYS`.
 - Views are tested headlessly: tests drive `views::show` with
   `Frame::test` and egui input events (see the tests in
   `crates/theia-gui/src/views/`).
