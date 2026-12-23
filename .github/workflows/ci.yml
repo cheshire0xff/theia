@@ -48,13 +48,20 @@ jobs:
           cache-on-failure: true
       # Mesa's software Vulkan driver (lavapipe), so the GPU tests run on
       # Linux too. Windows runners have WARP. Without an adapter they skip.
-      - name: Install a software GPU
+      # Sway is a Wayland desktop, and wtype types there, for the window check.
+      - name: Install a software GPU and a desktop
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers sway wtype
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked
       - name: Test
         run: cargo test --workspace --locked
+      # The tests never start Theia itself.
+      - name: Build Theia
+        run: cargo build -p theia-gui --locked
+      - name: Open Theia's window
+        run: python3 scripts/window_check.py
+        timeout-minutes: 5
 
   licenses:
     name: Licenses
