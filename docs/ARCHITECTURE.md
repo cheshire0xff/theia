@@ -129,7 +129,9 @@ Luminance scaling depends on the kind of content:
 `theia-core` holds the CPU reference for every step. The WGSL shader mirrors
 it, and tests check that both give the same results on sample pixels. The
 pixel inspector calls the CPU functions directly, so the values it reports and
-the pixels on screen cannot disagree about what an image means.
+the pixels on screen cannot disagree about what an image means. The color an
+image shows in, how much of its gain map and its SDR look are worked out once
+for both, by `Appearance` in the GUI's `inspect.rs`.
 
 ## Viewer
 
@@ -282,9 +284,10 @@ Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
 
 The viewer renders with `wgpu`. One image pass draws each visible image; in
 the compare view each pane's pass is clipped by a scissor rectangle, and the
-split clips its two at the divider. The uniform buffer shared by Rust and
-WGSL must keep identical layouts on both sides, and a test checks its size
-and offsets.
+split clips its two at the divider. The views only say where images go, and
+`draw.rs` says how each is drawn there, for the window and for the headless
+screenshots alike. The uniform buffer shared by Rust and WGSL must keep
+identical layouts on both sides, and a test checks its size and offsets.
 
 The images and the UI are drawn into two offscreen textures, and a last
 pass composites them onto the surface:
@@ -385,6 +388,10 @@ library tile. Anything more complex is a script the command runs.
   flags, and checks the output isn't the image. No shell runs a command,
   so a path with spaces, `'` or `&` stays one argument. It has no UI, so
   tests cover it all.
+* `launch.rs` starts what a menu or the dialog asks for, a tool or a
+  plugin (see below). It saves what the dialog chose for the next time and
+  starts the run, or has a notice say why it can't. It needs no window, so
+  its tests start real runs.
 * `runs.rs` starts a prepared tool in the image's folder and follows it on
   the tool threads above. Success is exit 0 with the output written: its
   size, modified time or change time differs from before the run. Stop
@@ -401,8 +408,10 @@ library tile. Anything more complex is a script the command runs.
 * `views/tools.rs` draws the run notices and the image view's ⋯ menu,
   with what to do with the file above the tools, and `views/settings.rs`
   the Settings view. The app reads the file again when it changes on disk,
-  looking at most once a second. When a run is done, the app forgets the
-  output's decoded image and thumbnails, so it is read again.
+  looking at most once a second. A tool's dialog that is open then stays
+  with its tool, which it knows by its name (`ToolId`), and closes when
+  that has gone. When a run is done, the app forgets the output's decoded
+  image and thumbnails, so it is read again.
 * A finished run's Compare marks the image and its output and splits
   them. When one is a whole multiple of the other's size, such as an
   upscale, the smaller is scaled up to line them up once both are read.
@@ -446,7 +455,9 @@ image, for trying settings. `temp_folder.rs` holds what that needs:
   the image's folder's name, then the file's path from the image's
   folder, as it would be next to the image, so Keep knows where each
   belongs. Images from two folders with the same name share one there:
-  see requirements.md's Known Gaps.
+  see requirements.md's Known Gaps. A run's `Destination` holds its file's
+  path and, in the temporary folder, where Keep moves it. No run starts
+  when either is the image itself.
 * **Remembered** in `plugins.toml`, as `write-to = 'temp'` in the
   plugin's or tool's section, saved with its settings when it runs.
 * **Which tools:** only one with a dialog, whose command writes through

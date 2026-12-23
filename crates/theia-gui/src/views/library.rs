@@ -19,11 +19,13 @@ use super::tools::explorer_label;
 use super::top_bar::{self, Tab};
 use super::{Action, Frame, Thumb, ThumbDraw};
 use crate::icons::Icon;
+use crate::inspect;
+use crate::launch::Target;
 use crate::library::{self, FolderTile, ImageFile, Kind, Place, Sort, TILE_WIDTHS};
 use crate::session::Missing;
 use crate::theme::{self, Accent, tone};
 use crate::viewport::Area;
-use crate::widgets;
+use crate::widgets::{self, text_width};
 
 /// Between tiles, each way.
 const GAP: f32 = 12.0;
@@ -651,14 +653,7 @@ fn sort_menu(ui: &mut Ui, accent: Accent, sort: &mut Sort, home: bool) {
         ),
         tone::MUTED,
     );
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(4),
-            Stroke::new(2.0, accent.color),
-            StrokeKind::Outside,
-        );
-    }
+    widgets::focus_ring(ui, response.has_focus(), rect, 4, accent);
     egui::Popup::menu(&response).width(180.0).show(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for choice in Sort::ALL {
@@ -932,14 +927,7 @@ fn path_trail(ui: &mut Ui, frame: &mut Frame<'_>, reserve: f32) {
                 tone::MUTED
             },
         );
-        if home.has_focus() {
-            ui.painter().rect_stroke(
-                rect,
-                CornerRadius::same(4),
-                Stroke::new(2.0, accent.color),
-                StrokeKind::Outside,
-            );
-        }
+        widgets::focus_ring(ui, home.has_focus(), rect, 4, accent);
         if home.clicked() {
             frame.library.go(Place::Home);
             return;
@@ -1203,10 +1191,6 @@ fn start_panel(ui: &mut Ui, frame: &mut Frame<'_>) {
                 theme::text(theme::SMALL),
                 tone::MUTED,
             );
-            if let Some(notice) = frame.notice {
-                ui.add_space(12.0);
-                ui.label(egui::RichText::new(notice).color(tone::WARN));
-            }
         });
     });
 }
@@ -1227,7 +1211,7 @@ fn body(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
         message(
             ui,
             "Can't read this folder",
-            &widgets_capitalized(error),
+            &inspect::capitalized(error),
             accent,
             &[],
         );
@@ -1275,15 +1259,6 @@ fn body(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
         return;
     }
     grid(ui, frame, tiles);
-}
-
-/// The first letter of an error in upper case.
-fn widgets_capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
 }
 
 /// A centered message with accent buttons side by side. Returns the
@@ -1336,7 +1311,7 @@ enum TileAction {
     /// Remove from Recent.
     ForgetRecent,
     /// One of Theia's plugins, or a tool.
-    Pick(super::tools::Entry),
+    Pick(Target),
     MoveToBin,
 }
 
@@ -1476,7 +1451,7 @@ fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
                 }
                 frame.library.forget_recent(tile.path());
             }
-            TileAction::Pick(entry) => super::tools::pick(frame, entry, tile.path().to_owned()),
+            TileAction::Pick(target) => super::tools::pick(frame, target, tile.path().to_owned()),
             TileAction::MoveToBin => {
                 if let Some(at) = tiles.position(tile.path()) {
                     focus_past(frame.library, tiles, at);
@@ -1779,21 +1754,21 @@ fn image_tile(
         }
         // Theia's plugins and the tools, as in the image view's ⋯ menu
         // (since 2026-12-06; the plugins since step 10b).
-        for (index, entry) in super::tools::entries(file).into_iter().enumerate() {
+        for (index, target) in super::tools::targets(file).into_iter().enumerate() {
             if index == 0 || index == crate::builtins::Plugin::ALL.len() {
                 menu_separator(ui);
             }
-            let name = super::tools::entry_name(file, entry);
+            let name = super::tools::row_name(file, &target);
             let item = menu_item(ui, accent, &name, None, false);
             // A tool with a problem doesn't run; its tooltip says why.
-            let problem = match entry {
-                super::tools::Entry::Tool(tool) => file.tools[tool].problem.as_ref(),
-                super::tools::Entry::Plugin(_) => None,
+            let problem = match &target {
+                Target::Tool(id) => file.get(id).and_then(|tool| tool.problem.as_ref()),
+                Target::Plugin(_) => None,
             };
             if let Some(problem) = problem {
                 item.on_hover_text(format!("Can't run: {problem}"));
             } else if item.clicked() {
-                action = Some(TileAction::Pick(entry));
+                action = Some(TileAction::Pick(target));
                 ui.close();
             }
         }
@@ -2265,13 +2240,6 @@ fn styled(name: &str, range: Option<std::ops::Range<usize>>, width: f32) -> Layo
     job
 }
 
-fn text_width(ui: &Ui, text: &str, font: &egui::FontId) -> f32 {
-    ui.painter()
-        .layout_no_wrap(text.to_owned(), font.clone(), tone::TEXT)
-        .size()
-        .x
-}
-
 /// A name cut in the middle to fit `width`, keeping its start and end:
 /// "Cyberpunk 2077 Screen…12.18.20.56".
 fn cut_middle(ui: &Ui, name: &str, font: &egui::FontId, width: f32) -> String {
@@ -2558,14 +2526,7 @@ fn bar_button(ui: &mut Ui, accent: Accent, label: &str, icon: Icon, main: bool) 
         font,
         color,
     );
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(4),
-            Stroke::new(2.0, accent.color),
-            StrokeKind::Outside,
-        );
-    }
+    widgets::focus_ring(ui, response.has_focus(), rect, 4, accent);
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 

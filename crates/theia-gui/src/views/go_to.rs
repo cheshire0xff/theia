@@ -168,14 +168,7 @@ pub fn field(ui: &mut Ui, accent: Accent, go_to: &mut GoTo) {
         );
         paint_key_cap(ui, cap, hint);
     }
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(4),
-            Stroke::new(2.0, accent.color),
-            StrokeKind::Outside,
-        );
-    }
+    widgets::focus_ring(ui, response.has_focus(), rect, 4, accent);
     if response.clicked() {
         go_to.show("", false);
     }

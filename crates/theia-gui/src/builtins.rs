@@ -33,12 +33,7 @@ impl Plugin {
         }
     }
 
-    /// Its section in plugins.toml, which is its `theia-cli` command too.
-    pub const fn section(self) -> &'static str {
-        self.command()
-    }
-
-    /// Its `theia-cli` command.
+    /// Its `theia-cli` command, and its section in plugins.toml.
     pub const fn command(self) -> &'static str {
         match self {
             Self::SdrJpeg => sdr_jpeg::KEY,
@@ -68,7 +63,7 @@ impl Plugin {
     /// Where the dialog's values start: those last chosen, kept in range.
     pub fn start(self, remembered: &Remembered) -> Values {
         self.page()
-            .start(|key| remembered.number(self.section(), key))
+            .start(|key| remembered.number(self.command(), key))
     }
 
     /// The file it writes for `input` at `values`.

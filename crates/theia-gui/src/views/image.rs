@@ -623,7 +623,7 @@ mod tests {
         use theia_codecs::{DecodedImage, Samples, SourceFormat, SourceInfo};
         use theia_core::color::{ColorOrigin, Viewing};
 
-        use crate::inspect::PixelTable;
+        use crate::inspect::Appearance;
         use crate::loader::LoadedImage;
         use crate::session::{Pin, Session};
 
@@ -704,19 +704,16 @@ mod tests {
             }]
         );
 
-        let read = |at| {
-            PixelTable::read(
-                &loaded.image,
-                &loaded.image.color,
-                &session.viewing,
-                Output::ScRgb,
-                None,
-                None,
-                at,
-            )
-        };
-        let inspected = read(session.inspect_at.unwrap()).unwrap();
-        let pinned = read(session.pins[0].at).unwrap();
+        let shown = Appearance::new(
+            &loaded.image,
+            &loaded.image.color,
+            None,
+            &session.viewing,
+            Output::ScRgb,
+            None,
+        );
+        let inspected = shown.pixel(session.inspect_at.unwrap()).unwrap();
+        let pinned = shown.pixel(session.pins[0].at).unwrap();
         assert_eq!(pinned, inspected);
         assert!((pinned.stored[0] - 160.0 / 255.0).abs() < 1e-6);
     }

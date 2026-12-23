@@ -318,11 +318,7 @@ impl Comparison {
             return entry.label.clone();
         }
         let name = folder::file_name(&entry.path);
-        let end = match name.rfind(" - ") {
-            Some(at) if at + 3 < name.len() => format!("…{}", &name[at + 3..]),
-            _ => name,
-        };
-        self.with_folder(index, end)
+        self.with_folder(index, name_end(&name))
     }
 
     /// The file name, and when another image in the comparison has the
@@ -449,12 +445,6 @@ impl Comparison {
             })
         });
         self.flipping = false;
-    }
-
-    /// Choose the image a pane of the tiled layouts shows: the pane's
-    /// image and the chosen one swap places.
-    pub fn choose_in_pane(&mut self, pane_image: usize, chosen: usize) {
-        self.swap(pane_image, chosen);
     }
 
     /// Choose a side's image in the split. Choosing the other side's image
@@ -602,6 +592,15 @@ impl Comparison {
     }
 }
 
+/// The end of a file name, where captures differ: NVIDIA's names differ
+/// only after the last " - ".
+pub fn name_end(name: &str) -> String {
+    match name.rfind(" - ") {
+        Some(at) if at + 3 < name.len() => format!("…{}", &name[at + 3..]),
+        _ => name.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -711,7 +710,7 @@ mod tests {
         let mut comparison = comparison(4);
         comparison.picked = 1;
         comparison.options = Some(3);
-        comparison.choose_in_pane(1, 3);
+        comparison.swap(1, 3);
         assert_eq!(comparison.images[1].path, paths(4)[3]);
         assert_eq!(comparison.images[3].path, paths(4)[1]);
         // The picked image and its options follow it.

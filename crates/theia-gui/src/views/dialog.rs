@@ -17,8 +17,8 @@ use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
 use egui::{
     Align, Align2, Color32, CornerRadius, CursorIcon, Event, EventFilter, Frame as Panel, Id, Key,
-    Layout, Margin, Modifiers, Rect, Response, RichText, Sense, Stroke, StrokeKind, TextEdit, Ui,
-    Vec2, pos2, vec2,
+    Layout, Margin, Modifiers, Rect, Response, RichText, Sense, Stroke, TextEdit, Ui, Vec2, pos2,
+    vec2,
 };
 use theia_plugins::{Page, Setting, Values};
 
@@ -27,9 +27,10 @@ use super::{Action, Frame};
 use crate::builtins;
 use crate::folder;
 use crate::icons::Icon;
+use crate::launch::{Launch, Target};
 use crate::remembered;
-use crate::session::{Dialog, Target};
-use crate::temp_folder::{self, WriteTo};
+use crate::session::Dialog;
+use crate::temp_folder::{self, Destination, WriteTo};
 use crate::theme::{self, Accent, tone};
 use crate::tools;
 use crate::widgets;
@@ -38,9 +39,9 @@ const WIDTH: f32 = 480.0;
 
 /// Open the dialog of `target` for `input`, with the values last chosen.
 pub fn open(frame: &mut Frame<'_>, target: Target, input: PathBuf) {
-    let values = match target {
+    let values = match &target {
         Target::Plugin(plugin) => plugin.start(frame.remembered),
-        Target::Tool(index) => match frame.tools.tools.get(index) {
+        Target::Tool(id) => match frame.tools.get(id) {
             Some(tool) => {
                 let section = remembered::tool_section(&tool.name);
                 tool.page()
@@ -49,7 +50,7 @@ pub fn open(frame: &mut Frame<'_>, target: Target, input: PathBuf) {
             None => return,
         },
     };
-    let write_to = write_to(frame, target);
+    let write_to = write_to(frame, &target);
     frame.session.dialog = Some(Dialog {
         target,
         input,
@@ -62,12 +63,12 @@ pub fn open(frame: &mut Frame<'_>, target: Target, input: PathBuf) {
 
 /// Where the plugin or tool of `target` writes, as its dialog last chose:
 /// next to the image unless it was the temporary folder. A tool that can't
-/// write there writes next to the image.
-pub fn write_to(frame: &Frame<'_>, target: Target) -> WriteTo {
+/// write there, or has no dialog, writes next to the image.
+pub fn write_to(frame: &Frame<'_>, target: &Target) -> WriteTo {
     let section = match target {
-        Target::Plugin(plugin) => plugin.section().to_owned(),
-        Target::Tool(index) => match frame.tools.tools.get(index) {
-            Some(tool) if tools::temp_blocked(tool).is_none() => {
+        Target::Plugin(plugin) => plugin.command().to_owned(),
+        Target::Tool(id) => match frame.tools.get(id) {
+            Some(tool) if tool.asks() && tools::temp_blocked(tool).is_none() => {
                 remembered::tool_section(&tool.name)
             }
             _ => return WriteTo::Next,
@@ -185,20 +186,12 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>, held: Vec<Event>) {
     }
     if run && shown.blocked.is_none() {
         commit(&mut dialog, &shown.page);
-        frame.actions.push(match dialog.target {
-            Target::Plugin(plugin) => Action::RunPlugin {
-                plugin,
-                input: dialog.input.clone(),
-                values: shown_values(&dialog, &shown.page),
-                write_to: dialog.write_to,
-            },
-            Target::Tool(tool) => Action::RunTool {
-                tool,
-                input: dialog.input.clone(),
-                values: shown_values(&dialog, &shown.page),
-                write_to: dialog.write_to,
-            },
-        });
+        frame.actions.push(Action::Run(Launch {
+            values: shown_values(&dialog, &shown.page),
+            target: dialog.target,
+            input: dialog.input,
+            write_to: dialog.write_to,
+        }));
         return;
     }
     frame.session.dialog = Some(dialog);
@@ -207,7 +200,7 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>, held: Vec<Event>) {
 /// The page, title and action of the dialog's target; `None` for a tool
 /// that has gone from the file.
 fn shown(frame: &Frame<'_>, dialog: &Dialog) -> Option<Shown> {
-    match dialog.target {
+    match &dialog.target {
         Target::Plugin(plugin) => Some(Shown {
             title: plugin.name().to_owned(),
             page: plugin.page(),
@@ -215,8 +208,8 @@ fn shown(frame: &Frame<'_>, dialog: &Dialog) -> Option<Shown> {
             blocked: None,
             temp_blocked: None,
         }),
-        Target::Tool(index) => {
-            let tool = frame.tools.tools.get(index)?;
+        Target::Tool(id) => {
+            let tool = frame.tools.get(id)?;
             Some(Shown {
                 title: tool.name.clone(),
                 page: tool.page(),
@@ -471,9 +464,9 @@ type NextOutput = (Result<Option<PathBuf>, String>, Option<String>);
 
 fn next_output(frame: &Frame<'_>, dialog: &Dialog, shown: &Shown) -> NextOutput {
     let values = shown_values(dialog, &shown.page);
-    match dialog.target {
+    match &dialog.target {
         Target::Plugin(plugin) => (Ok(Some(plugin.output(&dialog.input, &values))), None),
-        Target::Tool(index) => match frame.tools.tools.get(index) {
+        Target::Tool(id) => match frame.tools.get(id) {
             Some(tool) => (
                 tools::output_for(tool, &dialog.input, &values),
                 Some(tools::added_flags(tool, &values).join(" ")),
@@ -485,8 +478,8 @@ fn next_output(frame: &Frame<'_>, dialog: &Dialog, shown: &Shown) -> NextOutput 
 
 /// The temporary folder, when the dialog writes there.
 fn temp_root<'a>(frame: &'a Frame<'_>, dialog: &Dialog, shown: &Shown) -> Option<&'a Path> {
-    (dialog.write_to == WriteTo::Temp && shown.temp_blocked.is_none())
-        .then_some(frame.about.temp_folder.as_path())
+    let temp = dialog.write_to.temp(&frame.about.temp_folder);
+    temp.filter(|_| shown.temp_blocked.is_none())
 }
 
 /// Write to: next to the image or the temporary folder, in the style of
@@ -605,12 +598,8 @@ fn output_box(
     inner: f32,
 ) {
     let temp = temp_root(frame, dialog, shown);
-    let output = next.map(|next| {
-        next.map(|next| match temp {
-            Some(root) => temp_folder::redirect(root, &next, &dialog.input),
-            None => next,
-        })
-    });
+    let output =
+        next.map(|next| next.map(|next| Destination::new(next, temp, &dialog.input).output));
     Panel::NONE
         .fill(tone::PANEL)
         .corner_radius(CornerRadius::same(4))
@@ -773,14 +762,7 @@ fn action_button(ui: &mut Ui, accent: Accent, label: &str, blocked: Option<&str>
     ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
     ui.painter()
         .galley(rect.center() - galley.size() / 2.0, galley, color);
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(4),
-            Stroke::new(2.0, accent.color),
-            StrokeKind::Outside,
-        );
-    }
+    widgets::focus_ring(ui, response.has_focus(), rect, 4, accent);
     match blocked {
         None => response
             .on_hover_text(format!("{label} (Enter)"))

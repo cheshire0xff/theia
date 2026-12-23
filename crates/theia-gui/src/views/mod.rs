@@ -20,8 +20,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use theia_codecs::Analysis;
-use theia_core::color::{ColorDescription, Output};
+use theia_core::color::Output;
 
+use crate::launch::Launch;
 use crate::library::Library;
 use crate::loader::LoadedImage;
 use crate::runs::RunView;
@@ -127,9 +128,6 @@ pub struct Frame<'a> {
     /// Whether a control had keyboard focus when the frame began. Then the
     /// arrow keys move the focus and Esc only lets go of it.
     pub control_focused: bool,
-    /// A problem to show on the library's start page, such as a file that
-    /// couldn't be opened.
-    pub notice: Option<&'a str>,
     pub actions: Vec<Action>,
     /// Where the image goes this frame, in physical pixels.
     pub image_area: Option<Area>,
@@ -168,23 +166,8 @@ pub enum Action {
     SetFullscreen(bool),
     /// Show files or folders in the file manager, selected.
     ShowInExplorer(Vec<PathBuf>),
-    /// Run a tool, by its place in the tools file, on an image, at the
-    /// values of its settings (none for a tool that asks for none), next to
-    /// the image or into the temporary folder.
-    RunTool {
-        tool: usize,
-        input: PathBuf,
-        values: theia_plugins::Values,
-        write_to: crate::temp_folder::WriteTo,
-    },
-    /// Run one of Theia's own plugins on an image, at these values (step
-    /// 10b), next to the image or into the temporary folder.
-    RunPlugin {
-        plugin: crate::builtins::Plugin,
-        input: PathBuf,
-        values: theia_plugins::Values,
-        write_to: crate::temp_folder::WriteTo,
-    },
+    /// Run one of Theia's own plugins or a tool on an image.
+    Run(Launch),
     /// End a run's tool.
     StopRun(u64),
     /// Close a run's notice.
@@ -236,7 +219,6 @@ impl<'a> Frame<'a> {
             system_sdr_white: false,
             fullscreen: false,
             control_focused: false,
-            notice: None,
             actions: Vec::new(),
             image_area: None,
             compared: HashMap::new(),
@@ -250,16 +232,6 @@ impl<'a> Frame<'a> {
             remembered: Box::leak(Box::default()),
             cli: "theia-cli",
             about: Box::leak(Box::new(crate::about::About::test())),
-        }
-    }
-}
-
-impl Frame<'_> {
-    /// The current image's color, or what Show as forces on it.
-    pub fn active_color(&self, loaded: &LoadedImage) -> ColorDescription {
-        match self.session.show_as {
-            Some(preset) => preset.apply_to(&loaded.image.color),
-            None => loaded.image.color.clone(),
         }
     }
 }

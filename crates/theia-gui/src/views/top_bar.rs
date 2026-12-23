@@ -230,14 +230,13 @@ impl Tabs {
                         self.accent.color,
                     );
                 }
-                if response.has_focus() {
-                    ui.painter().rect_stroke(
-                        rect.shrink2(vec2(4.0, 10.0)),
-                        CornerRadius::same(4),
-                        Stroke::new(2.0, self.accent.color),
-                        egui::StrokeKind::Outside,
-                    );
-                }
+                widgets::focus_ring(
+                    ui,
+                    response.has_focus(),
+                    rect.shrink2(vec2(4.0, 10.0)),
+                    4,
+                    self.accent,
+                );
                 let response = response.on_hover_text(self.hint(tab));
                 let response = if usable && !on {
                     response.on_hover_cursor(CursorIcon::PointingHand)

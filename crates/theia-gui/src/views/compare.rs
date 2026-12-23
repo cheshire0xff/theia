@@ -845,7 +845,7 @@ fn bar_item(
     ) && chosen != index
     {
         match chooser {
-            Chooser::Pane => comparison.choose_in_pane(index, chosen),
+            Chooser::Pane => comparison.swap(index, chosen),
             Chooser::Side(side) => comparison.choose_side(side, chosen),
             Chooser::Flip => comparison.flip_to(chosen),
         }
@@ -1054,14 +1054,7 @@ fn image_menu(
         ),
         tone::MUTED,
     );
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(4),
-            Stroke::new(2.0, accent.color),
-            StrokeKind::Outside,
-        );
-    }
+    widgets::focus_ring(ui, response.has_focus(), rect, 4, accent);
     let mut chosen = None;
     Popup::menu(&response)
         .id(popup_id)
@@ -1141,14 +1134,7 @@ fn gear(ui: &mut Ui, accent: Accent, comparison: &mut Comparison, index: usize) 
         Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
         tint,
     );
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            rect,
-            CornerRadius::same(4),
-            Stroke::new(2.0, accent.color),
-            StrokeKind::Outside,
-        );
-    }
+    widgets::focus_ring(ui, response.has_focus(), rect, 4, accent);
     open
 }
 
@@ -1321,7 +1307,7 @@ fn label_field(
                 .margin(Margin::symmetric(10, 7)),
         );
     });
-    note(
+    details::muted_note(
         ui,
         "Shown above the image and in the Images tab in place of the file name.",
     );
@@ -1369,7 +1355,7 @@ fn alignment_fields(ui: &mut Ui, accent: Accent, comparison: &mut Comparison, in
             -16384.0..=16384.0,
         );
     });
-    note(
+    details::muted_note(
         ui,
         "Scales and moves this image to line up with the others, such as 150% for a \
          2560-wide shot beside 3840-wide ones. X and Y are in this image's pixels; the pixel \
@@ -1405,14 +1391,6 @@ fn number_field(
         });
     });
     changed
-}
-
-fn note(ui: &mut Ui, text: &str) {
-    ui.label(
-        egui::RichText::new(text)
-            .font(theme::text(theme::SMALL))
-            .color(tone::MUTED),
-    );
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-use theia_codecs::{DecodedImage, GainMap};
+use theia_codecs::GainMap;
 use theia_core::color::{ColorDescription, Output, SdrLook, Transfer, Viewing};
 
 use super::texture::GfxTexture;
@@ -112,21 +112,6 @@ impl ImageUniform {
             look_to_rec2020: wgsl_columns(look.to_rec2020()),
             look_from_rec2020: wgsl_columns(look.from_rec2020()),
             ..self
-        }
-    }
-
-    /// Apply as much of `image`'s gain map as `viewing` shows on a display
-    /// peaking at `peak_nits` (SDR white on an SDR surface). An image
-    /// without a gain map is drawn as before.
-    pub fn with_gain_map_of(
-        self,
-        image: &DecodedImage,
-        viewing: &Viewing,
-        peak_nits: Option<f32>,
-    ) -> Self {
-        match &image.gain_map {
-            Some(map) => self.with_gain_map(map, viewing.gain_map_weight(&map.params, peak_nits)),
-            None => self,
         }
     }
 

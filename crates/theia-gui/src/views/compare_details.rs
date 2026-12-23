@@ -10,10 +10,10 @@ use theia_core::color::PixelReading;
 
 use super::details::{self, VALUE_HEADINGS, heading, muted_note, section};
 use super::{Action, Current, Frame, Stats, compare::count_text};
-use crate::compare::{Comparison, MAX_CANDIDATES, MAX_IMAGES, letter};
+use crate::compare::{Comparison, MAX_CANDIDATES, MAX_IMAGES, letter, name_end};
 use crate::folder;
 use crate::icons::Icon;
-use crate::inspect::{self, PixelTable};
+use crate::inspect::{self, Appearance};
 use crate::loader::LoadedImage;
 use crate::session::CompareTab;
 use crate::theme::{self, Accent, tone};
@@ -109,37 +109,27 @@ fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) 
             muted_note(
                 ui,
                 match current {
-                    Current::Failed(error) => details::capitalized(error),
+                    Current::Failed(error) => inspect::capitalized(error),
                     _ => "Loading…".to_owned(),
                 },
             );
         });
         return;
     };
+    let shown = Appearance::new(
+        &loaded.image,
+        &loaded.image.color,
+        stats.ready(),
+        &frame.session.viewing,
+        frame.output,
+        frame.peak_nits,
+    );
     // The picked image's pixel, as stems on its histogram.
     let table = rows
         .iter()
         .find(|row| row.index == picked)
         .and_then(|row| row.at)
-        .and_then(|at| {
-            let look = inspect::sdr_look(
-                &loaded.image,
-                &loaded.image.color,
-                stats.ready(),
-                &frame.session.viewing,
-                frame.output,
-                frame.peak_nits,
-            );
-            PixelTable::read(
-                &loaded.image,
-                &loaded.image.color,
-                &frame.session.viewing,
-                frame.output,
-                frame.peak_nits,
-                look.as_ref(),
-                at,
-            )
-        });
+        .and_then(|at| shown.pixel(at));
     details::histogram_section(ui, frame, stats, table, Some(letter(picked)));
     details::statistics_section(ui, frame, stats, loaded, Some(letter(picked)));
 }
@@ -557,7 +547,7 @@ fn image_facts(
             );
             fact(ui, inspect::color_line(image));
         }
-        Current::Failed(error) => fact(ui, details::capitalized(error)),
+        Current::Failed(error) => fact(ui, inspect::capitalized(error)),
         Current::Loading | Current::None => fact(ui, "Loading…".to_owned()),
     }
 }
@@ -640,10 +630,7 @@ fn folder_row(ui: &mut Ui, path: &std::path::Path) -> bool {
     let format_galley = ui
         .painter()
         .layout_no_wrap(format, theme::text(theme::SMALL), tone::MUTED);
-    let tail = match name.rfind(" - ") {
-        Some(at) if at + 3 < name.len() => format!("…{}", &name[at + 3..]),
-        _ => name.clone(),
-    };
+    let tail = name_end(&name);
     let mut job =
         egui::text::LayoutJob::simple_singleline(tail, theme::text(theme::BODY), tone::TEXT);
     job.wrap = egui::text::TextWrapping::truncate_at_width(

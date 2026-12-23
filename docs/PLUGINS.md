@@ -177,9 +177,9 @@ from game-engine renders, were tried too, and left out.
    and says when Stop was pressed; check it between stages and return
    `Error::Stopped`.
 2. In `theia-gui`, add the plugin to `builtins::Plugin`: its name, its
-   section in `plugins.toml`, its `theia-cli` subcommand, its folder and
-   the work it does. The ⋯ menu, the dialog and the library's menu
-   follow `Plugin::ALL`.
+   command, which is both its `theia-cli` subcommand and its section in
+   `plugins.toml`, its page, its folder and the work it does. The ⋯ menu,
+   the dialog and the library's menu follow `Plugin::ALL`.
 3. In `theia-cli`, add a subcommand whose flags are the page's keys. A
    test fails when a key has no flag.
 4. Test the conversion in `theia-plugins`, the dialog headlessly as the

@@ -14,7 +14,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use theia_codecs::{Analysis, DecodedImage, analyze, load_image_from_path};
-use theia_core::color::ColorDescription;
+use theia_core::color::{ColorDescription, ProfilePreset};
 use tracing::{debug, warn};
 
 use crate::thumbs::{Cache, Entry, Made, Stamp};
@@ -26,6 +26,16 @@ pub struct LoadedImage {
     /// The file's size on disk.
     pub file_bytes: u64,
     pub decode_time: Duration,
+}
+
+impl LoadedImage {
+    /// The color it is shown in: its own, or what Show as forces on it.
+    pub fn color_as(&self, show_as: Option<ProfilePreset>) -> ColorDescription {
+        match show_as {
+            Some(preset) => preset.apply_to(&self.image.color),
+            None => self.image.color.clone(),
+        }
+    }
 }
 
 /// The outcome of one request.

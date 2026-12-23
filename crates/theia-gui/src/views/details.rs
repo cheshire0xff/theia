@@ -4,14 +4,12 @@ use egui::{
     Align2, Color32, CornerRadius, Margin, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
 use theia_codecs::{Analysis, Samples};
-use theia_core::color::{
-    ColorDescription, DEFAULT_SDR_WHITE_NITS, Output, ProfilePreset, SdrHighlights,
-};
+use theia_core::color::{DEFAULT_SDR_WHITE_NITS, Output, ProfilePreset, SdrHighlights};
 
 use super::histogram::{self, Marks};
 use super::{Current, Frame, Stats};
 use crate::icons::Icon;
-use crate::inspect::{self, PixelTable, Tagging};
+use crate::inspect::{self, Appearance, PixelTable, Tagging};
 use crate::loader::LoadedImage;
 use crate::session::{DetailsTab, Pin};
 use crate::theme::{self, Accent, tone};
@@ -80,8 +78,8 @@ fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
         });
         return;
     };
-    let color = frame.active_color(loaded);
-    let look = inspect::sdr_look(
+    let color = loaded.color_as(frame.session.show_as);
+    let shown = Appearance::new(
         &loaded.image,
         &color,
         frame.stats.ready(),
@@ -90,33 +88,22 @@ fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
         frame.peak_nits,
     );
     // The pixel under the cursor, for its table and the histogram.
-    let table = frame.session.inspect_at.and_then(|position| {
-        PixelTable::read(
-            &loaded.image,
-            &color,
-            &frame.session.viewing,
-            frame.output,
-            frame.peak_nits,
-            look.as_ref(),
-            position,
-        )
-    });
-    pixel_section(ui, frame, loaded, &color, table);
+    let table = frame.session.inspect_at.and_then(|at| shown.pixel(at));
+    pixel_section(ui, frame, &shown, table);
     let stats = frame.stats;
     histogram_section(ui, frame, stats, table, None);
     statistics_section(ui, frame, stats, loaded, None);
-    pins_section(ui, frame, loaded, &color);
+    pins_section(ui, frame, &shown);
 }
 
 fn pixel_section(
     ui: &mut Ui,
     frame: &mut Frame<'_>,
-    loaded: &LoadedImage,
-    color: &ColorDescription,
+    shown: &Appearance<'_>,
     table: Option<PixelTable>,
 ) {
     let accent = frame.accent;
-    let size = [loaded.image.width, loaded.image.height];
+    let size = [shown.image.width, shown.image.height];
     section(ui, false, |ui| {
         let mut pin = false;
         ui.horizontal(|ui| {
@@ -148,8 +135,8 @@ fn pixel_section(
             ui,
             &[
                 (
-                    inspect::stored_label(&loaded.image),
-                    inspect::stored_values(&loaded.image, table.stored),
+                    inspect::stored_label(shown.image),
+                    inspect::stored_values(shown.image, table.stored),
                     None,
                 ),
                 (
@@ -164,14 +151,7 @@ fn pixel_section(
                 ),
             ],
         );
-        let viewing = &frame.session.viewing;
-        let gain = loaded.image.gain_map.as_ref().map(|map| {
-            (
-                &map.params,
-                viewing.gain_map_weight(&map.params, frame.peak_nits),
-            )
-        });
-        muted_note(ui, inspect::pixel_note(color, viewing, frame.output, gain));
+        muted_note(ui, inspect::pixel_note(shown));
     });
 }
 
@@ -239,7 +219,7 @@ pub(super) fn histogram_section(
                 histogram::legend(ui, accent, marks(frame));
             }
             Stats::Measuring => muted_note(ui, "Measuring…"),
-            Stats::Failed(error) => muted_note(ui, capitalized(error)),
+            Stats::Failed(error) => muted_note(ui, inspect::capitalized(error)),
         }
     });
 }
@@ -276,7 +256,7 @@ pub(super) fn statistics_section(
                 return;
             }
             Stats::Failed(error) => {
-                muted_note(ui, capitalized(error));
+                muted_note(ui, inspect::capitalized(error));
                 return;
             }
         };
@@ -330,14 +310,9 @@ fn share_grid(ui: &mut Ui, items: &[(&str, String)]) {
     }
 }
 
-fn pins_section(
-    ui: &mut Ui,
-    frame: &mut Frame<'_>,
-    loaded: &LoadedImage,
-    color: &ColorDescription,
-) {
+fn pins_section(ui: &mut Ui, frame: &mut Frame<'_>, shown: &Appearance<'_>) {
     let accent = frame.accent;
-    let size = [loaded.image.width, loaded.image.height];
+    let size = [shown.image.width, shown.image.height];
     section(ui, true, |ui| {
         let pins = frame.session.pins_for(size).to_vec();
         ui.horizontal(|ui| {
@@ -350,28 +325,9 @@ fn pins_section(
                 });
             }
         });
-        let look = inspect::sdr_look(
-            &loaded.image,
-            color,
-            frame.stats.ready(),
-            &frame.session.viewing,
-            frame.output,
-            frame.peak_nits,
-        );
         let rows: Vec<(Pin, PixelTable)> = pins
             .iter()
-            .filter_map(|pin| {
-                PixelTable::read(
-                    &loaded.image,
-                    color,
-                    &frame.session.viewing,
-                    frame.output,
-                    frame.peak_nits,
-                    look.as_ref(),
-                    pin.at,
-                )
-                .map(|table| (*pin, table))
-            })
+            .filter_map(|pin| Some((*pin, shown.pixel(pin.at)?)))
             .collect();
         if !rows.is_empty()
             && let Some(number) = pin_table(ui, accent, &rows, frame.ui_white_nits)
@@ -487,14 +443,7 @@ fn unpin_button(ui: &mut Ui, accent: Accent, number: u8, center: egui::Pos2) -> 
         ui.painter()
             .rect_filled(button, CornerRadius::same(4), tone::HOVER);
     }
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            button,
-            CornerRadius::same(4),
-            Stroke::new(2.0, accent.color),
-            StrokeKind::Outside,
-        );
-    }
+    widgets::focus_ring(ui, response.has_focus(), button, 4, accent);
     Icon::Close.paint(
         ui,
         Rect::from_center_size(button.center(), vec2(14.0, 14.0)),
@@ -625,14 +574,6 @@ fn value_table(ui: &mut Ui, rows: &[(&str, [String; 3], Option<f32>)]) {
     }
 }
 
-pub(super) fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
 fn image_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
     let Current::Ready(loaded) = &frame.current else {
         section(ui, true, |ui| {
@@ -750,7 +691,9 @@ pub(super) fn viewing_tab(ui: &mut Ui, frame: &mut Frame<'_>, with_show_as: bool
     // The image the note under Highlights in SDR speaks of. Compare's
     // note speaks of every image, as each has its own white.
     let shown = match frame.current {
-        Current::Ready(loaded) if with_show_as => Some((loaded, frame.active_color(loaded))),
+        Current::Ready(loaded) if with_show_as => {
+            Some((loaded, loaded.color_as(frame.session.show_as)))
+        }
         _ => None,
     };
     let analysis = frame.stats.ready();
@@ -969,7 +912,7 @@ mod tests {
 
     use egui::{Event, Modifiers, PointerButton, RawInput};
     use theia_codecs::{DecodedImage, SourceFormat, SourceInfo, analyze};
-    use theia_core::color::{ColorOrigin, Output, Primaries, Transfer, Viewing};
+    use theia_core::color::{ColorDescription, ColorOrigin, Output, Primaries, Transfer, Viewing};
 
     use super::*;
     use crate::library::Library;
