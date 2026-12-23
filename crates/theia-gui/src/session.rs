@@ -1,11 +1,14 @@
 //! What the user has open and how they are looking at it.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use theia_core::color::{ProfilePreset, Viewing};
 
 use crate::compare::{Comparison, letter};
 use crate::folder;
+use crate::library::{Listing, Place};
+use crate::versions::Versions;
 use crate::viewport::{Area, Viewport};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -96,6 +99,18 @@ pub struct Session {
     /// Its images in name order, or the one file opened.
     pub files: Vec<PathBuf>,
     pub index: usize,
+    /// The current image's versions among the files, by their names, for ↑
+    /// and ↓. Found again whenever the image or the files change.
+    pub versions: Option<Versions>,
+    /// When the files were written, in nanoseconds since 1970, as the
+    /// library read it: renders go by it.
+    written: HashMap<PathBuf, u64>,
+    /// Whether the last step was among the versions, so their neighbors are
+    /// decoded before the folder's.
+    versions_first: bool,
+    /// Whether the strip's film shows the folder even where there are
+    /// versions: the folder's line was clicked last.
+    pub film_shows_folder: bool,
     pub viewport: Viewport,
     pub viewing: Viewing,
     /// Show as: a color description forced on the current image.
@@ -164,6 +179,10 @@ impl Session {
             folder: None,
             files: Vec::new(),
             index: 0,
+            versions: None,
+            written: HashMap::new(),
+            versions_first: false,
+            film_shows_folder: false,
             viewport: Viewport::Fit,
             viewing,
             show_as: None,
@@ -236,8 +255,32 @@ impl Session {
                 self.files = files;
                 self.show_as = None;
             }
-            None => {}
+            None => return,
         }
+        self.find_versions();
+    }
+
+    /// The library read a folder: when its images were written, if it is the
+    /// one being stepped through. Asking the disk for each here would make
+    /// the window wait.
+    pub fn read_times(&mut self, listing: &Listing) {
+        if !matches!(&listing.place, Place::Folder(path) if self.folder.as_ref() == Some(path)) {
+            return;
+        }
+        let times = listing.images.iter();
+        self.written = times
+            .map(|image| (image.path.clone(), image.modified))
+            .collect();
+        self.find_versions();
+    }
+
+    /// A file whose time isn't known yet, as right after an image is opened
+    /// from outside, goes last, and among such files the later name first.
+    fn find_versions(&mut self) {
+        let before = self.versions.take();
+        self.versions = Versions::find(&self.files, self.index, before.as_ref(), |path| {
+            self.written.get(path).copied().unwrap_or(0)
+        });
     }
 
     fn set_files(&mut self, folder: Option<PathBuf>, files: Vec<PathBuf>, index: usize) {
@@ -247,6 +290,8 @@ impl Session {
         self.viewport = Viewport::Fit;
         self.show_as = None;
         self.inspect_at = None;
+        self.versions = None;
+        self.find_versions();
     }
 
     /// Step through the folder, staying within it.
@@ -255,21 +300,42 @@ impl Session {
             return;
         }
         let last = self.files.len() as isize - 1;
+        self.versions_first = false;
         self.go_to((self.index as isize + by).clamp(0, last) as usize);
+    }
+
+    /// Step through the versions of the current image, staying within them.
+    pub fn step_version(&mut self, by: isize) {
+        if let Some(versions) = &self.versions {
+            self.versions_first = true;
+            self.go_to_version(versions.step(by));
+        }
     }
 
     pub fn go_to(&mut self, index: usize) {
         if index < self.files.len() && index != self.index {
+            self.versions = None;
+            self.go_to_version(index);
+        }
+    }
+
+    /// Show one of the current image's versions. They stay the same ones,
+    /// so stepping back leads where it came from, also over a render in two
+    /// formats, which on its own is a version of its copy first.
+    pub fn go_to_version(&mut self, index: usize) {
+        if index < self.files.len() && index != self.index {
             self.index = index;
             self.show_as = None;
+            self.find_versions();
         }
     }
 
     /// The paths to keep decoded, most wanted first: in the compare view,
     /// the images on screen, then the comparison's others; then the
-    /// current image, the next and the previous for stepping (FR-4.3).
+    /// current image, and for stepping, the next and the previous in the
+    /// folder and among its versions, the way stepped last first (FR-4.3).
     pub fn wanted(&self) -> Vec<PathBuf> {
-        let mut wanted = Vec::with_capacity(3);
+        let mut wanted = Vec::with_capacity(5);
         if self.page == Page::Compare
             && let Some(comparison) = &self.comparison
         {
@@ -286,13 +352,19 @@ impl Session {
             }
             return wanted;
         }
-        for offset in [0isize, 1, -1] {
-            let index = self.index as isize + offset;
-            if let Some(path) = usize::try_from(index)
-                .ok()
-                .and_then(|index| self.files.get(index))
-                && !wanted.contains(path)
-            {
+        let in_folder = [1, -1].map(|by| self.index.checked_add_signed(by));
+        let versions = [1, -1].map(|by| self.versions.as_ref().map(|versions| versions.step(by)));
+        let [first, then] = if self.versions_first {
+            [versions, in_folder]
+        } else {
+            [in_folder, versions]
+        };
+        for path in std::iter::once(Some(self.index))
+            .chain(first)
+            .chain(then)
+            .filter_map(|index| self.files.get(index?))
+        {
+            if !wanted.contains(path) {
                 wanted.push(path.clone());
             }
         }
@@ -392,6 +464,7 @@ impl Session {
             if self.files.is_empty() && self.page == Page::Image {
                 self.page = Page::Library;
             }
+            self.find_versions();
         }
         let marked: Vec<PathBuf> = self
             .marks()
@@ -418,6 +491,10 @@ impl Session {
                     to.clone_into(file);
                 }
             }
+            if let Some(time) = self.written.remove(from) {
+                self.written.insert(to.to_owned(), time);
+            }
+            self.find_versions();
         }
         let Some(comparison) = self.comparison.as_mut() else {
             return;
@@ -460,6 +537,7 @@ impl Session {
         };
         self.index = index;
         self.show_as = None;
+        self.find_versions();
         true
     }
 
@@ -685,6 +763,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 mod tests {
     use super::*;
     use crate::compare::MAX_IMAGES;
+    use crate::library::ImageFile;
 
     fn session_with(count: usize) -> Session {
         let mut session = Session::new(Viewing::default());
@@ -713,6 +792,140 @@ mod tests {
         assert_eq!(session.index, 0);
         session.step(5);
         assert_eq!(session.index, 2);
+    }
+
+    /// A session at `files[index]`, in the folder "sets".
+    fn session_at(files: &[&str], index: usize) -> Session {
+        let folder = PathBuf::from("sets");
+        let files = files.iter().map(|name| folder.join(name)).collect();
+        let mut session = Session::new(Viewing::default());
+        session.view(Some(folder), files, index);
+        session
+    }
+
+    /// The current image's versions, by their captions.
+    fn versions(session: &Session) -> Vec<&str> {
+        let versions = session.versions.iter();
+        versions
+            .flat_map(|versions| versions.captions.iter().map(String::as_str))
+            .collect()
+    }
+
+    /// ↑ and ↓ go through the versions and ← and → through the folder, and
+    /// both keep the neighbors decoded.
+    #[test]
+    fn versions_are_stepped_through_in_the_folder() {
+        let files = ["01a.png", "01b.png", "01c.png", "02a.png", "02b.png"];
+        let mut session = session_at(&files, 1);
+        assert_eq!(versions(&session), ["a", "b", "c"]);
+        session.viewport = Viewport::Zoomed {
+            scale: 2.0,
+            center: [10.0, 10.0],
+        };
+        for (by, index) in [(1, 2), (1, 2), (-1, 1), (-1, 0), (-1, 0)] {
+            session.step_version(by);
+            assert_eq!(session.index, index);
+        }
+        assert!(!session.viewport.is_fit(), "the view stays");
+        session.go_to(3);
+        assert_eq!(versions(&session), ["a", "b"]);
+        session.step_version(1);
+        assert_eq!(session.index, 4);
+
+        // The neighbors in the folder, then among the versions, and the
+        // other way round after ↑ or ↓.
+        let mut session = session_at(&["01a.png", "02a.png", "01b.png", "01c.png"], 2);
+        let wanted = |session: &Session| -> Vec<String> {
+            let wanted = session.wanted();
+            wanted.iter().map(|path| folder::file_name(path)).collect()
+        };
+        assert_eq!(
+            wanted(&session),
+            ["01b.png", "01c.png", "02a.png", "01a.png"]
+        );
+        session.step_version(-1);
+        assert_eq!(wanted(&session), ["01a.png", "01b.png", "02a.png"]);
+        session.step(1);
+        assert_eq!(wanted(&session), ["02a.png", "01b.png", "01a.png"]);
+        assert_eq!(session.versions, None);
+        session.step_version(1);
+        assert_eq!(session.index, 1, "no other version");
+    }
+
+    /// Moving among the versions keeps them, though a render in two formats
+    /// is a version of its copy first. Stepping through the folder doesn't.
+    #[test]
+    fn versions_stay_while_stepping_through_them() {
+        let files = ["run1_lake.jxr", "run1_lake.png", "run2_lake.png"];
+        let mut session = session_at(&files, 2);
+        let runs = ["run2", "run1 · PNG", "run1 · JPEG XR"];
+        assert_eq!(versions(&session), runs);
+        for (by, index) in [(1, 1), (1, 0), (-1, 1), (-1, 2)] {
+            session.step_version(by);
+            assert_eq!((session.index, versions(&session)), (index, runs.to_vec()));
+        }
+        session.go_to_version(0);
+        session.refresh_files(session.files.clone());
+        assert_eq!(versions(&session), runs, "also when the folder changes");
+
+        session.step(1);
+        assert_eq!(versions(&session), ["JPEG XR", "PNG"]);
+        session.step(1);
+        assert_eq!(versions(&session), runs);
+    }
+
+    /// The versions follow the folder: a new render, one moved to the bin,
+    /// one put back and one renamed.
+    #[test]
+    fn versions_follow_the_folder() {
+        let mut session = session_at(&["run1_lake.png", "run2_lake.png", "run3_lake.png"], 0);
+        assert_eq!(versions(&session), ["run3", "run2", "run1"]);
+        let mut files = session.files.clone();
+        files.push(PathBuf::from("sets").join("run4_lake.png"));
+        session.refresh_files(files.clone());
+        assert_eq!(versions(&session), ["run4", "run3", "run2", "run1"]);
+        session.remove_files(&files[1..3]);
+        assert_eq!(versions(&session), ["run4", "run1"]);
+        assert!(session.put_back(&files[2]));
+        assert_eq!(versions(&session), ["run4", "run3", "run1"]);
+        session.moved(&files[0], &PathBuf::from("sets").join("run9_lake.png"));
+        assert_eq!(versions(&session), ["run9", "run4", "run3"]);
+    }
+
+    /// Renders go newest first by when they were written, as the library
+    /// read it, also when one is written again. A renamed one stays where
+    /// it is.
+    #[test]
+    fn renders_go_by_when_they_were_written() {
+        let mut session = session_at(&["run1_lake.png", "run2_lake.png", "run3_lake.png"], 0);
+        assert_eq!(versions(&session), ["run3", "run2", "run1"], "not known");
+        let files = session.files.clone();
+        let read = |folder: &str, times: [u64; 3]| Listing {
+            place: Place::Folder(folder.into()),
+            folders: Vec::new(),
+            recent: Vec::new(),
+            images: files
+                .iter()
+                .zip(times)
+                .map(|(path, modified)| ImageFile {
+                    path: path.clone(),
+                    size: 1,
+                    modified,
+                })
+                .collect(),
+            error: None,
+        };
+        let next_to_it = |session: &Session| session.wanted().contains(&files[2]);
+        assert!(!next_to_it(&session));
+        session.read_times(&read("sets", [2, 3, 1]));
+        assert_eq!(versions(&session), ["run2", "run1", "run3"]);
+        assert!(next_to_it(&session), "decoded for the next step");
+        session.read_times(&read("elsewhere", [1, 2, 3]));
+        assert_eq!(versions(&session), ["run2", "run1", "run3"]);
+        session.moved(&files[1], &PathBuf::from("sets").join("run9_lake.png"));
+        assert_eq!(versions(&session), ["run9", "run1", "run3"]);
+        session.read_times(&read("sets", [2, 3, 4]));
+        assert_eq!(versions(&session)[0], "run3");
     }
 
     #[test]

@@ -38,7 +38,8 @@ pub struct ImageUniform {
     pub gain_weight: f32,
     /// 1 when the gain map has one channel for all three.
     pub gain_one_channel: u32,
-    pub _padding: u32,
+    /// The share of the image's finished light to show: 1 for all of it.
+    pub light: f32,
     /// The gain map's numbers per channel, the fourth unused: the gain in
     /// stops at map values 0 and 1, one over its gamma, and the offsets.
     pub gain_min: [f32; 4],
@@ -84,7 +85,7 @@ impl ImageUniform {
             texels_per_pixel: 1.0,
             gain_weight: 0.0,
             gain_one_channel: 0,
-            _padding: 0,
+            light: 1.0,
             gain_min: [0.0; 4],
             gain_max: [0.0; 4],
             gain_inverse_gamma: [1.0; 4],
@@ -131,6 +132,13 @@ impl ImageUniform {
             gain_offset_alternate: four(params.offset_alternate),
             ..self
         }
+    }
+
+    /// Show only a share of the image's light, as beside another image that
+    /// matters more. It comes last, after SDR's limit or look, so white dims
+    /// as the rest does.
+    pub fn dimmed(self, light: f32) -> Self {
+        Self { light, ..self }
     }
 
     /// Put the image at a rectangle of a `target` of physical pixels,
@@ -388,7 +396,7 @@ mod tests {
                     "gain_one_channel".to_owned(),
                     offset_of!(ImageUniform, gain_one_channel)
                 ),
-                ("_padding0".to_owned(), offset_of!(ImageUniform, _padding)),
+                ("light".to_owned(), offset_of!(ImageUniform, light)),
                 ("gain_min".to_owned(), offset_of!(ImageUniform, gain_min)),
                 ("gain_max".to_owned(), offset_of!(ImageUniform, gain_max)),
                 (

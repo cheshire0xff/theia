@@ -624,6 +624,10 @@ impl Running {
         if let Some(parent) = path.parent() {
             self.library.visit(parent);
         }
+        // Its folder may be the one the library shows already.
+        if let Some(listing) = self.library.current_listing() {
+            self.session.read_times(listing);
+        }
         self.request_wanted();
     }
 
@@ -636,6 +640,7 @@ impl Running {
         // and read the image again rather than show what it was. So too a
         // file that was missing when its thumbnail was asked for, such as
         // one put back from the Recycle Bin.
+        let wanted_before = self.session.wanted();
         let mut rewritten = false;
         for image in &listing.images {
             let changed = match self.thumb_stamps.get(&image.path) {
@@ -648,6 +653,7 @@ impl Running {
                 self.image_used.remove(&image.path);
             }
         }
+        self.session.read_times(&listing);
         let steps_here = matches!(
             &listing.place,
             Place::Folder(path) if self.session.folder.as_ref() == Some(path)
@@ -656,7 +662,9 @@ impl Running {
         if steps_here {
             self.refresh_files();
         }
-        if rewritten {
+        // The times can put the image's versions in another order, and so
+        // others beside it.
+        if rewritten || self.session.wanted() != wanted_before {
             self.request_wanted();
         }
     }

@@ -16,15 +16,15 @@ use egui::{
 
 use super::recycle;
 use super::tools::explorer_label;
-use super::top_bar::{self, Tab};
-use super::{Action, Frame, Thumb, ThumbDraw};
+use super::top_bar::{self, Tab, Under};
+use super::{Action, Frame, Thumb, ThumbDraw, physical};
+use crate::folder;
 use crate::icons::Icon;
 use crate::inspect;
 use crate::launch::Target;
 use crate::library::{self, FolderTile, ImageFile, Kind, Place, Sort, TILE_WIDTHS};
 use crate::session::Missing;
 use crate::theme::{self, Accent, tone};
-use crate::viewport::Area;
 use crate::widgets::{self, text_width};
 
 /// Between tiles, each way.
@@ -531,6 +531,9 @@ fn open(frame: &mut Frame<'_>, tiles: &Tiles, tile: &Tile) {
             frame.library.focus = Some(image.path.clone());
             frame.library.seen = Some(image.path.clone());
             frame.session.view(folder, files, index);
+            if let Some(listing) = frame.library.current_listing() {
+                frame.session.read_times(listing);
+            }
         }
     }
 }
@@ -548,7 +551,7 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
         frame,
         Some(Tab::Library),
         compare,
-        true,
+        Under::Line,
         |_, _| (),
         |ui, frame, bar| {
             // Laid out right to left.
@@ -1525,7 +1528,7 @@ fn fill_around(painter: &egui::Painter, outer: Rect, inner: Rect, color: Color32
 
 /// Round a rectangle's corners by painting what is around them in `outside`
 /// over whatever is beneath, the thumbnail included.
-fn round_corners(painter: &egui::Painter, rect: Rect, radius: u8, outside: Color32) {
+pub(super) fn round_corners(painter: &egui::Painter, rect: Rect, radius: u8, outside: Color32) {
     painter.rect_stroke(
         rect,
         CornerRadius::same(radius),
@@ -1553,16 +1556,12 @@ fn thumbnail(
     let [width, height] = facts.size;
     let rect = fit(inside, width as f32 / height.max(1) as f32);
     let pixels_per_point = ui.ctx().pixels_per_point();
-    let physical = |rect: Rect| Area {
-        left: rect.left() * pixels_per_point,
-        top: rect.top() * pixels_per_point,
-        width: rect.width() * pixels_per_point,
-        height: rect.height() * pixels_per_point,
-    };
+    let shown = rect.intersect(clip).intersect(inside);
     frame.thumb_draws.push(ThumbDraw {
         path: path.to_owned(),
-        rect: physical(rect),
-        clip: physical(rect.intersect(clip).intersect(inside)),
+        rect: physical(rect, pixels_per_point),
+        clip: physical(shown, pixels_per_point),
+        light: 1.0,
     });
     Some(rect)
 }
@@ -1656,7 +1655,7 @@ fn image_tile(
     }
     // As the tile narrows, the peak shortens to "HDR", then the format
     // goes.
-    let format = [(format_label(path), false)];
+    let format = [(folder::format_label(path), false)];
     let nits = match frame.thumbs.get(path) {
         Some(Thumb::Ready { facts, .. }) if facts.hdr_file => {
             Some(facts.peak_nits(frame.session.viewing.sdr_white_nits))
@@ -2154,22 +2153,6 @@ fn pill_job(parts: &[(String, bool)]) -> LayoutJob {
         job.append(&text, 0.0, TextFormat::simple(font, tone::TEXT));
     }
     job
-}
-
-/// The format a file's extension says: JPEG XR, AVIF, PNG, JPEG, WebP.
-fn format_label(path: &Path) -> String {
-    let extension = path
-        .extension()
-        .map(|extension| extension.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    match extension.as_str() {
-        "jxr" | "wdp" | "hdp" => "JPEG XR".to_owned(),
-        "avif" => "AVIF".to_owned(),
-        "png" => "PNG".to_owned(),
-        "jpg" | "jpeg" => "JPEG".to_owned(),
-        "webp" => "WebP".to_owned(),
-        other => other.to_uppercase(),
-    }
 }
 
 /// Nits with a thousands separator: 1,560.
@@ -2858,12 +2841,5 @@ mod tests {
         assert_eq!(thousands(203.0), "203");
         assert_eq!(thousands(10_000.0), "10,000");
         assert_eq!(thousands(1_234_567.0), "1,234,567");
-    }
-
-    #[test]
-    fn formats_come_from_extensions() {
-        assert_eq!(format_label(Path::new("a.JXR")), "JPEG XR");
-        assert_eq!(format_label(Path::new("a.jpeg")), "JPEG");
-        assert_eq!(format_label(Path::new("a.avif")), "AVIF");
     }
 }

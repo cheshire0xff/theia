@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::folder;
+use crate::versions::caption_beside;
 use crate::viewport::{Area, Placement, Viewport};
 
 pub const MAX_IMAGES: usize = 8;
@@ -284,8 +285,16 @@ impl Comparison {
         self.picked = on_screen[self.flip_at];
     }
 
-    /// While flipping, show this image.
+    /// While flipping, show this image. One the layout doesn't show joins
+    /// it: on the split's right, or as a candidate.
     pub fn flip_to(&mut self, index: usize) {
+        if !self.on_screen().contains(&index) {
+            if self.layout_shown() == Layout::Split {
+                self.show_right(index);
+            } else {
+                self.make_candidate(index, &[]);
+            }
+        }
         if let Some(at) = self.on_screen().iter().position(|shown| *shown == index) {
             self.flipping = true;
             self.flip_at = at;
@@ -319,6 +328,19 @@ impl Comparison {
         }
         let name = folder::file_name(&entry.path);
         self.with_folder(index, name_end(&name))
+    }
+
+    /// The label, or else what the image view's strip would have under the
+    /// image's preview: the name without its extension, or of a capture only
+    /// its time. What tells it apart from an image of the same name follows,
+    /// the format or the folder.
+    pub fn caption(&self, index: usize) -> String {
+        let entry = &self.images[index];
+        if !entry.label.is_empty() {
+            return entry.label.clone();
+        }
+        let paths = self.images.iter().map(|entry| &entry.path);
+        self.with_folder(index, caption_beside(&entry.path, paths))
     }
 
     /// The file name, and when another image in the comparison has the
@@ -469,24 +491,41 @@ impl Comparison {
             return false;
         };
         for index in [left, right] {
-            if !self.images[index].candidate {
-                if self.candidates().len() >= MAX_CANDIDATES
-                    && let Some(other) = self
-                        .candidates()
-                        .into_iter()
-                        .rev()
-                        .find(|other| *other != left && *other != right)
-                {
-                    self.images[other].candidate = false;
-                }
-                self.images[index].candidate = true;
-            }
+            self.make_candidate(index, &[left, right]);
         }
         self.layout = Some(Layout::Split);
         self.split = [left, right];
         self.flipping = false;
         self.picked = right;
         true
+    }
+
+    /// Show an image on the split's right, leaving the left as it is. One
+    /// left out becomes a candidate. The layout stays the split, also where
+    /// it only followed the candidates.
+    pub fn show_right(&mut self, index: usize) {
+        let [left, _] = self.sides();
+        if index == left {
+            return;
+        }
+        self.make_candidate(index, &[left]);
+        self.layout = Some(Layout::Split);
+        self.split = [left, index];
+    }
+
+    /// Make an image a candidate, in place of the last one not in `keep`
+    /// when four already are.
+    fn make_candidate(&mut self, index: usize, keep: &[usize]) {
+        if self.images[index].candidate {
+            return;
+        }
+        let candidates = self.candidates();
+        if candidates.len() >= MAX_CANDIDATES
+            && let Some(last) = candidates.iter().rev().find(|other| !keep.contains(other))
+        {
+            self.images[*last].candidate = false;
+        }
+        self.images[index].candidate = true;
     }
 
     pub fn swap_sides(&mut self) {
@@ -705,6 +744,36 @@ mod tests {
         assert_eq!(comparison.sides(), [0, 2]);
     }
 
+    /// Showing an image on the right keeps the left one and the split. One
+    /// left out takes the last candidate's place, and the next one its.
+    #[test]
+    fn an_image_is_shown_on_the_right() {
+        let mut six = comparison(6);
+        six.layout = Some(Layout::Split);
+        for (shown, sides, candidates) in [
+            (3, [0, 3], [0, 1, 2, 3]),
+            (5, [0, 5], [0, 1, 2, 5]),
+            (4, [0, 4], [0, 1, 2, 4]),
+            (0, [0, 4], [0, 1, 2, 4]),
+        ] {
+            six.show_right(shown);
+            assert_eq!(six.sides(), sides);
+            assert_eq!(six.candidates(), candidates);
+        }
+        six.swap_sides();
+        six.show_right(5);
+        assert_eq!(six.sides(), [4, 5]);
+        assert_eq!(six.candidates(), [0, 1, 4, 5], "not the left one's");
+
+        // Two candidates of three split without being asked to.
+        let mut three = comparison(3);
+        three.toggle_candidate(2);
+        assert_eq!(three.layout_shown(), Layout::Split);
+        three.show_right(2);
+        assert_eq!(three.layout_shown(), Layout::Split);
+        assert_eq!(three.sides(), [0, 2]);
+    }
+
     #[test]
     fn choosing_another_panes_image_swaps_the_panes() {
         let mut comparison = comparison(4);
@@ -773,6 +842,26 @@ mod tests {
         assert_eq!(comparison.flipped(), None);
     }
 
+    /// An image the layout doesn't show joins it when flipped to.
+    #[test]
+    fn flipping_to_an_image_off_the_screen_brings_it_in() {
+        let mut split = comparison(4);
+        split.layout = Some(Layout::Split);
+        split.flip(1);
+        split.flip_to(3);
+        assert_eq!((split.flipped(), split.picked), (Some(3), 3));
+        assert_eq!(split.on_screen(), [0, 3]);
+        split.flip(1);
+        assert_eq!(split.flipped(), Some(0));
+
+        let mut grid = comparison(6);
+        grid.flip(1);
+        grid.flip_to(5);
+        assert_eq!(grid.flipped(), Some(5));
+        assert_eq!(grid.on_screen(), [0, 1, 2, 5]);
+        assert_eq!(grid.layout_shown(), Layout::Grid);
+    }
+
     #[test]
     fn short_names_keep_the_end_of_a_capture_name() {
         let mut comparison = Comparison::new([
@@ -805,6 +894,37 @@ mod tests {
         assert_eq!(comparison.name(0), "Ultra");
         assert_eq!(comparison.file_name(0), format!("{shot} (Run 2)"));
         assert_eq!(comparison.name(1), format!("{shot} (Run 3)"));
+    }
+
+    /// Captions are short, and still tell the images apart.
+    #[test]
+    fn captions_tell_the_images_apart() {
+        let shots = [
+            "Run 2/shot.png",
+            "Run 3/shot.png",
+            "Run 3/shot.jxr",
+            "Run 3/run31_lake.png",
+            "Run 3/Game 2026.12.18 - 20.17.42.07.jxr",
+        ];
+        let mut comparison = Comparison::new(shots.map(PathBuf::from)).unwrap();
+        let captions = |comparison: &Comparison| -> Vec<String> {
+            (0..comparison.images.len())
+                .map(|index| comparison.caption(index))
+                .collect()
+        };
+        assert_eq!(
+            captions(&comparison),
+            [
+                "shot · PNG (Run 2)",
+                "shot · PNG (Run 3)",
+                "shot · JPEG XR",
+                "run31_lake",
+                "20.17.42"
+            ]
+        );
+        comparison.remove(2);
+        comparison.images[0].label = "Ultra".to_owned();
+        assert_eq!(captions(&comparison)[..2], ["Ultra", "shot (Run 3)"]);
     }
 
     const AREA: Area = Area {

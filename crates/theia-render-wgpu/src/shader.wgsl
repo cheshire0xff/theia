@@ -47,7 +47,8 @@ struct ImageUniform {
     gain_weight: f32,
     // 1 when the gain map has one channel for all three.
     gain_one_channel: u32,
-    _padding0: u32,
+    // The share of the image's finished light to show: 1 for all of it.
+    light: f32,
     // The gain map's numbers per channel (w unused): the gain in stops at
     // map values 0 and 1, one over its gamma, and the offsets.
     gain_min: vec4<f32>,
@@ -302,5 +303,5 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     } else if image.output_limit > 0.0 {
         rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(image.output_limit));
     }
-    return vec4<f32>(rgb, light.a);
+    return vec4<f32>(rgb * image.light, light.a);
 }

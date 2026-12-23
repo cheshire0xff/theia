@@ -118,7 +118,8 @@ fn image(path: PathBuf) -> LoadedImage {
 }
 
 impl Window {
-    /// The image view, in a folder of `images`.
+    /// The image view, in a folder of `images`, with its strip folded, so
+    /// the bar has the pager.
     fn image_view(images: usize, inter: bool) -> Self {
         let ctx = egui::Context::default();
         egui_extras::install_image_loaders(&ctx);
@@ -135,10 +136,15 @@ impl Window {
             .collect();
         session.page = Page::Image;
         let images = vec![image(session.files[0].clone())];
+        let library = Library {
+            strip_open: false,
+            compare_strip_open: false,
+            ..Library::default()
+        };
         Self {
             ctx,
             session,
-            library: Library::default(),
+            library,
             images,
             width: 1440.0,
             output: Output::ScRgb,
@@ -146,7 +152,23 @@ impl Window {
         }
     }
 
-    /// The compare view, with this many images and candidates.
+    /// The image view with its strip open or folded.
+    fn image_view_with(strip_open: bool, inter: bool) -> Self {
+        let mut window = Self::image_view(312, inter);
+        window.library.strip_open = strip_open;
+        window
+    }
+
+    /// Whether the strip of the view on show is open.
+    fn strip_open(&self) -> bool {
+        match self.session.page {
+            Page::Compare => self.library.compare_strip_open,
+            _ => self.library.strip_open,
+        }
+    }
+
+    /// The compare view, with this many images and candidates, and its strip
+    /// folded, so the bar has the count and the layouts.
     fn compare_view(images: usize, candidates: usize, inter: bool) -> Self {
         let mut window = Self::image_view(images, inter);
         let files = window.session.files.clone();
@@ -350,9 +372,10 @@ fn sweep(
             .collect();
         // Where the word "clipped" shows, Shift+S does move them.
         let words = drawn[half].shows("SDR, clipped");
-        // The gear, ⋯ and Mark or Details and the layouts, the zoom button,
-        // the pager and HDR | SDR, at the least.
-        assert!(drawn[0].controls.len() >= 7, "{:?}", drawn[0]);
+        // The gear, ⋯ and Mark or Details, the zoom button and HDR | SDR, at
+        // the least, and the pager or the layouts unless the strip has them.
+        let least = if windows[0].1.strip_open() { 5 } else { 7 };
+        assert!(drawn[0].controls.len() >= least, "{:?}", drawn[0]);
         for (index, ((state, window), bar)) in windows.iter().zip(&drawn).enumerate() {
             bar.check(width, state);
             check(window, bar, state);
@@ -390,6 +413,15 @@ fn pieces(bar: &Drawn) -> [bool; 3] {
 
 #[test]
 fn the_image_bar_holds_still() {
+    image_bar_holds_still(false);
+}
+
+#[test]
+fn the_image_bar_holds_still_over_the_open_strip() {
+    image_bar_holds_still(true);
+}
+
+fn image_bar_holds_still(strip_open: bool) {
     let changes: &[Change] = &[
         ("an SDR screen", sdr_screen),
         ("SDR preview", preview),
@@ -430,14 +462,17 @@ fn the_image_bar_holds_still() {
         );
         // The summary is for wider windows.
         assert!(width >= 920.0 || !bar.shows_part("3840"), "{:?}", bar.texts);
+        clear_of_the_line(width, bar, state);
     };
     for inter in [false, true] {
-        let bars = sweep(|| Window::image_view(312, inter), changes, check);
+        let state = format!("strip open: {strip_open}, Inter: {inter}");
+        let new = || Window::image_view_with(strip_open, inter);
+        let bars = sweep(new, changes, check);
         // A wide window shows it all, and a new window at 125% has the
-        // whole switch.
+        // whole switch. The open strip has the image's place.
         let at = |wanted| &bars.iter().find(|(width, _)| *width >= wanted).unwrap().1;
-        assert_eq!(pieces(at(1440.0)), [true; 3], "Inter: {inter}");
-        assert!(pieces(at(1152.0))[2], "Inter: {inter}");
+        assert_eq!(pieces(at(1440.0)), [true, !strip_open, true], "{state}");
+        assert!(pieces(at(1152.0))[2], "{state}");
         // Nothing comes back as the window narrows, but for the switch,
         // where the tabs become icons.
         for pair in bars.windows(2) {
@@ -447,11 +482,68 @@ fn the_image_bar_holds_still() {
                 let tabs_change = narrower.0 < 920.0 && wider.0 >= 920.0;
                 assert!(
                     before || !after || tabs_change,
-                    "{name} came back at {}, Inter: {inter}",
+                    "{name} came back at {}, {state}",
                     narrower.0
                 );
             }
         }
+    }
+}
+
+/// Only the tabs reach the bar's lower edge, where the strip's folded line
+/// takes the pointer, and it starts after them.
+fn clear_of_the_line(width: f32, bar: &Drawn, state: &str) {
+    let line = if width < 920.0 { 184.0 } else { 296.0 };
+    for part in &bar.parts {
+        assert!(
+            part.bottom() <= 48.0 || part.right() <= line,
+            "{part:?} is under the strip's line at {width}, {state}"
+        );
+    }
+}
+
+/// Opening the strip takes the pager, or Compare's count and layouts, out of
+/// the bar and gives their room to the rest. Where the bar had room for
+/// everything, nothing else moves.
+#[test]
+fn an_open_strip_only_gives_the_bar_room() {
+    let compare = |open: bool, inter: bool| {
+        let mut window = Window::compare_view(8, 4, inter);
+        window.library.compare_strip_open = open;
+        window
+    };
+    type New = fn(bool, bool) -> Window;
+    let views: [(New, f32); 2] = [(Window::image_view_with, 1280.0), (compare, 1056.0)];
+    for ((new, everything), inter) in views.into_iter().flat_map(|view| {
+        // With both fonts.
+        [(view, false), (view, true)]
+    }) {
+        let mut views = [false, true].map(|open| new(open, inter));
+        for window in &mut views {
+            window.at(1440.0);
+        }
+        let mut held_still = Vec::new();
+        for width in (720..=1920).step_by(8).map(|width| width as f32) {
+            let [folded, open] = views.each_mut().map(|window| window.at(width));
+            let [percent, place, switch] = pieces(&folded);
+            let [open_percent, open_place, open_switch] = pieces(&open);
+            assert!(open_percent || !percent, "{width}, Inter: {inter}");
+            assert!(open_switch || !switch, "{width}, Inter: {inter}");
+            assert!(!open_place, "{width}, Inter: {inter}");
+            if percent && place && switch {
+                held_still.push(width);
+                for (now, before) in open.controls.iter().zip(&folded.controls) {
+                    let apart = (now.left() - before.left()).abs();
+                    assert!(apart < NEAR, "{before:?} moved to {now:?} at {width}");
+                }
+            }
+        }
+        // docs/design/README.md says from where: with Segoe UI, 1243 in the
+        // image view and 1026 in Compare.
+        assert!(
+            held_still[0] <= everything,
+            "{held_still:?}, Inter: {inter}"
+        );
     }
 }
 
@@ -479,10 +571,28 @@ fn the_compare_bar_holds_still() {
             window.session.comparison.as_mut().unwrap().viewport = zoomed(32.0);
         }),
     ];
+    let check = |window: &Window, bar: &Drawn, state: &str| {
+        clear_of_the_line(window.width, bar, state);
+    };
     for inter in [false, true] {
         for [images, candidates] in [[2, 2], [8, 4], [4, 3]] {
+            // Over the open strip nothing goes, down to 720.
+            let open = || {
+                let mut window = Window::compare_view(images, candidates, inter);
+                window.library.compare_strip_open = true;
+                // The zoom's percent follows the panes of the last frame.
+                window.at(720.0);
+                window
+            };
+            let bars = sweep(open, changes, check);
+            assert!(
+                bars.iter()
+                    .all(|(_, bar)| pieces(bar) == [true, false, true]),
+                "Inter: {inter}"
+            );
+
             let new = || Window::compare_view(images, candidates, inter);
-            let bars = sweep(new, changes, |_, _, _| ());
+            let bars = sweep(new, changes, check);
             let at = |wanted| &bars.iter().find(|(width, _)| *width >= wanted).unwrap().1;
             assert_eq!(pieces(at(1152.0)), [true; 3], "Inter: {inter}");
             // The switch stays whole, and the percent doesn't come back

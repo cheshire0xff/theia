@@ -36,6 +36,7 @@ mod thumbs;
 mod timings;
 mod title_bar;
 mod tools;
+mod versions;
 mod viewport;
 mod views;
 mod watcher;

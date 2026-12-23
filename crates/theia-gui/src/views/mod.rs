@@ -4,6 +4,7 @@
 mod bar_tests;
 mod compare;
 mod compare_details;
+mod compare_strip;
 mod controls;
 mod details;
 pub mod dialog;
@@ -13,6 +14,7 @@ mod image;
 mod library;
 mod recycle;
 mod settings;
+mod strip;
 mod tools;
 mod top_bar;
 
@@ -87,7 +89,7 @@ pub enum Thumb {
     Failed(String),
 }
 
-/// A thumbnail the library puts on screen this frame.
+/// A thumbnail the library or the strip puts on screen this frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThumbDraw {
     pub path: PathBuf,
@@ -95,6 +97,18 @@ pub struct ThumbDraw {
     pub rect: Area,
     /// Nothing is drawn outside it, in physical pixels.
     pub clip: Area,
+    /// The share of its light to show: 1 for all of it.
+    pub light: f32,
+}
+
+/// A rectangle of the UI in physical pixels.
+fn physical(rect: egui::Rect, pixels_per_point: f32) -> Area {
+    Area {
+        left: rect.left() * pixels_per_point,
+        top: rect.top() * pixels_per_point,
+        width: rect.width() * pixels_per_point,
+        height: rect.height() * pixels_per_point,
+    }
 }
 
 /// What a frame needs from the app and gives back to it.
@@ -135,9 +149,9 @@ pub struct Frame<'a> {
     pub compared: HashMap<PathBuf, Compared<'a>>,
     /// The compare view's images this frame.
     pub panes: Vec<PaneDraw>,
-    /// The library's thumbnails this frame.
+    /// The library's thumbnails this frame, or the strip's.
     pub thumb_draws: Vec<ThumbDraw>,
-    /// Thumbnails the library wants soon: those on screen or near it.
+    /// Thumbnails they want soon: those on screen or near it.
     pub thumbs_wanted: Vec<PathBuf>,
     /// The covers Go to folder shows this frame, made or not.
     pub covers_shown: Vec<PathBuf>,

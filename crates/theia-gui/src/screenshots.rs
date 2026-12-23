@@ -127,6 +127,9 @@ struct Shooter {
     remembered: crate::remembered::Remembered,
     /// Inter in place of Segoe UI, as on Linux.
     inter: bool,
+    /// Seconds from one frame to the next: half of one, so popups have
+    /// faded in, and less to catch something moving.
+    step: f64,
 }
 
 impl Shooter {
@@ -188,7 +191,7 @@ impl Shooter {
             })
             .collect();
         std::fs::create_dir_all(&folder).ok()?;
-        Some(Self {
+        let mut shooter = Self {
             device,
             queue,
             paths,
@@ -210,7 +213,17 @@ impl Shooter {
             about: About::test(),
             remembered: Default::default(),
             inter: false,
-        })
+            step: 0.5,
+        };
+        // For the strip.
+        for (index, path) in shooter.paths.clone().into_iter().enumerate() {
+            let thumb = Thumb::Ready {
+                facts: shooter.thumbnails[index].0,
+                drawable: true,
+            };
+            shooter.add_thumbnail(path, index, thumb);
+        }
+        Some(shooter)
     }
 
     /// A library of captures: three game folders opened, the first with
@@ -391,10 +404,9 @@ impl Shooter {
 
     fn session(&self, page: Page, count: usize) -> Session {
         let mut session = Session::new(Viewing::default());
-        session.files = self.paths.clone();
-        session.page = Page::Image;
-        let marked = session.files[..count].to_vec();
-        for file in &marked {
+        let folder = self.paths[0].parent().map(Path::to_owned);
+        session.view(folder, self.paths.clone(), 0);
+        for file in &self.paths[..count] {
             session.toggle_mark_of(file);
         }
         match page {
@@ -476,8 +488,8 @@ impl Shooter {
         for (number, events) in all.into_iter().enumerate() {
             let input = RawInput {
                 screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(size[0], size[1]))),
-                // Half a second a frame, so popups have faded in.
-                time: Some(number as f64 * 0.5),
+                time: Some(number as f64 * self.step),
+                predicted_dt: self.step as f32,
                 events,
                 viewports: std::iter::once((
                     egui::ViewportId::ROOT,
@@ -826,7 +838,7 @@ fn library_screenshots() {
 #[test]
 #[ignore = "writes screenshots for checking the layout by eye"]
 fn screenshots() {
-    let Some(mut shooter) = Shooter::new() else {
+    let Some(mut shooter) = Shooter::in_folder(r"D:\Captures\Cyberpunk 2077\") else {
         eprintln!("no GPU adapter: no screenshots");
         return;
     };
@@ -834,7 +846,7 @@ fn screenshots() {
 
     // The image view with three images marked.
     let mut session = shooter.session(Page::Image, 3);
-    session.index = 1;
+    session.go_to(1);
     shooter.shoot("image-marked", &mut session, size, 1.0, Vec::new());
     // The narrowest window.
     shooter.shoot(
@@ -915,7 +927,7 @@ fn screenshots() {
         &mut session,
         size,
         1.0,
-        click(120.0, 74.0),
+        click(120.0, 146.0),
     );
     session.comparison.as_mut().unwrap().flip(1);
     shooter.shoot("compare-flip", &mut session, size, 1.0, Vec::new());
@@ -1013,6 +1025,270 @@ fn bar_screenshots() {
         1.0,
         vec![key(Key::T), hover(400.0, 130.0), Vec::new()],
     );
+}
+
+/// The strip under the image view's bar: a view's renders, a comparison set,
+/// one with no other version and a big folder, open, folded, pointed at and
+/// on the way between, narrow, beside the details and with Inter.
+#[test]
+#[ignore = "writes screenshots for checking the layout by eye"]
+fn strip_screenshots() {
+    let folder = PathBuf::from(r"D:\Renders\coast");
+    let sets = PathBuf::from(r"D:\Projects\comparisons");
+    // The images shown, and the test picture each thumbnail repeats.
+    let shown = [
+        folder.join("run31_lake.png"),
+        folder.join("run31_lens test.png"),
+        sets.join("01b lake SDR peak800.jpg"),
+        folder.join("run28_bridge.png"),
+        folder.join("run3_lake.png"),
+    ];
+    let pictures = shown.iter().zip(TINTS);
+    let pictures =
+        pictures.map(|(path, tint)| picture(&path.to_string_lossy(), [1920, 1080], tint));
+    let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/screenshots");
+    let Some(mut shooter) = Shooter::with(pictures.collect(), target) else {
+        eprintln!("no GPU adapter: no screenshots");
+        return;
+    };
+    shooter.display = (Output::ScRgb, Some(993.5));
+
+    // 42 runs of a lake, 40 of a bridge and one lens test.
+    let mut renders = Vec::new();
+    for run in 1..=42 {
+        if run <= 40 {
+            renders.push(folder.join(format!("run{run}_bridge.png")));
+        }
+        renders.push(folder.join(format!("run{run}_lake.png")));
+        if run == 31 {
+            renders.push(folder.join("run31_lens test.png"));
+        }
+    }
+    let variants = [
+        "a lake Ultra HDR white203",
+        "b lake SDR peak800",
+        "c lake SDR peak500",
+        "d lake",
+    ];
+    let set: Vec<PathBuf> = variants
+        .iter()
+        .map(|variant| sets.join(format!("01{variant}.jpg")))
+        .collect();
+    for (index, path) in renders.iter().chain(&set).enumerate() {
+        let own = shown.iter().position(|shown| shown == path);
+        let picture = own.unwrap_or(index * 3 % 5);
+        let thumb = Thumb::Ready {
+            facts: shooter.thumbnails[picture].0,
+            drawable: true,
+        };
+        shooter.add_thumbnail(path.clone(), picture, thumb);
+    }
+    // One can't be read, and two are still being made.
+    let failed = Thumb::Failed("the file ends early".to_owned());
+    shooter.thumbs.insert(folder.join("run30_lake.png"), failed);
+    shooter.thumbs.remove(&folder.join("run35_lake.png"));
+    shooter.thumbs.remove(&folder.join("run36_lake.png"));
+
+    let session = |files: &[PathBuf], image: &Path| {
+        let mut session = Session::new(Viewing::default());
+        let index = files.iter().position(|file| file == image);
+        let folder = image.parent().map(Path::to_owned);
+        session.view(folder, files.to_vec(), index.expect("it is there"));
+        for run in [31, 25] {
+            session.toggle_mark_of(&folder_file(&renders, run));
+        }
+        session
+    };
+    let wide = [1440.0, 330.0];
+    // A folder too big for a piece each.
+    let more = (0..400).map(|number| folder.join(format!("shot {number}.png")));
+    let many: Vec<PathBuf> = renders.iter().cloned().chain(more).collect();
+    let films = [
+        ("versions", session(&renders, &shown[0])),
+        ("last", session(&renders, &shown[4])),
+        ("set", session(&set, &shown[2])),
+        ("lone", session(&renders, &shown[1])),
+        ("many", session(&many, &shown[1])),
+        ("folder", {
+            let mut session = session(&renders, &shown[3]);
+            session.film_shows_folder = true;
+            session
+        }),
+    ];
+    for (name, mut session) in films {
+        for (state, open, events) in [
+            ("open", true, Vec::new()),
+            ("folded", false, Vec::new()),
+            ("pointed", false, vec![hover(700.0, 53.0), Vec::new()]),
+        ] {
+            shooter.library.strip_open = open;
+            let name = format!("strip-{name}-{state}");
+            shooter.shoot(&name, &mut session, wide, 1.0, events);
+        }
+    }
+
+    shooter.library.strip_open = true;
+    let mut versions = session(&renders, &shown[0]);
+    let on_a_preview = vec![hover(560.0, 90.0), Vec::new()];
+    shooter.shoot("strip-hover", &mut versions, wide, 1.0, on_a_preview);
+    shooter.shoot("strip-narrow", &mut versions, [900.0, 330.0], 1.0, vec![]);
+    shooter.shoot("strip-125", &mut versions, [1152.0, 330.0], 1.25, vec![]);
+    versions.details_open = true;
+    shooter.shoot("strip-details", &mut versions, wide, 1.0, Vec::new());
+    versions.details_open = false;
+    shooter.inter = true;
+    shooter.shoot("strip-inter", &mut versions, wide, 1.0, Vec::new());
+    shooter.inter = false;
+
+    // Opening, frame by frame.
+    shooter.step = 0.02;
+    for (name, image, folder) in [
+        ("versions", &shown[0], false),
+        ("folder", &shown[3], true),
+        ("set", &shown[2], false),
+    ] {
+        let files = if name == "set" { &set } else { &renders };
+        for frames in [1, 2, 4, 7] {
+            shooter.library.strip_open = false;
+            let mut session = session(files, image);
+            session.film_shows_folder = folder;
+            let mut events = vec![Vec::new(); frames];
+            events[0] = key(Key::V);
+            let name = format!("strip-opening-{name}-{frames}");
+            shooter.shoot(&name, &mut session, wide, 1.0, events);
+        }
+    }
+}
+
+/// The strip under Compare's bar: in every layout, with an image left out,
+/// flipping, folded, pointed at and on the way between, with as many images
+/// as fit, with captures' names, narrow, beside the details and with Inter.
+#[test]
+#[ignore = "writes screenshots for checking the layout by eye"]
+fn compare_strip_screenshots() {
+    let folder = PathBuf::from(r"D:\Renders\coast");
+    let lake = |run: u32| folder.join(format!("run{run}_lake.png"));
+    let lakes = [31, 25, 19, 13, 7, 4, 2, 1].map(lake);
+    let captures = NAMES.map(|name| Path::new(r"D:\Captures\Cyberpunk 2077").join(name));
+    let settings = [
+        "a lake Ultra HDR white203",
+        "b lake Ultra HDR white300",
+        "c lake SDR JPEG peak500 white203",
+        "d lake SDR JPEG peak800 white203",
+        "e lake AVIF quality 90",
+        "f lake AVIF quality 75",
+        "g lake JPEG XL lossless",
+        "h lake",
+    ];
+    let settings =
+        settings.map(|name| Path::new(r"D:\Projects\comparisons").join(format!("01{name}.jpg")));
+    let paths = lakes.iter().chain(&captures).chain(&settings);
+    let pictures = paths.zip(TINTS.iter().cycle());
+    let pictures =
+        pictures.map(|(path, tint)| picture(&path.to_string_lossy(), [1920, 1080], *tint));
+    let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/screenshots");
+    let Some(mut shooter) = Shooter::with(pictures.collect(), target) else {
+        eprintln!("no GPU adapter: no screenshots");
+        return;
+    };
+    shooter.display = (Output::ScRgb, Some(993.5));
+
+    let session = |files: &[PathBuf], layout: Option<Layout>| {
+        let mut session = Session::new(Viewing::default());
+        let folder = files[0].parent().map(Path::to_owned);
+        session.view(folder, files.to_vec(), 0);
+        for file in files {
+            session.toggle_mark_of(file);
+        }
+        assert!(session.start_comparing());
+        session.comparison.as_mut().unwrap().layout = layout;
+        session
+    };
+    let wide = [1440.0, 330.0];
+    let sets = [
+        ("split", session(&lakes[..5], Some(Layout::Split))),
+        ("side", session(&lakes[..3], Some(Layout::Side))),
+        ("grid", session(&lakes[..5], None)),
+        ("full", session(&lakes, None)),
+        ("captures", session(&captures, Some(Layout::Split))),
+        ("settings", session(&settings, None)),
+        ("flip", {
+            let mut session = session(&lakes[..5], Some(Layout::Split));
+            session.comparison.as_mut().unwrap().flip_to(1);
+            session
+        }),
+    ];
+    for (name, mut session) in sets {
+        for (state, open, events) in [
+            ("open", true, Vec::new()),
+            ("folded", false, Vec::new()),
+            ("pointed", false, vec![hover(700.0, 53.0), Vec::new()]),
+        ] {
+            shooter.library.compare_strip_open = open;
+            let name = format!("compare-strip-{name}-{state}");
+            shooter.shoot(&name, &mut session, wide, 1.0, events);
+        }
+    }
+
+    shooter.library.compare_strip_open = true;
+    let mut split = session(&lakes[..5], Some(Layout::Split));
+    let on_a_preview = vec![hover(520.0, 90.0), Vec::new()];
+    shooter.shoot("compare-strip-hover", &mut split, wide, 1.0, on_a_preview);
+    let on_plus = vec![hover(680.0, 86.0), Vec::new()];
+    shooter.shoot("compare-strip-plus", &mut split, wide, 1.0, on_plus);
+    split.compare_details_open = true;
+    shooter.shoot("compare-strip-details", &mut split, wide, 1.0, Vec::new());
+    for (name, files) in [
+        ("two", &lakes[..2]),
+        ("five", &lakes[..5]),
+        ("full", &lakes[..]),
+        ("captures", &captures[..]),
+        ("settings", &settings[..]),
+    ] {
+        let mut session = session(files, None);
+        let name = format!("compare-strip-narrow-{name}");
+        shooter.shoot(&name, &mut session, [720.0, 330.0], 1.0, Vec::new());
+    }
+    let mut full = session(&lakes, None);
+    shooter.shoot(
+        "compare-strip-125",
+        &mut full,
+        [1152.0, 330.0],
+        1.25,
+        vec![],
+    );
+    shooter.inter = true;
+    shooter.shoot("compare-strip-inter", &mut full, wide, 1.0, Vec::new());
+    shooter.inter = false;
+
+    // An image that can't be read, and one whose thumbnail isn't made yet.
+    let failed = Thumb::Failed("the file ends early".to_owned());
+    shooter.thumbs.insert(lake(19), failed);
+    shooter.thumbs.remove(&lake(13));
+    for (state, open) in [("open", true), ("folded", false)] {
+        shooter.library.compare_strip_open = open;
+        let mut session = session(&lakes[..5], None);
+        let name = format!("compare-strip-unread-{state}");
+        shooter.shoot(&name, &mut session, wide, 1.0, Vec::new());
+    }
+
+    // Opening, frame by frame, and an image coming on screen.
+    shooter.step = 0.02;
+    for frames in [1, 2, 4, 7] {
+        shooter.library.compare_strip_open = false;
+        let mut session = session(&lakes[..2], None);
+        let mut events = vec![Vec::new(); frames];
+        events[0] = key(Key::V);
+        let name = format!("compare-strip-opening-{frames}");
+        shooter.shoot(&name, &mut session, wide, 1.0, events);
+    }
+}
+
+/// A run's render of the lake.
+fn folder_file(renders: &[PathBuf], run: u32) -> PathBuf {
+    let name = format!("run{run}_lake.png");
+    let render = renders.iter().find(|path| path.ends_with(&name));
+    render.expect("a render").clone()
 }
 
 /// External tools: the ⋯ menu, the runs' notices, Settings and the
@@ -1709,13 +1985,6 @@ fn readme_screenshots() {
     };
 
     // The library: the folder of photos, one hovered.
-    for (index, image) in listing_images.iter().enumerate() {
-        let thumb = Thumb::Ready {
-            facts: shooter.thumbnails[index].0,
-            drawable: true,
-        };
-        shooter.add_thumbnail(image.path.clone(), index, thumb);
-    }
     let place = Place::Folder(folder.clone());
     shooter.library = Library {
         opened: vec![folder.clone()],
@@ -1742,17 +2011,14 @@ fn readme_screenshots() {
 
     // The image view, with its details, in the folder without the copy.
     let mut session = Session::new(Viewing::default());
-    session.files = paths[..photos].to_vec();
-    session.page = Page::Image;
-    session.index = index_of(README_VIEWED);
+    let photos = paths[..photos].to_vec();
+    session.view(Some(folder.clone()), photos, index_of(README_VIEWED));
     session.details_open = true;
     shooter.shoot("image", &mut session, size, 1.0, Vec::new());
 
     // The photo split with its compressed copy.
     let mut session = Session::new(Viewing::default());
-    session.files = paths.clone();
-    session.page = Page::Image;
-    session.index = index_of(README_COMPARED);
+    session.view(Some(folder), paths.clone(), index_of(README_COMPARED));
     session.toggle_mark_of(&paths[index_of(README_COMPARED)]);
     session.toggle_mark_of(&paths[index_of(&compressed_name)]);
     assert!(session.start_comparing());

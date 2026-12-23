@@ -22,8 +22,14 @@ prototype; its first phase was done on 2026-12-12, and
   scale, statistics and pinned pixels. SDR preview (S) shows an HDR image
   as an SDR copy of it would look, or with everything above SDR white
   clipped, to see what SDR loses.
+* **Versions of a shot:** ↑ and ↓ step through the files of the folder that
+  show the same thing, by their names: `run4_lake` and `run5_lake`, the
+  comparison set `01a …`, `01b …`, or one capture as JPEG XR and AVIF. Zoom
+  and pan stay, so differences stand out. A strip of previews above the
+  image shows them, or the whole folder, and V folds it into a thin line.
 * **Compare view:** up to 8 images, up to 4 at once in a split, side by side
-  or a grid, or flipped between in place.
+  or a grid, or flipped between in place. The strip has their previews here,
+  and a click brings one on screen.
 * **Conversions:** SDR JPEG, Ultra HDR and SDR to HDR, from the image
   view's ⋯ menu (T). A dialog asks for their settings, such as SDR white,
   and each file is named after them, so files at different settings can be

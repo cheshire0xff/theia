@@ -14,7 +14,7 @@ use egui::{
 use theia_core::color::Output;
 
 use super::tools::{explorer_label, solid, truncated};
-use super::top_bar;
+use super::top_bar::{self, Under};
 use super::{Action, Frame};
 use crate::about::{self, Mark, Row, Shown};
 use crate::folder;
@@ -48,7 +48,7 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
         frame,
         None,
         compare,
-        true,
+        Under::Line,
         |ui, _| {
             widgets::label(ui, "Settings", theme::strong(theme::HEADING), tone::TEXT);
         },

@@ -127,6 +127,24 @@ pub fn icon_button_sized(
     response.on_hover_text(tooltip)
 }
 
+/// A letter on a disc, naming an image of the comparison.
+pub fn paint_letter(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    radius: f32,
+    letter: char,
+    fill: Color32,
+) {
+    painter.circle_filled(center, radius, fill);
+    painter.text(
+        center,
+        Align2::CENTER_CENTER,
+        letter.to_string(),
+        theme::strong(12.0),
+        tone::PAGE,
+    );
+}
+
 /// The mark circle: an empty ring, or while marked, the accent with the
 /// image's letter. `radius` is the outer radius.
 pub fn paint_mark(
@@ -138,16 +156,7 @@ pub fn paint_mark(
     ring: Color32,
 ) {
     match letter {
-        Some(letter) => {
-            painter.circle_filled(center, radius, accent.color);
-            painter.text(
-                center,
-                Align2::CENTER_CENTER,
-                letter.to_string(),
-                theme::strong(12.0),
-                tone::PAGE,
-            );
-        }
+        Some(letter) => paint_letter(painter, center, radius, letter, accent.color),
         None => {
             painter.circle_stroke(center, radius - 1.0, Stroke::new(2.0, ring));
         }
