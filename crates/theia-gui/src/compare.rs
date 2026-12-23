@@ -137,6 +137,20 @@ impl Entry {
     }
 }
 
+/// Why an image is the original, the one the others are measured against.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OriginalBy {
+    /// It is the comparison's only JPEG XR.
+    OnlyJpegXr,
+    /// It is the first image.
+    First,
+    /// It was opened with a copy made from it: see
+    /// [`Comparison::show_pair`].
+    Converted,
+    /// It was chosen by hand.
+    Choice,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Comparison {
     /// The images in order, at least one.
@@ -169,6 +183,14 @@ pub struct Comparison {
     /// An image and a tool's output, to line up by scale once both have
     /// been read: see [`multiple`].
     pub align_on_load: Option<(PathBuf, PathBuf)>,
+    /// Whether the images show where they differ from the original
+    /// (FR-6.4).
+    pub difference: bool,
+    /// Whether that was on before: the details keep its section.
+    pub difference_seen: bool,
+    /// The original when it doesn't follow the usual rule, and why: see
+    /// [`Self::original`].
+    chosen_original: Option<(usize, OriginalBy)>,
 }
 
 impl Comparison {
@@ -199,6 +221,9 @@ impl Comparison {
             canvas: None,
             last_pane: None,
             align_on_load: None,
+            difference: false,
+            difference_seen: false,
+            chosen_original: None,
         })
     }
 
@@ -249,6 +274,38 @@ impl Comparison {
             left
         };
         [left, right]
+    }
+
+    /// Show where the images differ from the original, or their pictures
+    /// again.
+    pub fn toggle_difference(&mut self) {
+        self.difference = !self.difference;
+        self.difference_seen = true;
+    }
+
+    /// The image the others are measured against, and why it is.
+    pub fn original(&self) -> (usize, OriginalBy) {
+        self.chosen_original
+            .unwrap_or_else(|| self.usual_original())
+    }
+
+    /// The original unless it was chosen or opened with its copy: the only
+    /// JPEG XR, as copies are made from a game's capture, or else the first
+    /// image.
+    pub fn usual_original(&self) -> (usize, OriginalBy) {
+        let mut captures =
+            (0..self.images.len()).filter(|index| folder::is_jpeg_xr(&self.images[*index].path));
+        match (captures.next(), captures.next()) {
+            (Some(only), None) => (only, OriginalBy::OnlyJpegXr),
+            _ => (0, OriginalBy::First),
+        }
+    }
+
+    /// Measure the others against this image. Choosing the usual one takes
+    /// back an earlier choice.
+    pub fn choose_original(&mut self, index: usize) {
+        self.chosen_original =
+            (index != self.usual_original().0).then_some((index, OriginalBy::Choice));
     }
 
     /// The images the layout shows, in their places: the split's two
@@ -482,12 +539,13 @@ impl Comparison {
         self.flipping = false;
     }
 
-    /// Show two of the images split side by side: both become candidates,
-    /// leaving out others when four already are. Returns whether both are
-    /// in the comparison.
-    pub fn show_pair(&mut self, left: &Path, right: &Path) -> bool {
+    /// Show an image and a copy made from it split side by side. Both become
+    /// candidates, leaving out others when four already are. The image
+    /// becomes the original, as the usual one may be another conversion's.
+    /// Returns whether both are in the comparison.
+    pub fn show_pair(&mut self, image: &Path, copy: &Path) -> bool {
         let find = |path: &Path| self.images.iter().position(|entry| entry.path == path);
-        let (Some(left), Some(right)) = (find(left), find(right)) else {
+        let (Some(left), Some(right)) = (find(image), find(copy)) else {
             return false;
         };
         for index in [left, right] {
@@ -497,6 +555,7 @@ impl Comparison {
         self.split = [left, right];
         self.flipping = false;
         self.picked = right;
+        self.chosen_original = Some((left, OriginalBy::Converted));
         true
     }
 
@@ -563,6 +622,9 @@ impl Comparison {
         self.picked = map(self.picked).unwrap_or(0);
         self.options = self.options.and_then(&map);
         self.split = self.split.map(|side| map(side).unwrap_or(usize::MAX));
+        self.chosen_original = self
+            .chosen_original
+            .and_then(|(index, by)| Some((map(index)?, by)));
     }
 
     /// The canvas the images are placed on: wide and tall enough for each
@@ -809,6 +871,43 @@ mod tests {
         comparison.remove(0);
         assert!(!comparison.remove(0), "the last image stays");
         assert_eq!(comparison.images.len(), 1);
+    }
+
+    /// The original is the only JPEG XR, or the first image, or the one
+    /// chosen or opened with its copy, which it stays when the order
+    /// changes.
+    #[test]
+    fn the_original_is_the_capture_or_the_first_or_the_one_chosen() {
+        let named = |names: &[&str]| Comparison::new(names.iter().map(PathBuf::from)).unwrap();
+        let mut comparison = named(&["lake.jpg", "lake.avif", "lake.JXR"]);
+        assert_eq!(comparison.original(), (2, OriginalBy::OnlyJpegXr));
+        comparison.add(PathBuf::from("sea.jxr"));
+        assert_eq!(comparison.original(), (0, OriginalBy::First), "two of them");
+        assert_eq!(named(&["a.png", "b.png"]).original().0, 0);
+
+        comparison.choose_original(3);
+        assert_eq!(comparison.original(), (3, OriginalBy::Choice));
+        comparison.swap(3, 1);
+        assert_eq!(comparison.original(), (1, OriginalBy::Choice));
+        comparison.move_image(1, 0);
+        assert_eq!(comparison.original(), (0, OriginalBy::Choice));
+        comparison.remove(0);
+        assert_eq!(comparison.original(), (1, OriginalBy::OnlyJpegXr));
+
+        // Choosing the usual one takes back a choice.
+        comparison.choose_original(2);
+        assert_eq!(comparison.original(), (2, OriginalBy::Choice));
+        comparison.choose_original(1);
+        assert_eq!(comparison.original(), (1, OriginalBy::OnlyJpegXr));
+
+        // An image opened with its copy takes the place of one chosen.
+        comparison.choose_original(2);
+        assert!(comparison.show_pair(Path::new("lake.jpg"), Path::new("lake.avif")));
+        assert_eq!(comparison.original(), (0, OriginalBy::Converted));
+        comparison.move_image(0, 2);
+        assert_eq!(comparison.original(), (2, OriginalBy::Converted));
+        comparison.remove(2);
+        assert_eq!(comparison.original(), (0, OriginalBy::OnlyJpegXr));
     }
 
     #[test]

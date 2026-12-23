@@ -7,7 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use egui_wgpu::wgpu;
-use theia_codecs::DecodedImage;
+use theia_codecs::{DecodedImage, DifferenceMap};
+use theia_render_wgpu::gfx::difference_map::{GfxMap, MapPipeline, MapUniform};
 use theia_render_wgpu::gfx::hdr_metadata;
 use theia_render_wgpu::gfx::pipeline::{HdrPipeline, ImageUniform};
 use theia_render_wgpu::gfx::swapchain::{self, HdrEncoding, SurfaceMode};
@@ -30,6 +31,19 @@ pub struct ImageDraw<'a> {
     pub area: [u32; 4],
 }
 
+/// A map of Difference to draw this frame, in place of its image.
+pub struct MapDraw<'a> {
+    pub map: &'a GfxMap,
+    /// Where the whole map goes, `[left, top, right, bottom]` in physical
+    /// pixels, and how many of them a map pixel takes.
+    pub rectangle: [f32; 4],
+    pub scale: f32,
+    /// The share of its light to show: 1 for all of it.
+    pub light: f32,
+    /// As in [`ImageDraw::area`].
+    pub area: [u32; 4],
+}
+
 /// Everything a frame draws.
 pub struct FrameDraw<'a> {
     pub paint_jobs: &'a [egui::ClippedPrimitive],
@@ -37,6 +51,9 @@ pub struct FrameDraw<'a> {
     pub pixels_per_point: f32,
     /// The images, each drawn only inside its area.
     pub images: Vec<ImageDraw<'a>>,
+    /// The maps in place of others, as bright as the UI, whose key has the
+    /// same colors.
+    pub maps: Vec<MapDraw<'a>>,
     /// Linear UI light to output values.
     pub ui_brightness: f32,
     /// On a PQ surface, the nits output value 1.0 is sent as.
@@ -218,6 +235,8 @@ pub struct Renderer {
     texture_layout: wgpu::BindGroupLayout,
     thumbnails: PackedUploader,
     image_pipeline: HdrPipeline,
+    map_layout: wgpu::BindGroupLayout,
+    map_pipeline: MapPipeline,
     ui_layer: UiLayer,
     egui_renderer: egui_wgpu::Renderer,
 }
@@ -321,6 +340,11 @@ impl Gpu {
     ) -> Result<GfxTexture, TooLargeForGpu> {
         self.renderer
             .upload_thumbnail(&self.device, &self.queue, size, pixels)
+    }
+
+    /// Upload a map of Difference.
+    pub fn upload_map(&self, map: &DifferenceMap) -> Result<GfxMap, TooLargeForGpu> {
+        self.renderer.upload_map(&self.device, &self.queue, map)
     }
 
     /// Ask for another HDR surface, or none. Takes effect at the next
@@ -461,9 +485,12 @@ impl Renderer {
         size: [u32; 2],
     ) -> Self {
         let texture_layout = GfxTexture::create_bind_group_layout(device);
+        let map_layout = GfxMap::create_bind_group_layout(device);
         Self {
             thumbnails: PackedUploader::new(device, queue),
             image_pipeline: HdrPipeline::new(device, image_layer_format(format), &texture_layout),
+            map_pipeline: MapPipeline::new(device, image_layer_format(format), &map_layout),
+            map_layout,
             ui_layer: UiLayer::new(device, format, size),
             egui_renderer: egui_wgpu::Renderer::new(
                 device,
@@ -494,6 +521,15 @@ impl Renderer {
             .upload(device, queue, &self.texture_layout, size, pixels)
     }
 
+    pub fn upload_map(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        map: &DifferenceMap,
+    ) -> Result<GfxMap, TooLargeForGpu> {
+        GfxMap::from_map(device, queue, &self.map_layout, map)
+    }
+
     pub fn resize(&mut self, device: &wgpu::Device, size: [u32; 2]) {
         self.ui_layer.resize(device, size);
     }
@@ -501,6 +537,7 @@ impl Renderer {
     pub fn set_format(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
         self.image_pipeline =
             HdrPipeline::new(device, image_layer_format(format), &self.texture_layout);
+        self.map_pipeline = MapPipeline::new(device, image_layer_format(format), &self.map_layout);
         self.ui_layer.set_target_format(device, format);
     }
 
@@ -541,6 +578,11 @@ impl Renderer {
         let uniforms: Vec<_> = frame.images.iter().map(|image| image.uniform).collect();
         self.image_pipeline
             .update_uniforms(device, queue, &uniforms);
+        for draw in &frame.maps {
+            let white = frame.ui_brightness * draw.light;
+            let uniform = MapUniform::new(draw.rectangle, size, draw.scale, white);
+            draw.map.place(queue, &uniform);
+        }
         self.ui_layer
             .set_brightness(queue, frame.ui_brightness, frame.pq_unit_nits);
 
@@ -595,6 +637,12 @@ impl Renderer {
                 if let Some([x, y, width, height]) = clip_to(image.area, size) {
                     pass.set_scissor_rect(x, y, width, height);
                     self.image_pipeline.render(&mut pass, slot, image.texture);
+                }
+            }
+            for draw in &frame.maps {
+                if let Some([x, y, width, height]) = clip_to(draw.area, size) {
+                    pass.set_scissor_rect(x, y, width, height);
+                    self.map_pipeline.render(&mut pass, draw.map);
                 }
             }
         }

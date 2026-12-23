@@ -24,6 +24,7 @@ use winit::window::{Fullscreen, WindowAttributes, WindowId};
 use crate::about::{self, About, Build, Reporter};
 use crate::app_icon;
 use crate::compare::{self, Alignment};
+use crate::difference::{self, Mapper};
 use crate::display_info::{DisplayInfo, DisplayReader};
 use crate::draw::{self, Drawing, Shown, Slot, ThumbTexture};
 use crate::front;
@@ -67,6 +68,8 @@ pub enum AppEvent {
     Decoded,
     /// Statistics were measured.
     Measured,
+    /// A map of what differs from the original was worked out.
+    Mapped,
     /// The library's place was read, and differs from before.
     Listed,
     /// Go to folder's index was read.
@@ -142,6 +145,8 @@ struct Running {
     session: Session,
     loader: Loader,
     analyzer: Analyzer,
+    /// The comparison's maps of what differs (FR-6.4).
+    mapper: Mapper,
     images: HashMap<PathBuf, Slot>,
     /// The size of the image shown last, to keep the view for same-size
     /// images.
@@ -295,6 +300,10 @@ impl ApplicationHandler<AppEvent> for App {
             proxy.send_event(AppEvent::Measured).ok();
         });
         let proxy = self.proxy.clone();
+        let mapper = Mapper::new(move || {
+            proxy.send_event(AppEvent::Mapped).ok();
+        });
+        let proxy = self.proxy.clone();
         let watcher = Watcher::new(move || {
             proxy.send_event(AppEvent::Listed).ok();
         });
@@ -339,6 +348,7 @@ impl ApplicationHandler<AppEvent> for App {
             }),
             loader,
             analyzer,
+            mapper,
             images: HashMap::new(),
             shown_size: None,
             shown_path: None,
@@ -481,6 +491,11 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Measured => {
                 running.receive_measured();
                 running.redraw("measured");
+            }
+            AppEvent::Mapped => {
+                let gpu = &running.gpu;
+                running.mapper.receive(|map| gpu.upload_map(map).ok());
+                running.redraw("mapped");
             }
             AppEvent::Indexed => {
                 if let Some(index) = running.indexer.try_next() {
@@ -1035,6 +1050,20 @@ impl Running {
         }
     }
 
+    /// Work out the maps of the comparison on show.
+    fn map_shown(&mut self) {
+        let compared = draw::compared(&self.session, &self.images);
+        let wanted = match (self.session.page, &self.session.comparison) {
+            (Page::Compare, Some(comparison)) => {
+                difference::wanted(comparison, self.session.viewing.sdr_white_nits, |index| {
+                    compared[&comparison.images[index].path].current
+                })
+            }
+            _ => Default::default(),
+        };
+        self.mapper.want(wanted);
+    }
+
     /// Measure an image in its color, or what `show_as` forces on it,
     /// unless that is measured or being measured.
     fn measure(&mut self, path: &Path, show_as: Option<ProfilePreset>) {
@@ -1131,6 +1160,7 @@ impl Running {
             image_area: None,
             compared,
             panes: Vec::new(),
+            maps: &self.mapper.maps,
             thumb_draws: Vec::new(),
             thumbs_wanted: Vec::new(),
             covers_shown: Vec::new(),
@@ -1161,6 +1191,7 @@ impl Running {
         }
         self.track_shown();
         self.measure_shown();
+        self.map_shown();
         // Recent is read only for All folders, where it shows.
         let recent = match self.library.place {
             Place::Home => self.library.recent_at_home(),
@@ -1215,14 +1246,17 @@ impl Running {
             size: self.gpu.size(),
             output,
             peak_nits,
+            maps: &self.mapper.maps,
         };
         let images = drawing.draws(image_area, &panes, &thumb_draws);
+        let maps = drawing.map_draws(&panes, &thumb_draws);
         let background = draw::background(self.session.page, ui_brightness);
         let result = self.gpu.render(FrameDraw {
             paint_jobs: &paint_jobs,
             textures_delta: &full_output.textures_delta,
             pixels_per_point,
             images,
+            maps,
             ui_brightness,
             pq_unit_nits,
             background,

@@ -9,12 +9,14 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use half::f16;
 
 use theia_codecs::{
-    DecodedImage, GainMap, GainMapMetadata, Samples, SourceFormat, SourceInfo, load_image_from_path,
+    DecodedImage, DifferenceMap, GainMap, GainMapMetadata, Samples, SourceFormat, SourceInfo,
+    load_image_from_path,
 };
 use theia_core::color::{
-    ColorDescription, ColorOrigin, GainMapParams, Output, Primaries, SCRGB_WHITE_NITS,
-    SdrHighlights, Transfer, Viewing,
+    ColorDescription, ColorOrigin, DifferenceStep, GainMapParams, MAP_NOTHING, Output, Primaries,
+    SCRGB_WHITE_NITS, SdrHighlights, Transfer, Viewing, map_light, map_pixel, srgb_eotf,
 };
+use theia_render_wgpu::gfx::difference_map::{GfxMap, MapPipeline, MapUniform};
 use theia_render_wgpu::gfx::pipeline::{HdrPipeline, ImageUniform};
 use theia_render_wgpu::gfx::texture::{GfxTexture, PackedUploader, optional_features};
 
@@ -91,10 +93,18 @@ fn render_texture(
     uniform: &ImageUniform,
     width: u32,
 ) -> Vec<[f32; 4]> {
-    let Gpu { device, queue, .. } = gpu;
-    let mut pipeline = HdrPipeline::new(device, wgpu::TextureFormat::Rgba32Float, layout);
-    pipeline.update_uniforms(device, queue, std::slice::from_ref(uniform));
+    let mut pipeline = HdrPipeline::new(&gpu.device, wgpu::TextureFormat::Rgba32Float, layout);
+    pipeline.update_uniforms(&gpu.device, &gpu.queue, std::slice::from_ref(uniform));
+    render_row(gpu, width, |pass| pipeline.render(pass, 0, texture))
+}
 
+/// Draw into a one-row float target `width` pixels wide, black at first.
+fn render_row(
+    gpu: &Gpu,
+    width: u32,
+    draw: impl FnOnce(&mut wgpu::RenderPass<'_>),
+) -> Vec<[f32; 4]> {
+    let Gpu { device, queue, .. } = gpu;
     let size = wgpu::Extent3d {
         width,
         height: 1,
@@ -138,7 +148,7 @@ fn render_texture(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pipeline.render(&mut pass, 0, texture);
+        draw(&mut pass);
     }
     encoder.copy_texture_to_buffer(
         target.as_image_copy(),
@@ -504,6 +514,76 @@ fn shrinking_averages_linear_light() {
             "pixel {pixel}: alpha"
         );
     }
+}
+
+/// FR-6.4: a map of Difference shows what `map_light` gives for the map
+/// pixels under each target pixel: one to one, shrunk by a whole number and
+/// by a fraction, and enlarged. Nothing is drawn where nothing is compared.
+#[test]
+fn difference_maps_match_cpu_reference() {
+    let Some(gpu) = gpu() else {
+        eprintln!("skipped: no GPU adapter");
+        return;
+    };
+    // Differences from 0 to 64 in no order, with a gap in the middle.
+    let pixels: Vec<[u8; 2]> = (0..WIDTH)
+        .map(|index| match index {
+            24..32 => MAP_NOTHING,
+            _ => {
+                let difference = 64.0 * ((index * 37 % 64) as f32 / 63.0).powi(4);
+                map_pixel(difference, 4.0 * index as f32)
+            }
+        })
+        .collect();
+    let map = DifferenceMap {
+        width: WIDTH,
+        height: 1,
+        pixels: pixels.clone(),
+    };
+    let layout = GfxMap::create_bind_group_layout(&gpu.device);
+    let pipeline = MapPipeline::new(&gpu.device, wgpu::TextureFormat::Rgba32Float, &layout);
+    let on_gpu = GfxMap::from_map(&gpu.device, &gpu.queue, &layout, &map).expect("fits");
+    let white = 203.0 / SCRGB_WHITE_NITS;
+    // Every step and the gaps have to show up, or the test checks little.
+    let mut seen = Vec::new();
+    for width in [WIDTH, 32, 16, 40, 23, 2 * WIDTH] {
+        let scale = width as f32 / WIDTH as f32;
+        let uniform = MapUniform::new([0.0, 0.0, width as f32, 1.0], [width, 1], scale, white);
+        on_gpu.place(&gpu.queue, &uniform);
+        let rendered = render_row(&gpu, width, |pass| pipeline.render(pass, &on_gpu));
+        for (at, gpu_value) in rendered.iter().enumerate() {
+            let (low, high) = (at as f32 / scale, (at + 1) as f32 / scale);
+            let covered: Vec<_> = pixels
+                .iter()
+                .enumerate()
+                .map(|(x, pixel)| {
+                    let part = high.min(x as f32 + 1.0) - low.max(x as f32);
+                    (*pixel, part)
+                })
+                .filter(|(_, part)| *part > 0.01)
+                .collect();
+            let expected = map_light(&covered);
+            // The background shows through where nothing is drawn.
+            let [r, g, b] = expected.unwrap_or_default().map(|light| light * white);
+            for (channel, expected) in [r, g, b, 1.0].into_iter().enumerate() {
+                assert!(
+                    (gpu_value[channel] - expected).abs() <= 1.0e-3 * gpu.slack,
+                    "{width} wide, pixel {at} channel {channel}: GPU {} vs CPU {expected}",
+                    gpu_value[channel],
+                );
+            }
+            let step = expected.map(|light| {
+                DifferenceStep::ALL.into_iter().rfind(|step| {
+                    light == step.srgb().map(|code| srgb_eotf(f32::from(code) / 255.0))
+                })
+            });
+            if !seen.contains(&step) {
+                seen.push(step);
+            }
+        }
+    }
+    // Four colors, the grays and nothing.
+    assert_eq!(seen.len(), 6, "{seen:?}");
 }
 
 /// Library thumbnails: packed 10-bit PQ in Rec.2020 draws as the CPU

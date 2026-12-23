@@ -1562,6 +1562,7 @@ fn thumbnail(
         rect: physical(rect, pixels_per_point),
         clip: physical(shown, pixels_per_point),
         light: 1.0,
+        map: None,
     });
     Some(rect)
 }

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia, the Difference section in each state</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 640px; box-sizing: border-box; padding: 0 24px; background: #151515; color: #ffffff; font-family: 'Segoe UI', Inter, system-ui, sans-serif; font-size: 14px; line-height: 19px; display: flex; flex-direction: column; justify-content: center; gap: 28px">
+<div style="display: flex; justify-content: space-between"><section aria-label="A copy is picked" style="width: 420px; flex: none; display: flex; flex-direction: column; gap: 10px"><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">A copy is picked</span><span style="font-size: 13px; line-height: 18px; color: #c4c4c4; height: 36px">The numbers of that image, and what the colors mean.</span></div><div style="width: 420px; height: 214px; background: #0b0b0b"><dc-import name="DifferenceSection" letter="D" hint-size="420px,200px"></dc-import></div></section><section aria-label="Choosing the original here" style="width: 420px; flex: none; display: flex; flex-direction: column; gap: 10px"><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">Choosing the original here</span><span style="font-size: 13px; line-height: 18px; color: #c4c4c4; height: 36px">All the images of the comparison, on screen or not.</span></div><div style="width: 420px; height: 214px; background: #0b0b0b"><dc-import name="DifferenceSection" letter="D" menu="{{ true }}" hint-size="420px,200px"></dc-import></div></section><section aria-label="An Ultra HDR copy" style="width: 420px; flex: none; display: flex; flex-direction: column; gap: 10px"><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">An Ultra HDR copy</span><span style="font-size: 13px; line-height: 18px; color: #c4c4c4; height: 36px">Read as it is on screen, with the SDR white set in Viewing. The note says so.</span></div><div style="width: 420px; height: 214px; background: #0b0b0b"><dc-import name="DifferenceSection" letter="B" share="0.3%" average="0.9" strongest="14" pointer="1.1" note="In ΔE ITP: 1 is about the least an eye can see. B is read at SDR white 203 nits, as set in Viewing." hint-size="420px,200px"></dc-import></div></section></div>
+<div style="display: flex; justify-content: space-between"><section aria-label="The original is picked" style="width: 420px; flex: none; display: flex; flex-direction: column; gap: 10px"><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">The original is picked</span><span style="font-size: 13px; line-height: 18px; color: #c4c4c4; height: 36px">Nothing to measure it against.</span></div><div style="width: 420px; height: 214px; background: #0b0b0b"><dc-import name="DifferenceSection" letter="A" status="original" hint-size="420px,200px"></dc-import></div></section><section aria-label="Still being measured" style="width: 420px; flex: none; display: flex; flex-direction: column; gap: 10px"><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">Still being measured</span><span style="font-size: 13px; line-height: 18px; color: #c4c4c4; height: 36px">For a moment after the button or a new original.</span></div><div style="width: 420px; height: 214px; background: #0b0b0b"><dc-import name="DifferenceSection" letter="C" status="measuring" hint-size="420px,200px"></dc-import></div></section><section aria-label="Another size than the original" style="width: 420px; flex: none; display: flex; flex-direction: column; gap: 10px"><div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">Another size than the original</span><span style="font-size: 13px; line-height: 18px; color: #c4c4c4; height: 36px">Only its picture shows.</span></div><div style="width: 420px; height: 214px; background: #0b0b0b"><dc-import name="DifferenceSection" letter="C" status="size" note="C is 2560 × 1440 and A 3840 × 2160. Only images of the same size can be compared." hint-size="420px,200px"></dc-import></div></section></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":640}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

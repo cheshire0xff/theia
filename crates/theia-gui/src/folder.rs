@@ -8,12 +8,21 @@ use std::path::{Component, Path, PathBuf};
 pub use theia_codecs::EXTENSIONS;
 
 pub fn is_supported(path: &Path) -> bool {
+    has_extension(path, EXTENSIONS)
+}
+
+/// Whether a file is a JPEG XR, as HDR captures of games are.
+pub fn is_jpeg_xr(path: &Path) -> bool {
+    has_extension(path, &["jxr", "wdp", "hdp"])
+}
+
+fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| {
-            EXTENSIONS
+            extensions
                 .iter()
-                .any(|supported| extension.eq_ignore_ascii_case(supported))
+                .any(|known| extension.eq_ignore_ascii_case(known))
         })
 }
 
@@ -178,6 +187,8 @@ mod tests {
         assert!(is_supported(Path::new("capture.JXR")));
         assert!(!is_supported(Path::new("shot.txt")));
         assert!(!is_supported(Path::new("avif")));
+        assert!(is_jpeg_xr(Path::new("capture.JXR")));
+        assert!(!is_jpeg_xr(Path::new("capture.avif")));
     }
 
     #[test]

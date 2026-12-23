@@ -58,9 +58,9 @@ keep, and the viewer runs it as a tool (see Conversion below).
 
 | Crate | Responsibility |
 | --- | --- |
-| `theia-core` | Primaries, white points and gamut matrices. Transfer functions, including sRGB, Rec.2020, PQ and HLG. ICC tone curves. The CPU reference for all color math. |
-| `theia-codecs` | Decoding every supported format into the shared decoded-image model. Reading color metadata such as CICP and ICC. Statistics and histograms of a decoded image. Downscaling and thumbnail generation. No encoders. |
-| `theia-render-wgpu` | Surface selection, the HDR image pipeline and shader, and image textures. |
+| `theia-core` | Primaries, white points and gamut matrices. Transfer functions, including sRGB, Rec.2020, PQ and HLG. ICC tone curves. How different two colors look. The CPU reference for all color math. |
+| `theia-codecs` | Decoding every supported format into the shared decoded-image model. Reading color metadata such as CICP and ICC. Statistics and histograms of a decoded image. Where and how much a copy differs from its original. Downscaling and thumbnail generation. No encoders. |
+| `theia-render-wgpu` | Surface selection, the HDR image pipeline and shader, image textures, and the pipeline that draws Difference's maps. |
 | `theia-plugins` | Theia's plugins: each a settings page, as data, and a function that converts one image: an SDR JPEG with the SDR look, an Ultra HDR JPEG with it as the base, and an Ultra HDR JPEG of an SDR image, its gain map from GMNet. Batches of many images. No UI. |
 | `theia-gui` | The window, event loop, views, worker threads, caches, external tools, the plugins' dialog and UI. |
 | `theia-cli` | Printing a file's metadata and color description. Converting files, folders and patterns with the plugins, their settings given as flags. |
@@ -160,7 +160,10 @@ for both, by `Appearance` in the GUI's `inspect.rs`.
   changes. Each image can be scaled and offset to line up with the
   others. With nothing marked, it compares an image with its other format,
   such as a converted file against its original. Its strip has previews of
-  the comparison's images.
+  the comparison's images. Difference (D) turns the copies into maps of
+  where they differ from the original, in every layout and in the strip,
+  each with its number (`difference.rs`, and `views/difference.rs` for
+  what shows).
 * **Settings:** a view of its own behind the gear at the top bar's right
   end, under the same top bar, with two tabs: Tools, the tools file, and
   since 2026-12-22 About, the build, the display and graphics card, and
@@ -246,8 +249,17 @@ Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
   chosen color. Values are kept in the transfer's units, so moving SDR white
   needs no new pass. One histogram, of each pixel's mean RGB in Rec. 2020,
   is there for the SDR look's white.
-* **Redraws** happen on input, when a decode, thumbnail or measurement
-  completes, when the folder changes on disk, and during animations only.
+* **Difference threads** (since 2026-12-23). Once Difference was on, all of
+  the comparison's copies are measured against the original (FR-6.4), as
+  the strip shows them all, those on screen first. They go one at a time:
+  each is a parallel pass on `rayon`'s threads, about 0.1 s for a 4K pair.
+  Each has a thread of its own, which wakes the UI thread when it's done.
+  While an image is moved by hand, or SDR white changes, the last map shows
+  until the next one is ready, and only the newest state is measured, not
+  every step on the way.
+* **Redraws** happen on input, when a decode, thumbnail, measurement or
+  map completes, when the folder changes on disk, and during animations
+  only.
   The viewer does not redraw every frame.
 * **Layouts settle.** A frame's layout must not change what it lays out.
   Something whose height shrinks with its width, such as the library's 16:9
@@ -269,6 +281,12 @@ Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
   at its own depth, with its gain map); then the longest unwanted go first. An image written
   again in the library's folder, seen by its size or modification time, is
   read again.
+* **Difference's maps.** Two bytes a pixel on the GPU, 17 MB for a 4K
+  image, and none kept in memory. With each goes a copy as small as a
+  thumbnail, for the strip: from the large map, the shader would read
+  thousands of pixels for each of a preview's. They stay while the compare
+  view shows, also with Difference off again, so switching is instant;
+  elsewhere they are let go, and made again on the way back.
 * **Thumbnail cache.** Thumbnails are stored on disk in the platform's cache
   directory (`%LOCALAPPDATA%\Theia\thumbnails` on Windows), one file per
   image named by a hash of its path. An entry holds the source file's size
@@ -319,6 +337,13 @@ in Compare those that aren't on screen. The shader takes it off last, after
 SDR's limit or look, so white dims as well. The uniform buffer
 shared by Rust and WGSL must keep identical layouts on both sides, and a
 test checks its size and offsets.
+
+While Difference is on, a copy's map is drawn in place of the copy, at the
+same spot. A map pixel holds how different it is, on a log scale, and how
+light the copy is there. The shader turns them into a color or a gray, so
+zooming out can combine many pixels first. It shows its colors as bright as
+the UI does, so they match the ones that explain them. `map_light` in
+`theia-core` is the reference, and a test checks that both agree.
 
 The images and the UI are drawn into two offscreen textures, and a last
 pass composites them onto the surface:

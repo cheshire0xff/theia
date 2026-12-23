@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use egui::emath::GuiRounding as _;
 use egui::layers::ShapeIdx;
-use egui::text::{LayoutJob, TextWrapping};
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
     Color32, CornerRadius, CursorIcon, Frame as Panel, Id, Mesh, Pos2, Rect, Sense, Shape, Spinner,
     Stroke, StrokeKind, Ui, UiBuilder, Vec2, lerp, pos2, vec2,
@@ -26,6 +26,7 @@ use egui::{
 use super::image::place;
 use super::library::round_corners;
 use super::{Frame, Thumb, ThumbDraw, physical, top_bar};
+use crate::difference::Couple;
 use crate::folder;
 use crate::icons::Icon;
 use crate::session::Session;
@@ -49,7 +50,7 @@ const LINES_TOP: f32 = 8.0;
 const FILM: [f32; 2] = [296.0, 184.0];
 /// What the film leaves at the right: the fold button, and folded, only the
 /// bar's margin.
-const AFTER_FILM: f32 = 60.0;
+pub(super) const AFTER_FILM: f32 = 60.0;
 const MARGIN: f32 = 12.0;
 
 /// A preview's least width and its height, and those of one on screen.
@@ -69,8 +70,19 @@ const RING_GAP: f32 = 1.0;
 const FADE: f32 = 36.0;
 /// The captions' size, and where the middle of their capitals is, under the
 /// previews.
-const CAPTION: f32 = 12.0;
+pub(super) const CAPTION: f32 = 12.0;
 pub(super) const CAPTION_MIDDLE: f32 = 13.0;
+/// A letter's disc, from a preview's upper left corner.
+const LETTER: Rect = Rect::from_min_max(pos2(ENDS, ENDS), pos2(ENDS + 18.0, ENDS + 18.0));
+/// A tag's height, how far it is from the corner of a preview, and of one on
+/// screen, and the least and the most it has beside its text.
+const TAG_HEIGHT: f32 = 15.0;
+const TAG_INSET: [f32; 2] = [1.0, 3.0];
+const TAG_PADDING: [f32; 2] = [1.5, 4.0];
+/// Behind a tag, over the picture, and its text on a preview that isn't on
+/// screen.
+const TAG_BACK: Color32 = Color32::from_rgba_unmultiplied_const(0x0b, 0x0b, 0x0b, 219);
+const TAG_OFF_SCREEN: Color32 = Color32::from_rgb(0xdc, 0xdc, 0xdc);
 
 /// The folded line's height, and while pointed at.
 const LINE: [f32; 2] = [3.0, 9.0];
@@ -138,9 +150,28 @@ pub(super) trait Film {
     /// An image of the comparison has its letter, on a disc of this color.
     fn letter(&self, place: usize) -> Option<(char, Color32)>;
 
+    /// A copy has its map of Difference in place of its picture (FR-6.4).
+    fn map(&self, _: usize) -> Option<Couple> {
+        None
+    }
+
+    fn tag(&self, _: usize) -> Option<&Tag> {
+        None
+    }
+
     /// A preview's tooltip, and whether a click on it does something.
     fn hint(&self, place: usize) -> String;
     fn clicks(&self, place: usize) -> bool;
+}
+
+/// What stands in a preview's lower right corner.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Tag {
+    /// Left out where it has no room beside or under the letter.
+    Word(&'static str),
+    /// Always there, and the word after it wherever the preview is wide
+    /// enough. In a small one they cover the lower edge of the letter's disc.
+    Number(String, &'static str),
 }
 
 /// The image view's film: the versions of the image on screen, or its
@@ -800,6 +831,7 @@ impl Strip {
                     rect: physical(picture, pixels_per_point),
                     clip: physical(seen, pixels_per_point),
                     light: lerp(1.0..=light(bright), preview.open),
+                    map: film.map(preview.place),
                 });
                 holes.push(seen);
                 let cover = if folds == Folds::Plain {
@@ -843,8 +875,12 @@ impl Strip {
                 continue;
             }
             if let Some((letter, disc)) = film.letter(preview.place) {
-                let center = preview.rect.min + Vec2::splat(ENDS + 9.0);
-                widgets::paint_letter(above.painter(), center, 9.0, letter, disc);
+                let center = preview.rect.min + LETTER.center().to_vec2();
+                let radius = LETTER.width() / 2.0;
+                widgets::paint_letter(above.painter(), center, radius, letter, disc);
+            }
+            if let Some(tag) = film.tag(preview.place) {
+                paint_tag(&above, tag, preview.rect, big);
             }
             let color = if on || hovered {
                 tone::TEXT
@@ -1135,6 +1171,41 @@ pub(super) fn paint_caption(ui: &Ui, text: &str, on: bool, color: Color32, room:
     job.wrap = TextWrapping::truncate_at_width(room);
     let galley = ui.painter().layout_job(job);
     let at = widgets::on_baseline(&galley, under.x - galley.size().x / 2.0, line);
+    ui.painter().galley(at, galley, color);
+}
+
+/// A preview's tag. `big` is how much the preview is one on screen.
+fn paint_tag(ui: &Ui, tag: &Tag, preview: Rect, big: f32) {
+    let font = theme::strong(CAPTION);
+    let color = theme::mix(TAG_OFF_SCREEN, tone::TEXT, big);
+    let inset = lerp(TAG_INSET[0]..=TAG_INSET[1], big);
+    let room = preview.width() - inset;
+    let lay_out = |text: &str, word: &str| {
+        let mut job = LayoutJob::simple_singleline(text.to_owned(), font.clone(), color);
+        let quiet = TextFormat::simple(theme::text(CAPTION), tone::MUTED);
+        job.append(word, 0.0, quiet);
+        let galley = ui.painter().layout_job(job);
+        let [least, most] = TAG_PADDING.map(|padding| galley.size().x + 2.0 * padding);
+        let size = vec2(room.clamp(least, most), TAG_HEIGHT);
+        let rect = Rect::from_min_size(preview.max - Vec2::splat(inset) - size, size);
+        (galley, rect)
+    };
+    let (mut galley, mut rect) = match tag {
+        Tag::Word(word) => lay_out(word, ""),
+        Tag::Number(number, word) => lay_out(number, word),
+    };
+    let letter = LETTER.translate(preview.min.to_vec2()).expand(1.0);
+    let too_wide = rect.width() > room;
+    match tag {
+        Tag::Word(_) if too_wide || rect.intersects(letter) => return,
+        Tag::Number(number, _) if too_wide => (galley, rect) = lay_out(number, ""),
+        _ => {}
+    }
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(3), TAG_BACK);
+    let line = widgets::baseline(&font, rect.center().y);
+    let left = rect.center().x - galley.size().x / 2.0;
+    let at = widgets::on_baseline(&galley, left, line);
     ui.painter().galley(at, galley, color);
 }
 

@@ -281,7 +281,7 @@ pub(super) fn statistics_section(
 }
 
 /// Label and value pairs in two columns, values in Cascadia Mono.
-fn share_grid(ui: &mut Ui, items: &[(&str, String)]) {
+pub(super) fn share_grid(ui: &mut Ui, items: &[(&str, String)]) {
     let width = ui.available_width();
     let gap = 16.0;
     let column = (width - gap) / 2.0;
@@ -305,7 +305,11 @@ fn share_grid(ui: &mut Ui, items: &[(&str, String)]) {
             Align2::RIGHT_CENTER,
             value,
             theme::numbers(),
-            tone::TEXT,
+            if value == "–" {
+                tone::MUTED
+            } else {
+                tone::TEXT
+            },
         );
     }
 }

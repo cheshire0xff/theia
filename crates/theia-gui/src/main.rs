@@ -8,6 +8,7 @@ mod app_icon;
 mod builtins;
 mod compare;
 mod console;
+mod difference;
 mod dirs;
 mod display_info;
 mod draw;

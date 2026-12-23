@@ -1551,7 +1551,7 @@ mod tests {
         views.frame(&mut session, &tools, Some(Key::T));
         assert!(!menu_open(&views.ctx));
 
-        views.size.x = 919.0;
+        views.size.x = 929.0;
         for details_open in [true, false] {
             open(&mut views, &mut session);
             // The sidebar has the word too, further to the right.

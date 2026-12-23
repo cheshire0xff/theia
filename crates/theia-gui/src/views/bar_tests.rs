@@ -461,7 +461,7 @@ fn image_bar_holds_still(strip_open: bool) {
             bar.texts
         );
         // The summary is for wider windows.
-        assert!(width >= 920.0 || !bar.shows_part("3840"), "{:?}", bar.texts);
+        assert!(width >= 930.0 || !bar.shows_part("3840"), "{:?}", bar.texts);
         clear_of_the_line(width, bar, state);
     };
     for inter in [false, true] {
@@ -479,7 +479,7 @@ fn image_bar_holds_still(strip_open: bool) {
             let [narrower, wider] = pair else { continue };
             for (piece, name) in ["percent", "place", "switch"].iter().enumerate() {
                 let (before, after) = (pieces(&wider.1)[piece], pieces(&narrower.1)[piece]);
-                let tabs_change = narrower.0 < 920.0 && wider.0 >= 920.0;
+                let tabs_change = narrower.0 < 930.0 && wider.0 >= 930.0;
                 assert!(
                     before || !after || tabs_change,
                     "{name} came back at {}, {state}",
@@ -493,7 +493,7 @@ fn image_bar_holds_still(strip_open: bool) {
 /// Only the tabs reach the bar's lower edge, where the strip's folded line
 /// takes the pointer, and it starts after them.
 fn clear_of_the_line(width: f32, bar: &Drawn, state: &str) {
-    let line = if width < 920.0 { 184.0 } else { 296.0 };
+    let line = if width < 930.0 { 184.0 } else { 296.0 };
     for part in &bar.parts {
         assert!(
             part.bottom() <= 48.0 || part.right() <= line,
@@ -502,9 +502,9 @@ fn clear_of_the_line(width: f32, bar: &Drawn, state: &str) {
     }
 }
 
-/// Opening the strip takes the pager, or Compare's count and layouts, out of
-/// the bar and gives their room to the rest. Where the bar had room for
-/// everything, nothing else moves.
+/// Opening the strip takes the pager, or Compare's count, layouts and
+/// Difference, out of the bar and gives their room to the rest. Where the
+/// bar had room for everything, nothing else moves.
 #[test]
 fn an_open_strip_only_gives_the_bar_room() {
     let compare = |open: bool, inter: bool| {
@@ -513,7 +513,7 @@ fn an_open_strip_only_gives_the_bar_room() {
         window
     };
     type New = fn(bool, bool) -> Window;
-    let views: [(New, f32); 2] = [(Window::image_view_with, 1280.0), (compare, 1056.0)];
+    let views: [(New, f32); 2] = [(Window::image_view_with, 1280.0), (compare, 1168.0)];
     for ((new, everything), inter) in views.into_iter().flat_map(|view| {
         // With both fonts.
         [(view, false), (view, true)]
@@ -539,7 +539,7 @@ fn an_open_strip_only_gives_the_bar_room() {
             }
         }
         // docs/design/README.md says from where: with Segoe UI, 1243 in the
-        // image view and 1026 in Compare.
+        // image view and 1132 in Compare.
         assert!(
             held_still[0] <= everything,
             "{held_still:?}, Inter: {inter}"
@@ -570,6 +570,10 @@ fn the_compare_bar_holds_still() {
         ("3200%", |window| {
             window.session.comparison.as_mut().unwrap().viewport = zoomed(32.0);
         }),
+        ("Difference on", |window| {
+            let comparison = window.session.comparison.as_mut().unwrap();
+            comparison.toggle_difference();
+        }),
     ];
     let check = |window: &Window, bar: &Drawn, state: &str| {
         clear_of_the_line(window.width, bar, state);
@@ -592,20 +596,54 @@ fn the_compare_bar_holds_still() {
             );
 
             let new = || Window::compare_view(images, candidates, inter);
-            let bars = sweep(new, changes, check);
-            let at = |wanted| &bars.iter().find(|(width, _)| *width >= wanted).unwrap().1;
-            assert_eq!(pieces(at(1152.0)), [true; 3], "Inter: {inter}");
-            // The switch stays whole, and the percent doesn't come back
-            // where the tabs become icons.
-            assert!(bars.iter().all(|(_, bar)| pieces(bar)[2]));
-            let percent = |(_, bar): &(f32, Drawn)| pieces(bar)[0];
-            let first = bars.iter().position(percent).expect("the percent");
-            assert!(
-                bars[first..]
-                    .iter()
-                    .filter(|(width, _)| *width < 1900.0)
-                    .all(percent)
-            );
+            let bars = sweep(new, changes, |window, bar, state| {
+                check(window, bar, state);
+                let difference = bar.shows("Difference") || bar.shows("Diff");
+                assert!(difference, "{state}: {:?}", bar.texts);
+            });
+            // What shows from a width up, and that width in the design for
+            // the wider font. Nothing comes back as the window narrows, not
+            // even where the tabs become icons.
+            let shown = |bar: &Drawn| {
+                let [percent, _, switch] = pieces(bar);
+                [percent, switch, bar.shows("Difference")]
+            };
+            for (piece, name, from) in [
+                (0, "percent", 1164.0),
+                (1, "whole switch", 800.0),
+                (2, "whole word", 740.0),
+            ] {
+                let shows = |(_, bar): &(f32, Drawn)| shown(bar)[piece];
+                let first = bars.iter().position(shows).expect(name);
+                assert!(bars[first..].iter().all(shows), "the {name} came back");
+                let width = bars[first].0;
+                assert!(width <= from, "the {name} from {width}, Inter: {inter}");
+            }
+        }
+    }
+}
+
+/// Difference is faint, and D does nothing, with nothing to compare.
+#[test]
+fn difference_needs_another_image() {
+    for (images, works) in [(2, true), (1, false)] {
+        let mut window = Window::compare_view(2, 2, false);
+        if images == 1 {
+            window.session.comparison.as_mut().unwrap().remove(1);
+        }
+        window.frame(Vec::new());
+        window.click("Difference");
+        let on = |window: &Window| window.session.comparison.as_ref().unwrap().difference;
+        assert_eq!(on(&window), works, "a click with {images}");
+        window.press(Key::D);
+        assert!(!on(&window), "D with {images}");
+        window.press(Key::D);
+        assert_eq!(on(&window), works, "D again with {images}");
+        // Once it is on, it can be switched off, whatever is left.
+        if works {
+            window.session.comparison.as_mut().unwrap().remove(1);
+            window.click("Difference");
+            assert!(!on(&window));
         }
     }
 }
@@ -711,11 +749,13 @@ fn the_controls_act() {
         let mut window = Window::compare_view(4, candidates, false);
         window.frame(Vec::new());
         let controls = window.frame(Vec::new()).controls;
-        let [_, details, _, _, _, split, side, grid, flip] = controls[..] else {
+        let [_, details, _, _, _, difference, split, side, grid, flip] = controls[..] else {
             panic!("{controls:?}");
         };
         window.click_on(details);
         assert!(window.session.compare_details_open);
+        window.click_on(difference);
+        assert!(window.session.comparison.as_ref().unwrap().difference);
         for (control, layout, flipping) in [
             (side, Layout::Side, false),
             (flip, Layout::Side, true),

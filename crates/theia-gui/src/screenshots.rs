@@ -18,6 +18,7 @@ use theia_render_wgpu::gfx::swapchain::SurfaceMode;
 
 use crate::about::{About, Build, Graphics, Reporter};
 use crate::compare::Layout;
+use crate::difference::{self, Maps};
 use crate::draw::{self, Drawing, Shown, Slot, ThumbTexture};
 use crate::gpu::{self, ApiChoice, FrameDraw, Renderer};
 use crate::library::{FolderTile, ImageFile, Library, Listing, Place};
@@ -74,6 +75,30 @@ fn picture(name: &str, size: [u32; 2], tint: [f32; 3]) -> LoadedImage {
     }
 }
 
+/// A copy of the test picture with noise that grows to the right and down,
+/// up to `most` codes, so that its map has every color.
+fn noisy_copy(name: &str, size: [u32; 2], most: f32) -> LoadedImage {
+    let mut copy = picture(name, size, [1.0; 3]);
+    let image = Arc::get_mut(&mut copy.image).expect("no one else has it");
+    let Samples::U8(samples) = &mut image.samples else {
+        unreachable!("8-bit samples");
+    };
+    let [width, height] = size;
+    let (pixels, _) = samples.as_chunks_mut::<4>();
+    for (index, pixel) in pixels.iter_mut().enumerate() {
+        let (x, y) = (index as u32 % width, index as u32 / width);
+        // Grains of 3 by 3 pixels: finer ones mostly average out.
+        let mut hash = (x / 3).wrapping_mul(0x9e37_79b1) ^ (y / 3).wrapping_mul(0x85eb_ca77);
+        hash = (hash ^ (hash >> 15)).wrapping_mul(0x2c1b_3c6d);
+        let noise = (hash >> 24) as f32 / 127.5 - 1.0;
+        let amount = most * noise * (x as f32 / width as f32) * (y as f32 / height as f32);
+        for channel in &mut pixel[..3] {
+            *channel = (f32::from(*channel) + amount).clamp(0.0, 255.0) as u8;
+        }
+    }
+    copy
+}
+
 const NAMES: [&str; 5] = [
     "Cyberpunk 2077 Screenshot 2026.11.29 - 12.18.20.56.jxr",
     "Cyberpunk 2077 Screenshot 2026.11.29 - 12.18.20.56.avif",
@@ -99,6 +124,9 @@ struct Shooter {
     images: HashMap<PathBuf, Slot>,
     /// What each test picture's thumbnail measured, and its pixels.
     thumbnails: Vec<(Facts, Vec<u32>)>,
+    /// The maps of Difference, unless the shots are of measuring them.
+    maps: Maps,
+    measuring: bool,
     /// Each test picture as Go to folder's SDR cover.
     covers: Vec<egui::ColorImage>,
     renderer: Renderer,
@@ -196,6 +224,8 @@ impl Shooter {
             queue,
             paths,
             images,
+            maps: Maps::default(),
+            measuring: false,
             thumbnails,
             covers,
             renderer,
@@ -434,6 +464,27 @@ impl Shooter {
         session
     }
 
+    /// Work out the maps a comparison wants, as the app does in the
+    /// background.
+    fn work_out_maps(&mut self, session: &Session) {
+        let Some(comparison) = session.comparison.as_ref().filter(|_| !self.measuring) else {
+            return;
+        };
+        let compared = draw::compared(session, &self.images);
+        let wanted = difference::wanted(comparison, session.viewing.sdr_white_nits, |index| {
+            compared[&comparison.images[index].path].current
+        });
+        for couple in wanted.into_iter().flatten() {
+            if !self.maps.has(&couple) {
+                let worked = difference::work_out(&couple);
+                self.maps.add(couple, worked, |map| {
+                    let upload = self.renderer.upload_map(&self.device, &self.queue, map);
+                    Some(upload.expect("fits"))
+                });
+            }
+        }
+    }
+
     /// Run frames with the events of each, then draw the last into
     /// `name.png`, `size` points large at `scale` pixels per point.
     fn shoot(
@@ -501,7 +552,9 @@ impl Shooter {
                 .collect(),
                 ..RawInput::default()
             };
+            self.work_out_maps(session);
             let images = &self.images;
+            let maps = &self.maps;
             let library = &mut self.library;
             let thumbs = &self.thumbs;
             let covers = &covers;
@@ -533,6 +586,7 @@ impl Shooter {
                     system_peak_nits: Some(993.5),
                     system_sdr_white: true,
                     compared,
+                    maps,
                     making,
                     covers,
                     tools,
@@ -558,6 +612,7 @@ impl Shooter {
                 size: pixels,
                 output: Output::Sdr,
                 peak_nits: Some(session.viewing.sdr_white_nits),
+                maps: &self.maps,
             };
             self.renderer.render(
                 &self.device,
@@ -569,6 +624,7 @@ impl Shooter {
                     textures_delta: &textures_delta,
                     pixels_per_point: output.pixels_per_point,
                     images: drawing.draws(image_area, &panes, &thumb_draws),
+                    maps: drawing.map_draws(&panes, &thumb_draws),
                     ui_brightness: 1.0,
                     pq_unit_nits: 0.0,
                     background: draw::background(session.page, 1.0),
@@ -960,6 +1016,208 @@ fn screenshots() {
     );
     session.compare_tab = CompareTab::Viewing;
     shooter.shoot("compare-viewing", &mut session, size, 1.0, Vec::new());
+}
+
+/// Difference in the compare view (approved on 2026-12-23), in the states of
+/// its boards in docs/design/mockups.
+#[test]
+#[ignore = "writes screenshots for checking the layout by eye"]
+fn difference_screenshots() {
+    const SIZE: [u32; 2] = [1920, 1080];
+    let shot = "Screenshot 2026.11.28 - 21.14.03.62";
+    let images = vec![
+        picture("Lake at dusk.jxr", SIZE, [1.0; 3]),
+        noisy_copy("Lake at dusk q90.avif", SIZE, 24.0),
+        picture("Lake at dusk Ultra HDR.jpg", SIZE, [0.99, 1.0, 1.02]),
+        noisy_copy("Lake at dusk q98.avif", SIZE, 5.0),
+        picture("Lake at dusk 1440p.avif", [1280, 720], [1.0; 3]),
+        picture("02a lake curve A.png", SIZE, [0.94, 0.97, 1.0]),
+        picture("02b lake curve B.png", SIZE, [1.0, 0.96, 0.9]),
+        picture("02c lake original.png", SIZE, [1.0; 3]),
+        picture(&format!("{shot}.jxr"), SIZE, [1.0; 3]),
+        noisy_copy(&format!("{shot} q90.avif"), SIZE, 24.0),
+        picture(&format!("{shot} 1000 nits.avif"), SIZE, [1.0, 0.995, 0.99]),
+        noisy_copy("Lake at dusk q99.avif", SIZE, 1.6),
+        picture("lake.jxr", SIZE, [1.0; 3]),
+        noisy_copy("q90.avif", SIZE, 24.0),
+        noisy_copy("q98.avif", SIZE, 5.0),
+        picture("curve A.png", SIZE, [0.94, 0.97, 1.0]),
+        picture("curve B.png", SIZE, [1.0, 0.96, 0.9]),
+        noisy_copy("q99.avif", SIZE, 1.6),
+    ];
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/screenshots");
+    let Some(mut shooter) = Shooter::with(images, folder) else {
+        eprintln!("no GPU adapter: no screenshots");
+        return;
+    };
+    shooter.display = (Output::ScRgb, Some(993.5));
+    let size = [1440.0, 900.0];
+    // These images, with Difference on.
+    let session = |shooter: &Shooter, images: &[usize]| {
+        let mut session = Session::new(Viewing::default());
+        session.files = images
+            .iter()
+            .map(|index| shooter.paths[*index].clone())
+            .collect();
+        for file in session.files.clone() {
+            session.toggle_mark_of(&file);
+        }
+        assert!(session.start_comparing());
+        session.comparison.as_mut().unwrap().toggle_difference();
+        session
+    };
+    let still = Vec::new;
+
+    let mut pair = session(&shooter, &[0, 1]);
+    shooter.measuring = true;
+    shooter.shoot("difference-measuring", &mut pair, size, 1.0, still());
+    shooter.measuring = false;
+    pair.comparison.as_mut().unwrap().toggle_difference();
+    // A tooltip waits for the pointer to rest.
+    let rest = |x, y| vec![hover(x, y), Vec::new(), Vec::new()];
+    let on_button = rest(229.0, 92.0);
+    shooter.shoot("difference-off", &mut pair, size, 1.0, on_button.clone());
+    pair.comparison.as_mut().unwrap().toggle_difference();
+    shooter.shoot("difference-split", &mut pair, size, 1.0, still());
+    let number = rest(780.0, 146.0);
+    shooter.shoot("difference-split-number", &mut pair, size, 1.0, number);
+    let zoomed = vec![
+        vec![Event::PointerMoved(pos2(1100.0, 700.0))],
+        key(Key::Num1),
+    ];
+    shooter.shoot("difference-split-1to1", &mut pair, size, 1.0, zoomed);
+
+    let mut four = session(&shooter, &[0, 1, 2, 3]);
+    shooter.shoot("difference-grid", &mut four, size, 1.0, still());
+    let narrow = [1000.0, 640.0];
+    shooter.shoot("difference-grid-narrow", &mut four, narrow, 1.25, still());
+    let least = [720.0, 480.0];
+    shooter.shoot("difference-narrowest", &mut four, least, 1.0, still());
+    four.compare_details_open = true;
+    four.comparison.as_mut().unwrap().picked = 1;
+    let on_image = vec![hover(900.0, 400.0)];
+    shooter.shoot("difference-details", &mut four, size, 1.0, on_image);
+    shooter.inter = true;
+    let list = click(1392.0, 203.0);
+    shooter.shoot("difference-details-list-inter", &mut four, size, 1.0, list);
+    shooter.inter = false;
+    // The sidebar at its narrowest, by its edge.
+    let edge = |x: f32, pressed: Option<bool>| -> Vec<Event> {
+        let at = pos2(x, 600.0);
+        let button = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let moved = Event::PointerMoved(at);
+        vec![moved].into_iter().chain(pressed.map(button)).collect()
+    };
+    let drag = [
+        (1023.0, None),
+        (1023.0, Some(true)),
+        (1200.0, None),
+        (1200.0, Some(false)),
+    ];
+    let drag = drag.map(|(x, pressed)| edge(x, pressed)).to_vec();
+    shooter.shoot("difference-details-narrow", &mut four, size, 1.0, drag);
+    four.comparison.as_mut().unwrap().picked = 0;
+    shooter.shoot("difference-details-original", &mut four, size, 1.0, still());
+
+    let mut long = session(&shooter, &[8, 9, 10]);
+    long.comparison.as_mut().unwrap().layout = Some(Layout::Side);
+    shooter.shoot("difference-side-long", &mut long, size, 1.0, still());
+    let mut flip = session(&shooter, &[0, 1]);
+    flip.comparison.as_mut().unwrap().flip(1);
+    shooter.shoot("difference-flip-original", &mut flip, size, 1.0, still());
+    flip.comparison.as_mut().unwrap().flip(1);
+    shooter.shoot("difference-flip-copy", &mut flip, size, 1.0, still());
+
+    let mut curves = session(&shooter, &[5, 6, 7]);
+    let comparison = curves.comparison.as_mut().unwrap();
+    comparison.layout = Some(Layout::Side);
+    comparison.options = Some(2);
+    shooter.shoot("difference-options", &mut curves, size, 1.0, still());
+    curves.comparison.as_mut().unwrap().choose_original(2);
+    shooter.shoot("difference-options-chosen", &mut curves, size, 1.0, still());
+
+    // The original off screen, another size, a scaled one, and nothing to
+    // compare.
+    let mut curves = session(&shooter, &[5, 6, 7]);
+    let comparison = curves.comparison.as_mut().unwrap();
+    comparison.layout = Some(Layout::Split);
+    comparison.choose_original(2);
+    shooter.shoot("difference-original-off", &mut curves, size, 1.0, still());
+    let mut odd = session(&shooter, &[0, 2, 4, 1]);
+    odd.comparison.as_mut().unwrap().images[1].alignment.scale = 1.1;
+    shooter.shoot("difference-odd-ones", &mut odd, size, 1.0, still());
+    for (name, images) in [("one-image", &[0][..]), ("other-sizes", &[0, 4])] {
+        let mut session = session(&shooter, &[0, 4]);
+        let comparison = session.comparison.as_mut().unwrap();
+        comparison.toggle_difference();
+        if images.len() == 1 {
+            comparison.remove(1);
+        }
+        let name = format!("difference-{name}");
+        shooter.shoot(&name, &mut session, size, 1.0, on_button.clone());
+    }
+
+    // Its part of the strip's row (approved on 2026-12-23), as the window and
+    // the number of images leave room, and of the folded line.
+    let all = [0, 1, 2, 3, 4, 5, 11, 6];
+    for (count, widths) in [
+        (2, &[1440.0, 1000.0, 930.0, 929.0, 720.0][..]),
+        (5, &[1440.0, 1000.0, 720.0]),
+        (8, &[1920.0, 1440.0, 720.0]),
+    ] {
+        let mut some = session(&shooter, &all[..count]);
+        for width in widths {
+            for (state, open) in [("row", true), ("folded", false)] {
+                shooter.library.compare_strip_open = open;
+                let name = format!("difference-{state}-{count}-{width}");
+                shooter.shoot(&name, &mut some, [*width, 330.0], 1.0, still());
+            }
+        }
+    }
+    shooter.library.compare_strip_open = true;
+    let wide = [1440.0, 330.0];
+    let on_a_copy = rest(400.0, 90.0);
+    shooter.shoot("difference-row-hover", &mut pair, wide, 1.0, on_a_copy);
+    shooter.shoot(
+        "difference-row-125",
+        &mut four,
+        [1152.0, 330.0],
+        1.25,
+        still(),
+    );
+    // Short names, whose previews are the smallest.
+    let mut short = session(&shooter, &[12, 13, 14, 15, 16, 17]);
+    short.comparison.as_mut().unwrap().layout = Some(Layout::Split);
+    shooter.shoot("difference-row-short", &mut short, wide, 1.0, still());
+    shooter.inter = true;
+    shooter.shoot("difference-row-short-inter", &mut short, wide, 1.0, still());
+    shooter.shoot("difference-row-inter", &mut four, wide, 1.0, still());
+    shooter.inter = false;
+    let mut eight = session(&shooter, &all);
+    shooter.measuring = true;
+    shooter.maps = Maps::default();
+    shooter.shoot("difference-row-measuring", &mut eight, wide, 1.0, still());
+    shooter.measuring = false;
+
+    // The bar's steps while the strip is folded, on either side of each.
+    shooter.library.compare_strip_open = false;
+    for (inter, widths) in [
+        (false, [1132, 1131, 930, 929, 791, 790, 734, 733]),
+        (true, [1163, 1162, 930, 929, 798, 797, 739, 738]),
+    ] {
+        shooter.inter = inter;
+        for width in widths {
+            let font = if inter { "inter" } else { "segoe" };
+            let name = format!("difference-bar-{font}-{width}");
+            let size = [width as f32, 200.0];
+            shooter.shoot(&name, &mut four, size, 1.0, still());
+        }
+    }
 }
 
 /// The top bar (approved on 2026-12-22) as its window gets narrower: with an

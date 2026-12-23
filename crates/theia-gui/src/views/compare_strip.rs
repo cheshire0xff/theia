@@ -1,6 +1,8 @@
 //! Compare's strip (docs/design/README.md, The Strip): the comparison's
-//! images as a film that stays still, with + after them, and the layouts and
-//! Flip at the row's left end. strip.rs has the row and how it folds.
+//! images as a film that stays still, with + after them, and the layouts,
+//! Flip and Difference at the row's left end. While Difference is on, the
+//! copies show their maps, and the row says what the colors mean. strip.rs
+//! has the row and how it folds.
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -10,31 +12,45 @@ use egui::{
     Vec2, pos2, vec2,
 };
 
-use super::Frame;
-use super::compare::{layout_choice, show_adding};
-use super::strip::{self, CAPTION_MIDDLE, Cell, Clicked, ENDS, FLOOR, Film, GAP, SMALL, Strip};
+use super::compare::{layout_choice, layouts_width, show_adding};
+use super::difference::{self, InStrip};
+use super::strip::{
+    self, AFTER_FILM, CAPTION_MIDDLE, Cell, Clicked, ENDS, FLOOR, Film, GAP, SMALL, Strip, Tag,
+};
+use super::{Frame, top_bar};
 use crate::compare::{Comparison, Layout, MAX_CANDIDATES, letter};
+use crate::difference::Couple;
 use crate::icons::Icon;
 use crate::theme::{Accent, tone};
-use crate::widgets;
+use crate::widgets::{self, OUTLINED_HEIGHT};
 
 /// Where the layouts start.
-const LAYOUTS_LEFT: f32 = 14.0;
-/// How bright the previews off the screen are, and their letters' discs.
+const TOOLS_LEFT: f32 = 14.0;
+/// In a narrow window Difference is under them: how high each is then, and
+/// between the two.
+const LOW_TOOL: f32 = 30.0;
+const LOW_TOOLS_GAP: f32 = 4.0;
+/// How bright the previews off the screen are, and the maps, whose colors
+/// have to be told apart; and their letters' discs.
 const OFF_SCREEN: f32 = 0.5;
+const OFF_SCREEN_MAP: f32 = 0.8;
 const OFF_SCREEN_DISC: Color32 = Color32::from_rgb(0x8a, 0x8a, 0x8a);
 /// The width of +.
 const ADD: f32 = 46.0;
+/// Before Difference's colors, and after them, to where the film would end.
+const BEFORE_COLORS: f32 = 28.0;
+const AFTER_COLORS: f32 = 8.0;
 
 /// The comparison's images, in their order.
 struct CompareFilm<'a> {
     comparison: &'a Comparison,
     on_screen: Vec<usize>,
     captions: Vec<String>,
+    difference: Vec<InStrip>,
 }
 
 impl<'a> CompareFilm<'a> {
-    fn of(comparison: &'a Comparison) -> Self {
+    fn of(frame: &Frame<'_>, comparison: &'a Comparison) -> Self {
         let images = 0..comparison.images.len();
         Self {
             comparison,
@@ -42,7 +58,13 @@ impl<'a> CompareFilm<'a> {
                 Some(shown) => vec![shown],
                 None => comparison.on_screen(),
             },
-            captions: images.map(|index| comparison.caption(index)).collect(),
+            captions: images
+                .clone()
+                .map(|index| comparison.caption(index))
+                .collect(),
+            difference: images
+                .map(|index| InStrip::of(frame, comparison, index))
+                .collect(),
         }
     }
 }
@@ -106,8 +128,12 @@ impl Film for CompareFilm<'_> {
         tone::TEXT
     }
 
-    fn brightness(&self, _: usize) -> f32 {
-        OFF_SCREEN
+    fn brightness(&self, place: usize) -> f32 {
+        if self.difference[place].map.is_some() {
+            OFF_SCREEN_MAP
+        } else {
+            OFF_SCREEN
+        }
     }
 
     fn letter(&self, place: usize) -> Option<(char, Color32)> {
@@ -119,16 +145,26 @@ impl Film for CompareFilm<'_> {
         Some((letter(place), disc))
     }
 
+    fn map(&self, place: usize) -> Option<Couple> {
+        self.difference[place].map.clone()
+    }
+
+    fn tag(&self, place: usize) -> Option<&Tag> {
+        self.difference[place].tag.as_ref()
+    }
+
     fn hint(&self, place: usize) -> String {
         let name = format!("{}: {}", letter(place), self.comparison.file_name(place));
         let tiles = !self.comparison.flipping && self.comparison.layout_shown() != Layout::Split;
-        match Click::on(self.comparison, place) {
-            Some(click) => format!("{name}\n{}", click.hint()),
-            None if tiles && !self.comparison.images[place].candidate => {
-                format!("{name}\nUp to {MAX_CANDIDATES} at once: take one off the screen first")
-            }
-            None => name,
-        }
+        let click = match Click::on(self.comparison, place) {
+            Some(click) => Some(click.hint().to_owned()),
+            None if tiles && !self.comparison.images[place].candidate => Some(format!(
+                "Up to {MAX_CANDIDATES} at once: take one off the screen first"
+            )),
+            None => None,
+        };
+        let lines = [Some(name), self.difference[place].hint.clone(), click];
+        lines.into_iter().flatten().collect::<Vec<_>>().join("\n")
     }
 
     fn clicks(&self, place: usize) -> bool {
@@ -201,7 +237,7 @@ impl Click {
 
 /// After the stage, whose images it shows.
 pub fn show(strip: &Strip, ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) {
-    let shown = strip.film(ui, frame, &CompareFilm::of(comparison));
+    let shown = strip.film(ui, frame, &CompareFilm::of(frame, comparison));
     frame.thumb_draws.extend(shown.draws);
     frame.thumbs_wanted.extend(shown.wanted);
     let mut folds = shown.clicked == Some(Clicked::Line);
@@ -211,9 +247,18 @@ pub fn show(strip: &Strip, ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut 
         click.act(comparison, index);
     }
     if let Some(mut row) = strip.row(ui) {
-        layouts(&mut row, frame.accent, comparison);
-        if !comparison.is_full() && add_button(&mut row, frame.accent, shown.end + GAP) {
-            show_adding(frame.session);
+        tools(&mut row, frame, comparison);
+        let mut end = shown.end;
+        if !comparison.is_full() {
+            if add_button(&mut row, frame.accent, end + GAP) {
+                show_adding(frame.session);
+            }
+            end += GAP + ADD;
+        }
+        if comparison.difference && !top_bar::is_narrow(row.ctx()) {
+            let right = row.max_rect().right() - AFTER_FILM - AFTER_COLORS;
+            let (original, _) = comparison.original();
+            difference::colors_in_row(&row, end + BEFORE_COLORS, right, letter(original));
         }
         folds |= strip::fold_button(&mut row, frame.accent);
     }
@@ -224,13 +269,30 @@ pub fn show(strip: &Strip, ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut 
     }
 }
 
-/// The layouts and Flip, in the middle of the row's height.
-fn layouts(row: &mut Ui, accent: Accent, comparison: &mut Comparison) {
-    let at = row.max_rect().min + vec2(LAYOUTS_LEFT, 0.0);
+/// The layouts and Flip, then Difference, in the middle of the row's height.
+/// In a narrow window, where the film starts sooner, Difference is under
+/// them, as wide as they are.
+fn tools(row: &mut Ui, frame: &Frame<'_>, comparison: &mut Comparison) {
+    let accent = frame.accent;
+    let at = row.max_rect().min + vec2(TOOLS_LEFT, 0.0);
     let area = Rect::from_min_size(at, vec2(row.available_width(), strip::HEIGHT));
-    let builder = UiBuilder::new().id_salt("layouts").max_rect(area);
-    let mut tools = row.new_child(builder.layout(EguiLayout::left_to_right(Align::Center)));
-    layout_choice(&mut tools, accent, comparison);
+    let builder = UiBuilder::new().id_salt("tools");
+    if top_bar::is_narrow(row.ctx()) {
+        let around = (strip::HEIGHT - 2.0 * LOW_TOOL - LOW_TOOLS_GAP) / 2.0;
+        let builder = builder.max_rect(area.shrink2(vec2(0.0, around)));
+        let mut tools = row.new_child(builder.layout(EguiLayout::top_down(Align::Min)));
+        tools.spacing_mut().item_spacing.y = LOW_TOOLS_GAP;
+        layout_choice(&mut tools, accent, LOW_TOOL, comparison);
+        let size = vec2(layouts_width(), LOW_TOOL);
+        difference::button(&mut tools, frame, comparison, false, size);
+    } else {
+        let builder = builder.max_rect(area);
+        let mut tools = row.new_child(builder.layout(EguiLayout::left_to_right(Align::Center)));
+        tools.spacing_mut().item_spacing.x = top_bar::GAP;
+        layout_choice(&mut tools, accent, OUTLINED_HEIGHT, comparison);
+        let size = vec2(difference::button_width(&tools, false), OUTLINED_HEIGHT);
+        difference::button(&mut tools, frame, comparison, false, size);
+    }
 }
 
 /// +, which adds an image, `left` in the window, as high as a preview and
@@ -427,10 +489,10 @@ mod tests {
         let long: Vec<&str> = long.iter().map(String::as_str).collect();
         for count in [2, 5, 7, 8] {
             let mut window = compare(&long[..count]);
-            for width in [720.0, 919.0, 920.0, 1152.0, 1440.0, 2560.0] {
+            for width in [720.0, 929.0, 930.0, 1152.0, 1440.0, 2560.0] {
                 window.size.x = width;
                 let drawn = window.settle();
-                let (from, to) = (if width < 920.0 { 184.0 } else { 296.0 }, width - 60.0);
+                let (from, to) = (if width < 930.0 { 184.0 } else { 296.0 }, width - 60.0);
                 let mut before = from;
                 for name in &long[..count] {
                     let (rect, _) = drawn.preview(name);

@@ -3,12 +3,15 @@
 //! RGB10A2: four bytes a pixel that keep the whole HDR range, and a texture
 //! format GPUs sample directly. See docs/ARCHITECTURE.md, Caches.
 
+use std::ops::Range;
+
 use rayon::prelude::*;
 use theia_core::color::{
     ColorDescription, Luminance, Primaries, SCRGB_WHITE_NITS, pq_inverse_eotf,
 };
 
-use crate::decoder::{DecodedImage, Samples};
+use crate::decoder::DecodedImage;
+use crate::light::{LightReader, dot};
 
 /// The largest thumbnail: a 16:9 tile's cell at about 1.5 times its widest.
 pub const THUMBNAIL_MAX: [u32; 2] = [512, 288];
@@ -53,42 +56,36 @@ pub fn thumbnail_size(size: [u32; 2], max: [u32; 2]) -> [u32; 2] {
     size.map(|side| ((side as f64 * scale).round() as u32).max(1))
 }
 
+/// The rows, or the columns, of an image `whole` high or wide that one of
+/// the `small` ones of its thumbnail stands for.
+pub(crate) fn covered(at: u32, small: u32, whole: u32) -> Range<usize> {
+    let [at, small, whole] = [at, small, whole].map(|value| value as usize);
+    let start = at * whole / small;
+    start..((at + 1) * whole / small).max(start + 1)
+}
+
 /// Make `image`'s thumbnail, reading it as `color` describes it, no larger
 /// than `max`. Each thumbnail pixel is the average of the image pixels it
 /// covers, in linear light; samples that aren't finite are left out.
 pub fn make_thumbnail(image: &DecodedImage, color: &ColorDescription, max: [u32; 2]) -> Thumbnail {
     let [width, height] = thumbnail_size([image.width, image.height], max);
-    let reader = Reader::new(color);
-    let tables = match &image.samples {
-        Samples::U8(_) => reader.tables(256, |code| f32::from(code as u8) / 255.0),
-        Samples::U16(_) => reader.tables(65536, |code| f32::from(code as u16) / 65535.0),
-        Samples::F16(_) => reader.tables(65536, |bits| half::f16::from_bits(bits as u16).to_f32()),
-    };
-    let source = [image.width as usize, image.height as usize];
-    let rows: Vec<(Vec<u32>, f32)> = (0..height as usize)
+    let reader = LightReader::new(image, color);
+    let writer = Writer::new(color);
+    let rows: Vec<(Vec<u32>, f32)> = (0..height)
         .into_par_iter()
         .map(|row| {
-            let y0 = row * source[1] / height as usize;
-            let y1 = ((row + 1) * source[1] / height as usize).max(y0 + 1);
             let mut pixels = Vec::with_capacity(width as usize);
             let mut peak = f32::NEG_INFINITY;
-            for column in 0..width as usize {
-                let x0 = column * source[0] / width as usize;
-                let x1 = ((column + 1) * source[0] / width as usize).max(x0 + 1);
+            for column in 0..width {
                 let mut sum = [0.0f64; 4];
                 let mut count = 0u32;
-                for y in y0..y1 {
-                    for x in x0..x1 {
-                        let at = (y * source[0] + x) * 4;
-                        let Some((linear, alpha)) = reader.read(&image.samples, &tables, at) else {
+                for y in covered(row, height, image.height) {
+                    for x in covered(column, width, image.width) {
+                        let (linear, alpha) = reader.read(x as u32, y as u32);
+                        if linear.iter().any(|value| !value.is_finite()) {
                             continue;
-                        };
-                        // A gain-map image shows its HDR rendition in full.
-                        let linear = match image.hdr_pixel_gain(x as u32, y as u32) {
-                            Some(gain) => gain.apply(linear),
-                            None => linear,
-                        };
-                        peak = peak.max(reader.luminance(linear));
+                        }
+                        peak = peak.max(writer.luminance(linear));
                         for channel in 0..3 {
                             sum[channel] += f64::from(linear[channel]);
                         }
@@ -101,7 +98,7 @@ pub fn make_thumbnail(image: &DecodedImage, color: &ColorDescription, max: [u32;
                 } else {
                     sum.map(|value| (value / f64::from(count)) as f32)
                 };
-                pixels.push(reader.pack(average));
+                pixels.push(writer.pack(average));
             }
             (pixels, peak)
         })
@@ -144,10 +141,8 @@ pub fn pack(codes: [u16; 4]) -> u32 {
         | u32::from(codes[3] & 0x3) << 30
 }
 
-/// Reads samples as linear light and writes thumbnail pixels.
-struct Reader<'a> {
-    color: &'a ColorDescription,
-    weights: [f32; 3],
+/// Writes linear light in an image's primaries as thumbnail pixels.
+struct Writer {
     /// Linear light in the image's primaries to scRGB primaries, for the
     /// peak as the statistics measure it.
     to_scrgb: [[f32; 3]; 3],
@@ -158,8 +153,8 @@ struct Reader<'a> {
     unit: f32,
 }
 
-impl<'a> Reader<'a> {
-    fn new(color: &'a ColorDescription) -> Self {
+impl Writer {
+    fn new(color: &ColorDescription) -> Self {
         let to_scrgb = color.to_scrgb_matrix();
         let to_rec2020 = Primaries::REC2020
             .to_scrgb_matrix()
@@ -171,8 +166,6 @@ impl<'a> Reader<'a> {
             Luminance::Relative => RELATIVE_WHITE_NITS,
         };
         Self {
-            color,
-            weights: color.luminance_weights(),
             to_scrgb: to_scrgb.to_f32_rows(),
             scrgb_weights: Primaries::SRGB
                 .luminance_weights()
@@ -180,52 +173,6 @@ impl<'a> Reader<'a> {
             to_rec2020: to_rec2020.to_f32_rows(),
             unit: unit_nits / 10_000.0,
         }
-    }
-
-    /// The transfer's per-channel part for every stored value.
-    fn tables(&self, size: usize, value_of: impl Fn(usize) -> f32 + Sync) -> [Vec<f32>; 3] {
-        [0, 1, 2].map(|channel| {
-            (0..size)
-                .into_par_iter()
-                .map(|code| self.color.transfer.decode_channel(channel, value_of(code)))
-                .collect()
-        })
-    }
-
-    /// The linear light and alpha of the pixel whose samples start at `at`,
-    /// or `None` if a sample isn't finite.
-    fn read(
-        &self,
-        samples: &Samples,
-        tables: &[Vec<f32>; 3],
-        at: usize,
-    ) -> Option<([f32; 3], f32)> {
-        let (codes, alpha) = match samples {
-            Samples::U8(values) => (
-                [0, 1, 2].map(|channel| usize::from(values[at + channel])),
-                f32::from(values[at + 3]) / 255.0,
-            ),
-            Samples::U16(values) => (
-                [0, 1, 2].map(|channel| usize::from(values[at + channel])),
-                f32::from(values[at + 3]) / 65535.0,
-            ),
-            Samples::F16(values) => {
-                if values[at..at + 3].iter().any(|value| !value.is_finite()) {
-                    return None;
-                }
-                (
-                    [0, 1, 2].map(|channel| usize::from(values[at + channel].to_bits())),
-                    values[at + 3].to_f32().clamp(0.0, 1.0),
-                )
-            }
-        };
-        let separate = [0, 1, 2].map(|channel| tables[channel][codes[channel]]);
-        let linear = if self.color.transfer.is_separable() {
-            separate
-        } else {
-            self.color.transfer.combine(separate, self.weights)
-        };
-        Some((linear, if alpha.is_finite() { alpha } else { 1.0 }))
     }
 
     /// Luminance as the statistics measure it: from scRGB.
@@ -247,10 +194,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
@@ -260,7 +203,7 @@ mod tests {
 
     use super::*;
     use crate::decoder::{SourceFormat, SourceInfo};
-    use crate::{analyze, load_image_from_path};
+    use crate::{Samples, analyze, load_image_from_path};
 
     fn asset(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))

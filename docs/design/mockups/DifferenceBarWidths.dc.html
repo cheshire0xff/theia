@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia, the compare bar between 1440 and 720 points</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 910px; box-sizing: border-box; background: #151515; color: #ffffff; font-family: 'Segoe UI', Inter, system-ui, sans-serif; font-size: 14px; display: flex; flex-direction: column; justify-content: center; gap: 28px">
+<section aria-label="1440 points: a new window" style="flex: none; display: flex; flex-direction: column; gap: 10px"><div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600; line-height: 21px">1440 points: a new window</span><span style="color: #c4c4c4; line-height: 19px">Off and on: nothing in the bar moves</span></div><div style="width: 1440px; height: 56px; flex: none; overflow: hidden"><dc-import name="Difference" images="four" layout="grid" part="bar" width="{{ 1440 }}" height="{{ 900 }}" hint-size="1440px,900px"></dc-import></div><div style="width: 1440px; height: 56px; flex: none; overflow: hidden"><dc-import name="Difference" images="four" layout="grid" difference="{{ true }}" part="bar" width="{{ 1440 }}" height="{{ 900 }}" hint-size="1440px,900px"></dc-import></div></section>
+<section aria-label="1100 points" style="flex: none; display: flex; flex-direction: column; gap: 10px"><div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600; line-height: 21px">1100 points</span><span style="color: #c4c4c4; line-height: 19px">Below 1132 (1026 before Difference) the groups move closer, and the zoom's percent goes. Its tooltip keeps it</span></div><div style="width: 1100px; height: 56px; flex: none; overflow: hidden"><dc-import name="Difference" images="four" layout="grid" difference="{{ true }}" part="bar" width="{{ 1100 }}" height="{{ 900 }}" hint-size="1100px,900px"></dc-import></div></section>
+<section aria-label="960 points: a new window at 150% scale" style="flex: none; display: flex; flex-direction: column; gap: 10px"><div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600; line-height: 21px">960 points: a new window at 150% scale</span><span style="color: #c4c4c4; line-height: 19px">"4 images" goes where it no longer fits. The Compare tab still has the number</span></div><div style="width: 960px; height: 56px; flex: none; overflow: hidden"><dc-import name="Difference" images="four" layout="grid" difference="{{ true }}" part="bar" width="{{ 960 }}" height="{{ 900 }}" hint-size="960px,900px"></dc-import></div></section>
+<section aria-label="900 points" style="flex: none; display: flex; flex-direction: column; gap: 10px"><div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600; line-height: 21px">900 points</span><span style="color: #c4c4c4; line-height: 19px">The tabs turn into icons below 930 (920 before), in every view, as they are the same tabs</span></div><div style="width: 900px; height: 56px; flex: none; overflow: hidden"><dc-import name="Difference" images="four" layout="grid" difference="{{ true }}" part="bar" width="{{ 900 }}" height="{{ 900 }}" hint-size="900px,900px"></dc-import></div></section>
+<section aria-label="768 points: half of a Full HD screen at 125%" style="flex: none; display: flex; flex-direction: column; gap: 10px"><div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600; line-height: 21px">768 points: half of a Full HD screen at 125%</span><span style="color: #c4c4c4; line-height: 19px">Below 791, HDR | SDR becomes the one button that the image view has in narrow windows</span></div><div style="width: 768px; height: 56px; flex: none; overflow: hidden"><dc-import name="Difference" images="four" layout="grid" difference="{{ true }}" part="bar" width="{{ 768 }}" height="{{ 900 }}" hint-size="768px,900px"></dc-import></div></section>
+<section aria-label="720 points: the narrowest" style="flex: none; display: flex; flex-direction: column; gap: 10px"><div style="padding: 0 24px; display: flex; flex-direction: column; gap: 2px"><span style="font-size: 16px; font-weight: 600; line-height: 21px">720 points: the narrowest</span><span style="color: #c4c4c4; line-height: 19px">Below 734, the word is Diff. The tooltip says Difference (D)</span></div><div style="width: 720px; height: 56px; flex: none; overflow: hidden"><dc-import name="Difference" images="four" layout="grid" difference="{{ true }}" part="bar" width="{{ 720 }}" height="{{ 900 }}" hint-size="720px,900px"></dc-import></div></section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":910}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
