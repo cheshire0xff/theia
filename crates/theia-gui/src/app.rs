@@ -226,7 +226,10 @@ impl ApplicationHandler<AppEvent> for App {
             .with_title("Theia")
             .with_inner_size(INITIAL_SIZE)
             // Room for the top bar's controls and a short name.
-            .with_min_inner_size(LogicalSize::new(720.0, 480.0));
+            .with_min_inner_size(LogicalSize::new(720.0, 480.0))
+            // Windows would show it white until its first frame is drawn. On
+            // Wayland a window waits for that by itself.
+            .with_visible(!cfg!(windows));
         let window = Arc::new(
             event_loop
                 .create_window(app_icon::with_icon(attributes))
@@ -395,6 +398,13 @@ impl ApplicationHandler<AppEvent> for App {
             running.asked(asked);
         }
         running.redraw("start");
+        if cfg!(windows) {
+            // Windows asks a hidden window for no frames, so draw the first
+            // one now. The window shows even if that frame was skipped, and
+            // Windows then asks for the next.
+            running.frame();
+            window.set_visible(true);
+        }
         self.running = Some(running);
     }
 
