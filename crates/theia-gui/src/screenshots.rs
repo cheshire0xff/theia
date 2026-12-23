@@ -11,27 +11,24 @@ use std::time::Duration;
 use egui::{Event, Key, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
 use egui_wgpu::wgpu;
 use theia_codecs::{
-    Analysis, DecodedImage, Samples, SourceFormat, SourceInfo, THUMBNAIL_MAX, analyze,
-    make_thumbnail,
+    DecodedImage, Samples, SourceFormat, SourceInfo, THUMBNAIL_MAX, make_thumbnail,
 };
 use theia_core::color::{ColorDescription, ColorOrigin, Output, SdrHighlights, Viewing};
-use theia_render_wgpu::gfx::pipeline::ImageUniform;
 use theia_render_wgpu::gfx::swapchain::SurfaceMode;
-use theia_render_wgpu::gfx::texture::{GfxTexture, optional_features};
 
 use crate::about::{About, Build, Graphics, Reporter};
-use crate::app::thumbnail_uniform;
 use crate::compare::Layout;
-use crate::gpu::{ApiChoice, FrameDraw, ImageDraw, Renderer};
+use crate::draw::{self, Drawing, Shown, Slot, ThumbTexture};
+use crate::gpu::{self, ApiChoice, FrameDraw, Renderer};
 use crate::library::{FolderTile, ImageFile, Library, Listing, Place};
 use crate::loader::{LoadedImage, decode};
 use crate::recycle::{Notice, Problem};
 use crate::runs::{End, RunView};
 use crate::session::{CompareTab, DetailsTab, Page, Session, SettingsTab};
-use crate::theme::{self, Accent, tone};
+use crate::theme::{self, Accent};
 use crate::thumbs::{Entry, Facts, entry_of, is_hdr_file};
 use crate::tools::{self, ToolsFile};
-use crate::views::{self, Compared, Current, Frame, Stats, Thumb};
+use crate::views::{self, Frame, Thumb};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
@@ -96,11 +93,12 @@ const TINTS: [[f32; 3]; 5] = [
 struct Shooter {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    images: Vec<LoadedImage>,
-    analyses: Vec<Analysis>,
-    textures: Vec<GfxTexture>,
-    /// Each test picture's thumbnail and what it measured.
-    thumbnails: Vec<(GfxTexture, Facts)>,
+    /// The test pictures' paths in order, and the pictures as the app keeps
+    /// its images.
+    paths: Vec<PathBuf>,
+    images: HashMap<PathBuf, Slot>,
+    /// What each test picture's thumbnail measured, and its pixels.
+    thumbnails: Vec<(Facts, Vec<u32>)>,
     /// Each test picture as Go to folder's SDR cover.
     covers: Vec<egui::ColorImage>,
     renderer: Renderer,
@@ -110,6 +108,7 @@ struct Shooter {
     /// What All folders holds, for [`Self::library_home`].
     home_listing: Option<Listing>,
     thumbs: HashMap<PathBuf, Thumb>,
+    thumb_textures: HashMap<PathBuf, ThumbTexture>,
     /// The test picture each library image shows.
     pictures: HashMap<PathBuf, usize>,
     /// Thumbnails made and in all, shown in a folder of images.
@@ -156,32 +155,8 @@ impl Shooter {
 
     /// Shoots `images` into `folder`, or None without a GPU adapter.
     fn with(images: Vec<LoadedImage>, folder: PathBuf) -> Option<Self> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: None,
-            force_fallback_adapter: false,
-            apply_limit_buckets: false,
-        }))
-        .ok()?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_features: adapter.features() & optional_features(),
-            ..Default::default()
-        }))
-        .expect("the GPU adapter starts a device");
-        let analyses = images
-            .iter()
-            .map(|loaded| analyze(&loaded.image, &loaded.image.color))
-            .collect();
+        let (device, queue) = gpu::test_device()?;
         let renderer = Renderer::new(&device, &queue, FORMAT, [1, 1]);
-        let textures = images
-            .iter()
-            .map(|loaded| {
-                renderer
-                    .upload(&device, &queue, &loaded.image)
-                    .expect("fits")
-            })
-            .collect();
         let mut covers = Vec::new();
         let thumbnails = images
             .iter()
@@ -194,20 +169,30 @@ impl Shooter {
                 else {
                     unreachable!("a thumbnail has pixels");
                 };
-                let texture = renderer
-                    .upload_thumbnail(&device, &queue, facts.size, &pixels)
-                    .expect("fits");
                 covers.push(crate::thumbs::sdr_picture(&facts, &pixels, 203.0, 128));
-                (texture, facts)
+                (facts, pixels)
+            })
+            .collect();
+        let paths = images
+            .iter()
+            .map(|loaded| loaded.image.path.clone())
+            .collect();
+        let images = images
+            .into_iter()
+            .map(|loaded| {
+                let texture = renderer
+                    .upload(&device, &queue, &loaded.image)
+                    .expect("fits");
+                let path = loaded.image.path.clone();
+                (path, Slot::Ready(Box::new(Shown::test(loaded, texture))))
             })
             .collect();
         std::fs::create_dir_all(&folder).ok()?;
         Some(Self {
             device,
             queue,
+            paths,
             images,
-            analyses,
-            textures,
             thumbnails,
             covers,
             renderer,
@@ -215,6 +200,7 @@ impl Shooter {
             library: Library::default(),
             home_listing: None,
             thumbs: HashMap::new(),
+            thumb_textures: HashMap::new(),
             pictures: HashMap::new(),
             making: None,
             display: (Output::Sdr, Some(203.0)),
@@ -344,6 +330,7 @@ impl Shooter {
             error: None,
         });
         self.thumbs.clear();
+        self.thumb_textures.clear();
         self.pictures.clear();
         let covers = subfolders
             .iter()
@@ -353,14 +340,14 @@ impl Shooter {
                     .flat_map(|listing| listing.folders.iter().chain(&listing.recent)),
             )
             .filter_map(|folder| folder.cover.clone());
-        for (index, path) in images
+        let paths: Vec<PathBuf> = images
             .iter()
             .map(|image| image.path.clone())
             .chain(covers)
-            .enumerate()
-        {
+            .collect();
+        for (index, path) in paths.into_iter().enumerate() {
             let picture = index % self.thumbnails.len();
-            let mut facts = self.thumbnails[picture].1;
+            let mut facts = self.thumbnails[picture].0;
             // The JPEG XR captures are HDR, brighter than SDR white.
             if path.extension().is_some_and(|extension| extension == "jxr") {
                 facts.hdr_file = true;
@@ -376,9 +363,24 @@ impl Shooter {
                     drawable: true,
                 },
             };
-            self.thumbs.insert(path.clone(), thumb);
-            self.pictures.insert(path, picture);
+            self.add_thumbnail(path, picture, thumb);
         }
+    }
+
+    /// Show a test picture as the thumbnail of `path`.
+    fn add_thumbnail(&mut self, path: PathBuf, picture: usize, thumb: Thumb) {
+        let (facts, pixels) = &self.thumbnails[picture];
+        let texture = ThumbTexture {
+            texture: self
+                .renderer
+                .upload_thumbnail(&self.device, &self.queue, facts.size, pixels)
+                .expect("fits"),
+            used: 0,
+            bytes: 0,
+        };
+        self.thumbs.insert(path.clone(), thumb);
+        self.thumb_textures.insert(path.clone(), texture);
+        self.pictures.insert(path, picture);
     }
 
     /// Browse All folders.
@@ -389,11 +391,7 @@ impl Shooter {
 
     fn session(&self, page: Page, count: usize) -> Session {
         let mut session = Session::new(Viewing::default());
-        session.files = self
-            .images
-            .iter()
-            .map(|loaded| loaded.image.path.clone())
-            .collect();
+        session.files = self.paths.clone();
         session.page = Page::Image;
         let marked = session.files[..count].to_vec();
         for file in &marked {
@@ -492,7 +490,6 @@ impl Shooter {
                 ..RawInput::default()
             };
             let images = &self.images;
-            let analyses = &self.analyses;
             let library = &mut self.library;
             let thumbs = &self.thumbs;
             let covers = &covers;
@@ -507,20 +504,8 @@ impl Shooter {
             let mut thumb_draws = Vec::new();
             let mut image_area = None;
             let output = ctx.run_ui(input, |ui| {
-                let compared: HashMap<PathBuf, Compared<'_>> = images
-                    .iter()
-                    .zip(analyses)
-                    .map(|(loaded, analysis)| {
-                        (
-                            loaded.image.path.clone(),
-                            Compared {
-                                current: Current::Ready(loaded),
-                                stats: Stats::Ready(analysis),
-                            },
-                        )
-                    })
-                    .collect();
-                let index = session.index;
+                let (current, stats) = draw::current(session, images);
+                let compared = draw::compared(session, images);
                 // Thumbnails being made, in a folder of images.
                 let making = making.filter(|_| {
                     library
@@ -528,8 +513,8 @@ impl Shooter {
                         .is_some_and(|listing| !listing.images.is_empty())
                 });
                 let mut frame = Frame {
-                    current: Current::Ready(&images[index]),
-                    stats: Stats::Ready(&analyses[index]),
+                    current,
+                    stats,
                     accent,
                     output: output_kind,
                     peak_nits,
@@ -552,97 +537,16 @@ impl Shooter {
             });
             let jobs = ctx.tessellate(output.shapes, output.pixels_per_point);
             let mut textures_delta = output.textures_delta;
-            let mut draws = Vec::new();
-            let mut add = |path: &Path,
-                           rectangle: [f32; 4],
-                           placed_scale: f32,
-                           clip: crate::viewport::Area| {
-                let index = self
-                    .images
-                    .iter()
-                    .position(|loaded| loaded.image.path == path)
-                    .expect("a test image");
-                let loaded = &self.images[index];
-                // Screenshots are SDR, whose peak is SDR white.
-                let peak = Some(session.viewing.sdr_white_nits);
-                let look = crate::inspect::sdr_look(
-                    &loaded.image,
-                    &loaded.image.color,
-                    self.analyses.get(index),
-                    &session.viewing,
-                    Output::Sdr,
-                    peak,
-                );
-                let uniform = ImageUniform::new(&loaded.image.color, &session.viewing, Output::Sdr)
-                    .with_gain_map_of(&loaded.image, &session.viewing, peak)
-                    .with_sdr_look(look.as_ref(), &session.viewing, Output::Sdr)
-                    .placed(rectangle, pixels, placed_scale);
-                let left = clip.left.max(0.0).round() as u32;
-                let top = clip.top.max(0.0).round() as u32;
-                draws.push(ImageDraw {
-                    texture: &self.textures[index],
-                    uniform,
-                    area: [
-                        left,
-                        top,
-                        ((clip.left + clip.width).round() as u32).saturating_sub(left),
-                        ((clip.top + clip.height).round() as u32).saturating_sub(top),
-                    ],
-                });
+            // Screenshots are SDR, whose peak is SDR white.
+            let drawing = Drawing {
+                session,
+                images: &self.images,
+                thumbs: &self.thumbs,
+                thumb_textures: &self.thumb_textures,
+                size: pixels,
+                output: Output::Sdr,
+                peak_nits: Some(session.viewing.sdr_white_nits),
             };
-            for pane in &panes {
-                add(
-                    &pane.path,
-                    pane.placement.rectangle(),
-                    pane.placement.scale,
-                    pane.clip,
-                );
-            }
-            if session.page == Page::Image
-                && let Some(area) = image_area
-            {
-                let loaded = &self.images[session.index];
-                let placement = session
-                    .viewport
-                    .placement(area, [loaded.image.width, loaded.image.height]);
-                add(
-                    &loaded.image.path,
-                    placement.rectangle(),
-                    placement.scale,
-                    area,
-                );
-            }
-            for draw in &thumb_draws {
-                let (Some(picture), Some(Thumb::Ready { facts, .. })) =
-                    (self.pictures.get(&draw.path), self.thumbs.get(&draw.path))
-                else {
-                    continue;
-                };
-                let left = draw.clip.left.max(0.0).round() as u32;
-                let top = draw.clip.top.max(0.0).round() as u32;
-                draws.push(ImageDraw {
-                    texture: &self.thumbnails[*picture].0,
-                    uniform: thumbnail_uniform(
-                        facts,
-                        draw.rect,
-                        session.viewing.sdr_white_nits,
-                        pixels,
-                        Output::Sdr,
-                    ),
-                    area: [
-                        left,
-                        top,
-                        ((draw.clip.left + draw.clip.width).round() as u32).saturating_sub(left),
-                        ((draw.clip.top + draw.clip.height).round() as u32).saturating_sub(top),
-                    ],
-                });
-            }
-            let background = match session.page {
-                Page::Library | Page::Settings => tone::PAGE,
-                Page::Image | Page::Compare => tone::PANEL,
-            };
-            let background = [background.r(), background.g(), background.b()]
-                .map(|channel| f64::from(theme::linear_from_srgb(channel)));
             self.renderer.render(
                 &self.device,
                 &self.queue,
@@ -652,10 +556,10 @@ impl Shooter {
                     paint_jobs: &jobs,
                     textures_delta: &textures_delta,
                     pixels_per_point: output.pixels_per_point,
-                    images: draws,
+                    images: drawing.draws(image_area, &panes, &thumb_draws),
                     ui_brightness: 1.0,
                     pq_unit_nits: 0.0,
-                    background,
+                    background: draw::background(session.page, 1.0),
                 },
             );
             textures_delta.clear();
@@ -871,11 +775,7 @@ fn library_screenshots() {
     let mut image = shooter.library_session(&[]);
     image.view(
         Some(PathBuf::from(r"D:\Captures\Cyberpunk 2077")),
-        shooter
-            .images
-            .iter()
-            .map(|loaded| loaded.image.path.clone())
-            .collect(),
+        shooter.paths.clone(),
         0,
     );
     shooter.library.go_to = Default::default();
@@ -1211,7 +1111,7 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
 
     // The plugin dialogs (steps 10b and 10c): SDR JPEG, Ultra HDR, SDR to
     // HDR, and a tool that asks.
-    let input = shooter.images[0].image.path.clone();
+    let input = shooter.paths[0].clone();
     let upscale = shooter
         .tools
         .tools
@@ -1464,8 +1364,8 @@ fn recycle_screenshots() {
     };
     let size = [1440.0, 900.0];
     // The JXR just moved, the next image shown, and its AVIF offered.
-    let jxr = shooter.images[0].image.path.clone();
-    let avif = shooter.images[1].image.path.clone();
+    let jxr = shooter.paths[0].clone();
+    let avif = shooter.paths[1].clone();
     let mut session = shooter.session(Page::Image, 0);
     session.go_to(2);
     shooter.recycled = Some(Notice {
@@ -1784,25 +1684,8 @@ fn readme_screenshots() {
         folder.join(&compressed_name),
     ));
 
-    let out = workspace.join("docs/screenshots");
-    let Some(mut shooter) = Shooter::with(images, out) else {
-        panic!("no GPU adapter: no screenshots");
-    };
-    let size = [1440.0, 900.0];
-    let paths: Vec<PathBuf> = shooter
-        .images
-        .iter()
-        .map(|loaded| loaded.image.path.clone())
-        .collect();
-    let index_of = |name: &str| {
-        paths
-            .iter()
-            .position(|path| path.file_name().is_some_and(|file| file == name))
-            .expect("a sample of that name")
-    };
-
-    // The library: the folder of photos, one hovered.
-    let listing_images: Vec<ImageFile> = shooter.images[..photos]
+    // The library's folder of photos, without the copy.
+    let listing_images: Vec<ImageFile> = images[..photos]
         .iter()
         .enumerate()
         .map(|(index, loaded)| ImageFile {
@@ -1811,16 +1694,27 @@ fn readme_screenshots() {
             modified: index as u64 * 1_000_000_000,
         })
         .collect();
+
+    let out = workspace.join("docs/screenshots");
+    let Some(mut shooter) = Shooter::with(images, out) else {
+        panic!("no GPU adapter: no screenshots");
+    };
+    let size = [1440.0, 900.0];
+    let paths = shooter.paths.clone();
+    let index_of = |name: &str| {
+        paths
+            .iter()
+            .position(|path| path.file_name().is_some_and(|file| file == name))
+            .expect("a sample of that name")
+    };
+
+    // The library: the folder of photos, one hovered.
     for (index, image) in listing_images.iter().enumerate() {
-        let facts = shooter.thumbnails[index].1;
-        shooter.thumbs.insert(
-            image.path.clone(),
-            Thumb::Ready {
-                facts,
-                drawable: true,
-            },
-        );
-        shooter.pictures.insert(image.path.clone(), index);
+        let thumb = Thumb::Ready {
+            facts: shooter.thumbnails[index].0,
+            drawable: true,
+        };
+        shooter.add_thumbnail(image.path.clone(), index, thumb);
     }
     let place = Place::Folder(folder.clone());
     shooter.library = Library {

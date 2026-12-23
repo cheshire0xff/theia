@@ -10,13 +10,8 @@ use std::time::{Duration, Instant};
 
 use egui_winit::State as EguiWinitState;
 use rfd::FileDialog;
-use theia_codecs::{Analysis, DecodedImage, RELATIVE_WHITE_NITS, Samples};
-use theia_core::color::{
-    ColorDescription, ColorOrigin, DEFAULT_SDR_WHITE_NITS, Output, Primaries, ProfilePreset,
-    SCRGB_WHITE_NITS, Transfer, Viewing,
-};
-use theia_render_wgpu::gfx::pipeline::ImageUniform;
-use theia_render_wgpu::gfx::texture::GfxTexture;
+use theia_codecs::{DecodedImage, Samples};
+use theia_core::color::{DEFAULT_SDR_WHITE_NITS, Output, ProfilePreset, SCRGB_WHITE_NITS, Viewing};
 use theia_render_wgpu::gfx::ui_layer::{PQ_MAX_NITS, PQ_REFERENCE_WHITE_NITS};
 use tracing::{debug, info, warn};
 use winit::application::ApplicationHandler;
@@ -30,12 +25,13 @@ use crate::about::{self, About, Build, Reporter};
 use crate::app_icon;
 use crate::compare::{self, Alignment};
 use crate::display_info::{DisplayInfo, DisplayReader};
+use crate::draw::{self, Drawing, Shown, Slot, ThumbTexture};
 use crate::front;
-use crate::gpu::{self, FrameDraw, Gpu, ImageDraw};
+use crate::gpu::{self, FrameDraw, Gpu};
 use crate::indexer::Indexer;
 use crate::instance::{Inbox, Instance, Request};
 use crate::library::{Library, Place};
-use crate::loader::{Analyzer, LoadedImage, Loader, Measured, ThumbJob, Thumbed};
+use crate::loader::{Analyzer, Loader, Measured, ThumbJob, Thumbed};
 use crate::recycle::{Done, Recycle};
 use crate::remembered::{self, Remembered};
 use crate::repaint_loop::{self, RepaintLoop};
@@ -44,12 +40,11 @@ use crate::scale_change;
 use crate::session::{Page, Session, SettingsTab};
 use crate::temp_folder;
 use crate::theme::{self, Accent, tone};
-use crate::thumbs::{self, Cache, Entry, Facts, Stamp};
+use crate::thumbs::{self, Cache, Entry, Stamp};
 use crate::timings::{self, FrameParts, Timings};
 use crate::title_bar;
 use crate::tools::{self, ToolsFile};
-use crate::viewport::Area;
-use crate::views::{self, Action, Compared, Current, PaneDraw, Stats, Thumb, ThumbDraw};
+use crate::views::{self, Action, Thumb};
 use crate::watcher::Watcher;
 use crate::{dirs, folder, reveal};
 
@@ -84,40 +79,6 @@ pub enum AppEvent {
     Recycled,
     /// Another Theia handed over what it was asked to open.
     Asked,
-}
-
-/// A decoded image, uploaded and ready to show, or why it can't be.
-enum Slot {
-    Ready(Box<Shown>),
-    Failed(String),
-}
-
-struct Shown {
-    loaded: LoadedImage,
-    texture: GfxTexture,
-    /// The statistics and the color they were measured in.
-    stats: Option<(ColorDescription, Result<Arc<Analysis>, String>)>,
-    /// The color statistics are being measured in.
-    measuring: Option<ColorDescription>,
-}
-
-impl Shown {
-    /// The statistics for `color`, as far as they have arrived.
-    fn stats_for(&self, color: &ColorDescription) -> Stats<'_> {
-        match &self.stats {
-            Some((measured, Ok(analysis))) if measured == color => Stats::Ready(analysis),
-            Some((measured, Err(error))) if measured == color => Stats::Failed(error),
-            _ => Stats::Measuring,
-        }
-    }
-}
-
-/// A thumbnail on the GPU.
-struct ThumbTexture {
-    texture: GfxTexture,
-    /// The last frame it was wanted in.
-    used: u64,
-    bytes: usize,
 }
 
 /// How the app starts.
@@ -1072,7 +1033,7 @@ impl Running {
         let Some(Slot::Ready(shown)) = self.images.get_mut(path) else {
             return;
         };
-        let color = color_as(show_as, &shown.loaded);
+        let color = shown.loaded.color_as(show_as);
         let measured = matches!(&shown.stats, Some((measured, _)) if *measured == color);
         if !measured && shown.measuring.as_ref() != Some(&color) {
             self.analyzer.request(
@@ -1118,25 +1079,9 @@ impl Running {
         let raw_input = self.egui_state.take_egui_input(&self.gpu.window);
         let output = self.output();
         let ui_white_nits = self.ui_white_nits();
-        let current_path = self.session.current().map(Path::to_owned);
         let peak_nits = self.peak_nits();
-        let (current, stats) = match current_path.as_ref().and_then(|path| self.images.get(path)) {
-            Some(Slot::Ready(shown)) => (
-                Current::Ready(&shown.loaded),
-                shown.stats_for(&active_color(&self.session, &shown.loaded)),
-            ),
-            Some(Slot::Failed(error)) => (Current::Failed(error), Stats::Measuring),
-            None if current_path.is_some() => (Current::Loading, Stats::Measuring),
-            None => (Current::None, Stats::Measuring),
-        };
-        let compared = match (&self.session.page, &self.session.comparison) {
-            (Page::Compare, Some(comparison)) => comparison
-                .images
-                .iter()
-                .map(|entry| (entry.path.clone(), compared(self.images.get(&entry.path))))
-                .collect(),
-            _ => HashMap::new(),
-        };
+        let (current, stats) = draw::current(&self.session, &self.images);
+        let compared = draw::compared(&self.session, &self.images);
         let making = self.making();
         let runs = self.runs.views();
         let recycled = self.recycle.notice().cloned();
@@ -1252,53 +1197,19 @@ impl Running {
             }),
             Output::Sdr => PQ_REFERENCE_WHITE_NITS,
         });
-        // The library's tiles and Settings sit on the page tone; the views'
-        // images on the panel's.
-        let background = match self.session.page {
-            Page::Library | Page::Settings => tone::PAGE,
-            Page::Image | Page::Compare => tone::PANEL,
+        // After the views and their actions, so a key that steps shows the
+        // next image in this frame.
+        let drawing = Drawing {
+            session: &self.session,
+            images: &self.images,
+            thumbs: &self.thumbs,
+            thumb_textures: &self.thumb_textures,
+            size: self.gpu.size(),
+            output,
+            peak_nits,
         };
-        let background = [background.r(), background.g(), background.b()]
-            .map(|channel| f64::from(theme::linear_from_srgb(channel) * ui_brightness));
-        let images = match self.session.page {
-            Page::Image => image_draw(
-                &self.session,
-                &self.images,
-                self.gpu.size(),
-                image_area,
-                output,
-                peak_nits,
-            )
-            .into_iter()
-            .collect(),
-            Page::Compare => panes
-                .iter()
-                .filter_map(|pane| {
-                    pane_draw(
-                        pane,
-                        &self.session,
-                        &self.images,
-                        self.gpu.size(),
-                        output,
-                        peak_nits,
-                    )
-                })
-                .collect(),
-            Page::Library => thumb_draws
-                .iter()
-                .filter_map(|draw| {
-                    thumb_draw(
-                        draw,
-                        &self.thumbs,
-                        &self.thumb_textures,
-                        self.session.viewing.sdr_white_nits,
-                        self.gpu.size(),
-                        output,
-                    )
-                })
-                .collect(),
-            Page::Settings => Vec::new(),
-        };
+        let images = drawing.draws(image_area, &panes, &thumb_draws);
+        let background = draw::background(self.session.page, ui_brightness);
         let result = self.gpu.render(FrameDraw {
             paint_jobs: &paint_jobs,
             textures_delta: &full_output.textures_delta,
@@ -1646,174 +1557,6 @@ fn is_hdr(thumbs: &HashMap<PathBuf, Thumb>, path: &Path, sdr_white_nits: f32) ->
     match thumbs.get(path) {
         Some(Thumb::Ready { facts, .. }) => Some(facts.brighter_than_sdr_white(sdr_white_nits)),
         _ => None,
-    }
-}
-
-/// A library thumbnail to draw, if its pixels are on the GPU.
-fn thumb_draw<'a>(
-    draw: &ThumbDraw,
-    thumbs: &HashMap<PathBuf, Thumb>,
-    textures: &'a HashMap<PathBuf, ThumbTexture>,
-    sdr_white_nits: f32,
-    target: [u32; 2],
-    output: Output,
-) -> Option<ImageDraw<'a>> {
-    let texture = textures.get(&draw.path)?;
-    let Some(Thumb::Ready { facts, .. }) = thumbs.get(&draw.path) else {
-        return None;
-    };
-    Some(ImageDraw {
-        texture: &texture.texture,
-        uniform: thumbnail_uniform(facts, draw.rect, sdr_white_nits, target, output),
-        area: scissor(draw.clip),
-    })
-}
-
-/// A thumbnail's PQ Rec. 2020 pixels shown as captured, at `rect` of a
-/// `target` of physical pixels: no exposure or SDR preview, and relative
-/// content's white at SDR white.
-pub fn thumbnail_uniform(
-    facts: &Facts,
-    rect: Area,
-    sdr_white_nits: f32,
-    target: [u32; 2],
-    output: Output,
-) -> ImageUniform {
-    let color = ColorDescription::new(Primaries::REC2020, Transfer::Pq, ColorOrigin::Embedded);
-    let viewing = Viewing {
-        sdr_white_nits,
-        exposure_stops: if facts.relative {
-            (sdr_white_nits / RELATIVE_WHITE_NITS).log2()
-        } else {
-            0.0
-        },
-        // Thumbnails are packed PQ: a gain map is already in them.
-        ..Viewing::default()
-    };
-    ImageUniform::new(&color, &viewing, output).placed(
-        [
-            rect.left,
-            rect.top,
-            rect.left + rect.width,
-            rect.top + rect.height,
-        ],
-        target,
-        rect.width / facts.size[0].max(1) as f32,
-    )
-}
-
-/// The image to draw under the UI, placed in its area. `peak_nits` sets
-/// how much of a gain map shows.
-fn image_draw<'a>(
-    session: &Session,
-    images: &'a HashMap<PathBuf, Slot>,
-    target: [u32; 2],
-    area: Option<Area>,
-    output: Output,
-    peak_nits: Option<f32>,
-) -> Option<ImageDraw<'a>> {
-    let area = area?;
-    let path = session.current()?;
-    let Some(Slot::Ready(shown)) = images.get(path) else {
-        return None;
-    };
-    let image = &shown.loaded.image;
-    let placement = session
-        .viewport
-        .placement(area, [image.width, image.height]);
-    let color = active_color(session, &shown.loaded);
-    let look = crate::inspect::sdr_look(
-        image,
-        &color,
-        shown.stats_for(&color).ready(),
-        &session.viewing,
-        output,
-        peak_nits,
-    );
-    let uniform = ImageUniform::new(&color, &session.viewing, output)
-        .with_gain_map_of(image, &session.viewing, peak_nits)
-        .with_sdr_look(look.as_ref(), &session.viewing, output)
-        .placed(placement.rectangle(), target, placement.scale);
-    Some(ImageDraw {
-        texture: &shown.texture,
-        uniform,
-        area: scissor(area),
-    })
-}
-
-/// A compare view pane's image, in its own color.
-fn pane_draw<'a>(
-    pane: &PaneDraw,
-    session: &Session,
-    images: &'a HashMap<PathBuf, Slot>,
-    target: [u32; 2],
-    output: Output,
-    peak_nits: Option<f32>,
-) -> Option<ImageDraw<'a>> {
-    let Some(Slot::Ready(shown)) = images.get(&pane.path) else {
-        return None;
-    };
-    let image = &shown.loaded.image;
-    let look = crate::inspect::sdr_look(
-        image,
-        &image.color,
-        shown.stats_for(&image.color).ready(),
-        &session.viewing,
-        output,
-        peak_nits,
-    );
-    let uniform = ImageUniform::new(&image.color, &session.viewing, output)
-        .with_gain_map_of(image, &session.viewing, peak_nits)
-        .with_sdr_look(look.as_ref(), &session.viewing, output)
-        .placed(pane.placement.rectangle(), target, pane.placement.scale);
-    Some(ImageDraw {
-        texture: &shown.texture,
-        uniform,
-        area: scissor(pane.clip),
-    })
-}
-
-/// An area as whole pixels: left, top, width and height.
-fn scissor(area: Area) -> [u32; 4] {
-    let left = area.left.max(0.0).round() as u32;
-    let top = area.top.max(0.0).round() as u32;
-    let right = (area.left + area.width).max(0.0).round() as u32;
-    let bottom = (area.top + area.height).max(0.0).round() as u32;
-    [
-        left,
-        top,
-        right.saturating_sub(left),
-        bottom.saturating_sub(top),
-    ]
-}
-
-/// A comparison's image as the compare view sees it.
-fn compared(slot: Option<&Slot>) -> Compared<'_> {
-    match slot {
-        Some(Slot::Ready(shown)) => Compared {
-            current: Current::Ready(&shown.loaded),
-            stats: shown.stats_for(&shown.loaded.image.color),
-        },
-        Some(Slot::Failed(error)) => Compared {
-            current: Current::Failed(error),
-            stats: Stats::Measuring,
-        },
-        None => Compared {
-            current: Current::Loading,
-            stats: Stats::Measuring,
-        },
-    }
-}
-
-/// The image's color, or what Show as forces on it.
-fn active_color(session: &Session, loaded: &LoadedImage) -> ColorDescription {
-    color_as(session.show_as, loaded)
-}
-
-fn color_as(show_as: Option<ProfilePreset>, loaded: &LoadedImage) -> ColorDescription {
-    match show_as {
-        Some(preset) => preset.apply_to(&loaded.image.color),
-        None => loaded.image.color.clone(),
     }
 }
 

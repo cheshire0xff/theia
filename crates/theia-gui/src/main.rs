@@ -10,6 +10,7 @@ mod compare;
 mod console;
 mod dirs;
 mod display_info;
+mod draw;
 mod folder;
 mod front;
 mod gpu;

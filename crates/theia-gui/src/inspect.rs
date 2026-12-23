@@ -1,31 +1,99 @@
-//! What the details sidebar shows about an image and a pixel, as text
-//! and numbers (FR-5.1 to FR-5.5). The views only lay these out.
+//! How the window shows an image ([`Appearance`]), and what the details
+//! sidebar shows about it and a pixel, as text and numbers (FR-5.1 to
+//! FR-5.5). The views only lay these out.
 
 use theia_codecs::analysis::LUMINANCE;
-use theia_codecs::{Analysis, DecodedImage, Samples};
+use theia_codecs::{Analysis, DecodedImage, GainMap, Samples};
 use theia_core::color::{
-    ColorDescription, ColorOrigin, GainMapParams, Luminance, Output, Primaries, SCRGB_WHITE_NITS,
+    ColorDescription, ColorOrigin, Luminance, Output, Primaries, SCRGB_WHITE_NITS,
     SDR_LOOK_PEAK_CAP_NITS, SdrHighlights, SdrLook, Transfer, Viewing, sdr_look_peak,
 };
+use theia_render_wgpu::gfx::pipeline::ImageUniform;
 
-/// Theia's SDR look for an image as the window shows it (FR-3.8), or
-/// `None` where its highlights clip: in HDR, with Clip chosen, for an SDR
-/// image or a gain-map image showing its SDR base, and until `analysis`,
-/// its statistics in `color`, has arrived. `peak_nits` is the display's, as
-/// for the gain map.
-pub fn sdr_look(
-    image: &DecodedImage,
-    color: &ColorDescription,
-    analysis: Option<&Analysis>,
-    viewing: &Viewing,
+/// An image as the window shows it: in which color, with how much of its
+/// gain map and, in SDR, with which look. What is drawn and what the pixel
+/// table reads both come from this, so they agree.
+pub struct Appearance<'a> {
+    pub image: &'a DecodedImage,
+    pub color: &'a ColorDescription,
+    viewing: Viewing,
     output: Output,
-    peak_nits: Option<f32>,
-) -> Option<SdrLook> {
-    let hdr_map = image.gain_map.as_ref().is_some_and(|map| {
-        map.params.base_is_sdr() && viewing.gain_map_weight(&map.params, peak_nits) > 0.0
-    });
-    let top_nits = sdr_look_top_nits(color, analysis, viewing);
-    viewing.sdr_look(output, color.transfer.is_hdr() || hdr_map, top_nits)
+    /// The image's gain map, and how much of it shows, 0 to 1.
+    gain: Option<(&'a GainMap, f32)>,
+    /// Theia's SDR look (FR-3.8), or `None` where highlights clip: in HDR,
+    /// with Clip chosen, for an SDR image or a gain-map image showing its
+    /// SDR base, and until the statistics have arrived.
+    look: Option<SdrLook>,
+}
+
+impl<'a> Appearance<'a> {
+    /// `image` in `color`, its own or what Show as forces on it. `analysis`
+    /// is its statistics in that color, once they have arrived. `peak_nits`
+    /// is the brightest the window can show.
+    pub fn new(
+        image: &'a DecodedImage,
+        color: &'a ColorDescription,
+        analysis: Option<&Analysis>,
+        viewing: &Viewing,
+        output: Output,
+        peak_nits: Option<f32>,
+    ) -> Self {
+        let gain = image
+            .gain_map
+            .as_ref()
+            .map(|map| (map, viewing.gain_map_weight(&map.params, peak_nits)));
+        let hdr_map = gain.is_some_and(|(map, weight)| map.params.base_is_sdr() && weight > 0.0);
+        let hdr = color.transfer.is_hdr() || hdr_map;
+        let top_nits = sdr_look_top_nits(color, analysis, viewing);
+        Self {
+            image,
+            color,
+            viewing: *viewing,
+            output,
+            gain,
+            look: viewing.sdr_look(output, hdr, top_nits),
+        }
+    }
+
+    /// What the shader draws it with, filling the target.
+    pub fn uniform(&self) -> ImageUniform {
+        let mut uniform = ImageUniform::new(self.color, &self.viewing, self.output);
+        if let Some((map, weight)) = self.gain {
+            uniform = uniform.with_gain_map(map, weight);
+        }
+        uniform.with_sdr_look(self.look.as_ref(), &self.viewing, self.output)
+    }
+
+    /// One pixel of it. A gain-map image's linear values are its HDR
+    /// rendition in full; on screen has as much of the map as the window
+    /// shows, and the SDR look.
+    pub fn pixel(&self, position: [u32; 2]) -> Option<PixelTable> {
+        let [x, y] = position;
+        let [r, g, b, _] = self.image.pixel(x, y)?;
+        let stored = [r, g, b];
+        let hdr = self.image.hdr_pixel_gain(x, y);
+        let shown = self
+            .gain
+            .and_then(|(_, weight)| self.image.pixel_gain(x, y, weight));
+        let screen = self.color.on_screen_with_gain(
+            stored,
+            shown,
+            &self.viewing,
+            self.output,
+            self.look.as_ref(),
+        );
+        Some(PixelTable {
+            position,
+            stored,
+            linear: self.color.linearize_with_gain(stored, hdr),
+            linear_nits: self
+                .color
+                .read_with_gain(stored, hdr, self.viewing.sdr_white_nits)
+                .nits,
+            screen,
+            screen_nits: scrgb_nits(screen),
+        })
+    }
 }
 
 /// Where the image's brightest 0.1% starts, in nits: where the SDR look
@@ -112,39 +180,6 @@ pub struct PixelTable {
 }
 
 impl PixelTable {
-    /// One pixel of `image`. A gain-map image's linear values are its HDR
-    /// rendition in full; on screen has as much of the map as the window
-    /// shows, on a display peaking at `peak_nits`, and the image's SDR
-    /// look, from [`sdr_look`].
-    pub fn read(
-        image: &DecodedImage,
-        color: &ColorDescription,
-        viewing: &Viewing,
-        output: Output,
-        peak_nits: Option<f32>,
-        look: Option<&SdrLook>,
-        position: [u32; 2],
-    ) -> Option<Self> {
-        let [x, y] = position;
-        let [r, g, b, _] = image.pixel(x, y)?;
-        let stored = [r, g, b];
-        let hdr = image.hdr_pixel_gain(x, y);
-        let shown = image.gain_map.as_ref().and_then(|map| {
-            image.pixel_gain(x, y, viewing.gain_map_weight(&map.params, peak_nits))
-        });
-        let screen = color.on_screen_with_gain(stored, shown, viewing, output, look);
-        Some(Self {
-            position,
-            stored,
-            linear: color.linearize_with_gain(stored, hdr),
-            linear_nits: color
-                .read_with_gain(stored, hdr, viewing.sdr_white_nits)
-                .nits,
-            screen,
-            screen_nits: scrgb_nits(screen),
-        })
-    }
-
     /// The swatch color for a UI drawn at `ui_white_nits`: HDR values clip
     /// to white.
     pub fn swatch(&self, ui_white_nits: f32) -> [f32; 3] {
@@ -308,18 +343,13 @@ pub fn stored_values(image: &DecodedImage, stored: [f32; 3]) -> [String; 3] {
 }
 
 /// The note under the pixel table: what the linear row's numbers mean and
-/// what the screen row includes. `gain` is the image's gain map and how
-/// much of it the screen shows.
-pub fn pixel_note(
-    color: &ColorDescription,
-    viewing: &Viewing,
-    output: Output,
-    gain: Option<(&GainMapParams, f32)>,
-) -> String {
+/// what the screen row includes.
+pub fn pixel_note(shown: &Appearance<'_>) -> String {
+    let color = shown.color;
     let primaries = primaries_name(color.display_primaries());
-    let picture = match gain {
+    let picture = match shown.gain {
         None => ".",
-        Some((params, _)) if params.base_is_sdr() => {
+        Some((map, _)) if map.params.base_is_sdr() => {
             ": the full HDR picture, with the whole gain map. Base is the SDR image as stored."
         }
         Some(_) => ": the HDR picture, as Base stores it. The gain map turns it into an SDR one.",
@@ -346,12 +376,12 @@ pub fn pixel_note(
         }
         ColorOrigin::Override => note.push_str(" Read as you chose in Show as."),
     }
-    let after = match (output, viewing.sdr_preview) {
+    let after = match (shown.output, shown.viewing.sdr_preview) {
         (Output::Sdr, _) => "as the SDR output shows it, up to SDR white",
         (Output::ScRgb, true) => "after exposure and SDR preview",
         (Output::ScRgb, false) => "after exposure",
     };
-    match gain {
+    match shown.gain {
         None => note.push_str(&format!(" On screen is scRGB {after}.")),
         Some((_, weight)) => {
             let share = if weight <= 0.0 {
@@ -667,7 +697,8 @@ pub fn capitalized(text: &str) -> String {
 mod tests {
     use std::path::PathBuf;
 
-    use theia_codecs::{GainMap, GainMapMetadata, SourceFormat, SourceInfo};
+    use theia_codecs::{GainMapMetadata, SourceFormat, SourceInfo};
+    use theia_core::color::GainMapParams;
 
     use super::*;
 
@@ -743,8 +774,8 @@ mod tests {
             exposure_stops: 1.0,
             ..Viewing::default()
         };
-        let table =
-            PixelTable::read(&image, &color, &viewing, Output::ScRgb, None, None, [0, 0]).unwrap();
+        let shown = Appearance::new(&image, &color, None, &viewing, Output::ScRgb, None);
+        let table = shown.pixel([0, 0]).unwrap();
         assert!(table.linear.iter().all(|v| (v - 12.5).abs() < 0.02));
         assert!((table.linear_nits - 1000.0).abs() < 1.0);
         assert!(table.screen.iter().all(|v| (v - 25.0).abs() < 0.04));
@@ -762,9 +793,7 @@ mod tests {
                 .iter()
                 .all(|nits| (nits - 1000.0).abs() < 2.0)
         );
-        assert!(
-            PixelTable::read(&image, &color, &viewing, Output::ScRgb, None, None, [1, 0]).is_none()
-        );
+        assert!(shown.pixel([1, 0]).is_none());
     }
 
     #[test]
@@ -798,16 +827,27 @@ mod tests {
 
     #[test]
     fn notes_say_what_the_numbers_mean() {
+        let note = |color: ColorDescription, output| {
+            let image = image(Samples::U8(vec![255; 4]), color);
+            let viewing = Viewing::default();
+            pixel_note(&Appearance::new(
+                &image,
+                &image.color,
+                None,
+                &viewing,
+                output,
+                None,
+            ))
+        };
         let pq = ColorDescription::new(Primaries::REC2020, Transfer::Pq, ColorOrigin::Embedded);
-        let viewing = Viewing::default();
         assert_eq!(
-            pixel_note(&pq, &viewing, Output::ScRgb, None),
+            note(pq, Output::ScRgb),
             "Linear in Rec.2020 primaries, 1.0 = 80 nits. PQ is absolute: the nits come from \
              the file. On screen is scRGB after exposure."
         );
         let assumed = ColorDescription::srgb(ColorOrigin::FormatDefault);
         assert_eq!(
-            pixel_note(&assumed, &viewing, Output::Sdr, None),
+            note(assumed, Output::Sdr),
             "Linear in sRGB primaries, 1.0 = SDR white. The file has no color tags, so sRGB is \
              assumed. On screen is scRGB as the SDR output shows it, up to SDR white."
         );
@@ -837,17 +877,20 @@ mod tests {
         image
     }
 
-    /// Linear is the full HDR picture; on screen is what the display shows.
-    /// A 406-nit display at SDR white 203 has 1 of the 2 stops: half the map.
+    /// Linear is the full HDR picture; on screen is what the display shows,
+    /// with as much of the map as the image is drawn with. A 406-nit
+    /// display at SDR white 203 has 1 of the 2 stops: half the map.
     #[test]
     fn gain_map_pixel_reads_the_full_picture() {
         let image = gain_map_white();
-        let color = image.color.clone();
         let viewing = Viewing::default();
-        let read = |viewing: &Viewing, peak| {
-            PixelTable::read(&image, &color, viewing, Output::ScRgb, peak, None, [0, 0]).unwrap()
+        let read = |viewing: &Viewing, drawn: f32| {
+            let peak = Some(406.0);
+            let shown = Appearance::new(&image, &image.color, None, viewing, Output::ScRgb, peak);
+            assert!((shown.uniform().gain_weight - drawn).abs() < 1.0e-6);
+            shown.pixel([0, 0]).unwrap()
         };
-        let table = read(&viewing, Some(406.0));
+        let table = read(&viewing, 0.5);
         assert!(table.linear.iter().all(|v| (v - 4.0).abs() < 1.0e-4));
         assert!((table.linear_nits - 812.0).abs() < 0.5);
         assert!((table.screen_nits - 406.0).abs() < 0.5);
@@ -855,12 +898,12 @@ mod tests {
             full_gain_map: true,
             ..viewing
         };
-        assert!((read(&full, Some(406.0)).screen_nits - 812.0).abs() < 0.5);
+        assert!((read(&full, 1.0).screen_nits - 812.0).abs() < 0.5);
         let preview = Viewing {
             sdr_preview: true,
             ..viewing
         };
-        let table = read(&preview, Some(406.0));
+        let table = read(&preview, 0.0);
         assert!((table.linear_nits - 812.0).abs() < 0.5);
         assert!((table.screen_nits - 203.0).abs() < 0.5);
         assert_eq!(stored_label(&image), "Base");
@@ -879,14 +922,17 @@ mod tests {
             ..Viewing::default()
         };
         let look = |image: &DecodedImage, viewing: &Viewing, analysis| {
-            sdr_look(
+            let shown = Appearance::new(
                 image,
                 &image.color,
                 analysis,
                 viewing,
                 Output::ScRgb,
                 Some(1000.0),
-            )
+            );
+            let drawn = shown.uniform().sdr_look[0];
+            assert_eq!(drawn, shown.look.map_or(0.0, |look| look.peak()));
+            shown.look
         };
         // 10,000 nits is capped at 800: white is 800 / 203 SDR whites.
         let shown = look(&hdr, &preview, Some(&analysis)).expect("an HDR image in SDR preview");
@@ -1098,20 +1144,28 @@ mod tests {
     #[test]
     fn gain_map_note_says_what_linear_holds() {
         let image = gain_map_white();
-        let params = &image.gain_map.as_ref().unwrap().params;
         let viewing = Viewing::default();
+        let note = |output, peak| {
+            let peak = Some(peak);
+            pixel_note(&Appearance::new(
+                &image,
+                &image.color,
+                None,
+                &viewing,
+                output,
+                peak,
+            ))
+        };
         assert_eq!(
-            pixel_note(&image.color, &viewing, Output::ScRgb, Some((params, 0.5))),
+            note(Output::ScRgb, 406.0),
             "Linear in sRGB primaries, 1.0 = SDR white: the full HDR picture, with the whole \
              gain map. Base is the SDR image as stored. On screen is scRGB with 50% of the \
              gain map, after exposure."
         );
-        assert!(
-            pixel_note(&image.color, &viewing, Output::Sdr, Some((params, 0.0))).ends_with(
-                "On screen is scRGB with none of the gain map, as the SDR output \
+        assert!(note(Output::Sdr, 203.0).ends_with(
+            "On screen is scRGB with none of the gain map, as the SDR output \
                             shows it, up to SDR white."
-            )
-        );
+        ));
     }
 
     #[test]

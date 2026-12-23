@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use theia_codecs::Analysis;
-use theia_core::color::{ColorDescription, Output};
+use theia_core::color::Output;
 
 use crate::launch::Launch;
 use crate::library::Library;
@@ -232,16 +232,6 @@ impl<'a> Frame<'a> {
             remembered: Box::leak(Box::default()),
             cli: "theia-cli",
             about: Box::leak(Box::new(crate::about::About::test())),
-        }
-    }
-}
-
-impl Frame<'_> {
-    /// The current image's color, or what Show as forces on it.
-    pub fn active_color(&self, loaded: &LoadedImage) -> ColorDescription {
-        match self.session.show_as {
-            Some(preset) => preset.apply_to(&loaded.image.color),
-            None => loaded.image.color.clone(),
         }
     }
 }

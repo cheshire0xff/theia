@@ -13,7 +13,7 @@ use super::{Action, Current, Frame, Stats, compare::count_text};
 use crate::compare::{Comparison, MAX_CANDIDATES, MAX_IMAGES, letter, name_end};
 use crate::folder;
 use crate::icons::Icon;
-use crate::inspect::{self, PixelTable};
+use crate::inspect::{self, Appearance};
 use crate::loader::LoadedImage;
 use crate::session::CompareTab;
 use crate::theme::{self, Accent, tone};
@@ -116,30 +116,20 @@ fn inspect_tab(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison) 
         });
         return;
     };
+    let shown = Appearance::new(
+        &loaded.image,
+        &loaded.image.color,
+        stats.ready(),
+        &frame.session.viewing,
+        frame.output,
+        frame.peak_nits,
+    );
     // The picked image's pixel, as stems on its histogram.
     let table = rows
         .iter()
         .find(|row| row.index == picked)
         .and_then(|row| row.at)
-        .and_then(|at| {
-            let look = inspect::sdr_look(
-                &loaded.image,
-                &loaded.image.color,
-                stats.ready(),
-                &frame.session.viewing,
-                frame.output,
-                frame.peak_nits,
-            );
-            PixelTable::read(
-                &loaded.image,
-                &loaded.image.color,
-                &frame.session.viewing,
-                frame.output,
-                frame.peak_nits,
-                look.as_ref(),
-                at,
-            )
-        });
+        .and_then(|at| shown.pixel(at));
     details::histogram_section(ui, frame, stats, table, Some(letter(picked)));
     details::statistics_section(ui, frame, stats, loaded, Some(letter(picked)));
 }

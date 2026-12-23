@@ -129,7 +129,9 @@ Luminance scaling depends on the kind of content:
 `theia-core` holds the CPU reference for every step. The WGSL shader mirrors
 it, and tests check that both give the same results on sample pixels. The
 pixel inspector calls the CPU functions directly, so the values it reports and
-the pixels on screen cannot disagree about what an image means.
+the pixels on screen cannot disagree about what an image means. The color an
+image shows in, how much of its gain map and its SDR look are worked out once
+for both, by `Appearance` in the GUI's `inspect.rs`.
 
 ## Viewer
 
@@ -282,9 +284,10 @@ Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
 
 The viewer renders with `wgpu`. One image pass draws each visible image; in
 the compare view each pane's pass is clipped by a scissor rectangle, and the
-split clips its two at the divider. The uniform buffer shared by Rust and
-WGSL must keep identical layouts on both sides, and a test checks its size
-and offsets.
+split clips its two at the divider. The views only say where images go, and
+`draw.rs` says how each is drawn there, for the window and for the headless
+screenshots alike. The uniform buffer shared by Rust and WGSL must keep
+identical layouts on both sides, and a test checks its size and offsets.
 
 The images and the UI are drawn into two offscreen textures, and a last
 pass composites them onto the surface:
