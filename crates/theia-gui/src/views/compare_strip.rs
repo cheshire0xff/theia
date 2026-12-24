@@ -1,8 +1,8 @@
 //! Compare's strip (docs/design/README.md, The Strip): the comparison's
-//! images as a film that stays still, with + after them, and the layouts,
-//! Flip and Difference at the row's left end. While Difference is on, the
-//! copies show their maps, and the row says what the colors mean. strip.rs
-//! has the row and how it folds.
+//! images as a film that stays still, with + after them, and at the row's
+//! left end the layouts, Flip and Difference, over the line of the sets
+//! (sets.rs). While Difference is on, the copies show their maps, and the
+//! row says what the colors mean. strip.rs has the row and how it folds.
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -12,24 +12,27 @@ use egui::{
     Vec2, pos2, vec2,
 };
 
-use super::compare::{layout_choice, layouts_width, show_adding};
+use super::compare::{layout_choice, show_adding};
 use super::difference::{self, InStrip};
+use super::sets::{self, Ask};
 use super::strip::{
-    self, AFTER_FILM, CAPTION_MIDDLE, Cell, Clicked, ENDS, FLOOR, Film, GAP, SMALL, Strip, Tag,
+    self, AFTER_FILM, CAPTION_MIDDLE, Cell, Clicked, ENDS, FLOOR, Film, GAP, LINE_HEIGHT, LINES,
+    LINES_LEFT, SMALL, Strip, Tag,
 };
 use super::{Frame, top_bar};
 use crate::compare::{Comparison, Layout, MAX_CANDIDATES, letter};
 use crate::difference::Couple;
 use crate::icons::Icon;
 use crate::theme::{Accent, tone};
-use crate::widgets::{self, OUTLINED_HEIGHT};
+use crate::widgets;
 
-/// Where the layouts start.
-const TOOLS_LEFT: f32 = 14.0;
-/// In a narrow window Difference is under them: how high each is then, and
-/// between the two.
-const LOW_TOOL: f32 = 30.0;
-const LOW_TOOLS_GAP: f32 = 4.0;
+/// Where the film starts, and in a narrow window, whose Difference is short.
+pub(super) const FILM: [f32; 2] = [strip::FILM[0], 250.0];
+/// The layouts and Difference are over the line of the sets: where they
+/// start, how high they are, and between the two.
+const TOOLS_TOP: f32 = 4.0;
+const TOOL: f32 = 30.0;
+const UNDER_TOOLS: f32 = 4.0;
 /// How bright the previews off the screen are, and the maps, whose colors
 /// have to be told apart; and their letters' discs.
 const OFF_SCREEN: f32 = 0.5;
@@ -241,13 +244,14 @@ pub fn show(strip: &Strip, ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut 
     frame.thumb_draws.extend(shown.draws);
     frame.thumbs_wanted.extend(shown.wanted);
     let mut folds = shown.clicked == Some(Clicked::Line);
+    let mut asked = None;
     if let Some(Clicked::Preview(index)) = shown.clicked
         && let Some(click) = Click::on(comparison, index)
     {
         click.act(comparison, index);
     }
     if let Some(mut row) = strip.row(ui) {
-        tools(&mut row, frame, comparison);
+        asked = tools(&mut row, frame, comparison);
         let mut end = shown.end;
         if !comparison.is_full() {
             if add_button(&mut row, frame.accent, end + GAP) {
@@ -267,32 +271,31 @@ pub fn show(strip: &Strip, ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut 
         *open = !*open;
         ui.ctx().request_repaint();
     }
+    if let Some(asked) = asked {
+        asked.act(frame, comparison);
+    }
 }
 
-/// The layouts and Flip, then Difference, in the middle of the row's height.
-/// In a narrow window, where the film starts sooner, Difference is under
-/// them, as wide as they are.
-fn tools(row: &mut Ui, frame: &Frame<'_>, comparison: &mut Comparison) {
-    let accent = frame.accent;
-    let at = row.max_rect().min + vec2(TOOLS_LEFT, 0.0);
-    let area = Rect::from_min_size(at, vec2(row.available_width(), strip::HEIGHT));
-    let builder = UiBuilder::new().id_salt("tools");
-    if top_bar::is_narrow(row.ctx()) {
-        let around = (strip::HEIGHT - 2.0 * LOW_TOOL - LOW_TOOLS_GAP) / 2.0;
-        let builder = builder.max_rect(area.shrink2(vec2(0.0, around)));
-        let mut tools = row.new_child(builder.layout(EguiLayout::top_down(Align::Min)));
-        tools.spacing_mut().item_spacing.y = LOW_TOOLS_GAP;
-        layout_choice(&mut tools, accent, LOW_TOOL, comparison);
-        let size = vec2(layouts_width(), LOW_TOOL);
-        difference::button(&mut tools, frame, comparison, false, size);
+/// The layouts and Flip, then Difference, and under them the line of the
+/// sets. Returns what is asked of those.
+fn tools(row: &mut Ui, frame: &Frame<'_>, comparison: &mut Comparison) -> Option<Ask> {
+    let narrow = top_bar::is_narrow(row.ctx());
+    let width = if narrow {
+        FILM[1] - 2.0 * LINES_LEFT
     } else {
-        let builder = builder.max_rect(area);
-        let mut tools = row.new_child(builder.layout(EguiLayout::left_to_right(Align::Center)));
-        tools.spacing_mut().item_spacing.x = top_bar::GAP;
-        layout_choice(&mut tools, accent, OUTLINED_HEIGHT, comparison);
-        let size = vec2(difference::button_width(&tools, false), OUTLINED_HEIGHT);
-        difference::button(&mut tools, frame, comparison, false, size);
-    }
+        LINES[0]
+    };
+    let at = row.max_rect().min + vec2(LINES_LEFT, TOOLS_TOP);
+    let over = Rect::from_min_size(at, vec2(width, TOOL));
+    let builder = UiBuilder::new().id_salt("tools").max_rect(over);
+    let mut tools = row.new_child(builder.layout(EguiLayout::left_to_right(Align::Center)));
+    tools.spacing_mut().item_spacing.x = top_bar::GAP;
+    layout_choice(&mut tools, frame.accent, TOOL, comparison);
+    let size = vec2(difference::button_width(&tools, narrow), TOOL);
+    difference::button(&mut tools, frame, comparison, narrow, size);
+    let under = over.left_bottom() + vec2(0.0, UNDER_TOOLS);
+    let line = Rect::from_min_size(under, vec2(width, LINE_HEIGHT));
+    sets::line(row, line, frame, comparison)
 }
 
 /// +, which adds an image, `left` in the window, as high as a preview and
@@ -402,7 +405,7 @@ mod tests {
         assert!(!drawn.shows("4 of 5 images"));
         assert_eq!(drawn.wanted, LAKES[..5]);
         // The layouts are in the row: Side by side is the second.
-        window.click(pos2(14.0 + 2.0 + 38.0 + 2.0 + 19.0, 92.0));
+        window.click(pos2(16.0 + 2.0 + 38.0 + 2.0 + 19.0, 75.0));
         assert_eq!(comparison(&mut window).layout, Some(Layout::Side));
     }
 
@@ -492,12 +495,12 @@ mod tests {
             for width in [720.0, 929.0, 930.0, 1152.0, 1440.0, 2560.0] {
                 window.size.x = width;
                 let drawn = window.settle();
-                let (from, to) = (if width < 930.0 { 184.0 } else { 296.0 }, width - 60.0);
+                let (from, to) = (if width < 930.0 { 250.0 } else { 296.0 }, width - 60.0);
                 let mut before = from;
                 for name in &long[..count] {
                     let (rect, _) = drawn.preview(name);
                     let state = format!("{name} of {count} at {width}: {rect:?}");
-                    assert!(rect.left() > before && rect.width() >= 45.0, "{state}");
+                    assert!(rect.left() > before && rect.width() >= 40.0, "{state}");
                     before = rect.right();
                 }
                 if count == 8 {

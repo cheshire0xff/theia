@@ -513,9 +513,30 @@ pub fn slider(
 /// Accent text for secondary actions, such as Reset and Copy path, with an
 /// optional 16 px icon before it.
 pub fn text_button(ui: &mut Ui, accent: Accent, label: &str, icon: Option<Icon>) -> Response {
-    let galley =
-        ui.painter()
-            .layout_no_wrap(label.to_owned(), theme::text(theme::BODY), accent.color);
+    text_button_in_font(ui, accent, label, icon, theme::text(theme::BODY))
+}
+
+/// A [`text_button`] that stands out among others, such as the library's
+/// Compare 27 sets.
+pub fn strong_text_button(
+    ui: &mut Ui,
+    accent: Accent,
+    label: &str,
+    icon: Option<Icon>,
+) -> Response {
+    text_button_in_font(ui, accent, label, icon, theme::strong(theme::BODY))
+}
+
+fn text_button_in_font(
+    ui: &mut Ui,
+    accent: Accent,
+    label: &str,
+    icon: Option<Icon>,
+    font: FontId,
+) -> Response {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, accent.color);
     let icon_width = if icon.is_some() { 24.0 } else { 0.0 };
     let size = vec2(icon_width + galley.size().x, galley.size().y.max(20.0));
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());

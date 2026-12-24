@@ -8,6 +8,7 @@ use theia_core::color::{ProfilePreset, Viewing};
 use crate::compare::{Comparison, letter};
 use crate::folder;
 use crate::library::{Listing, Place};
+use crate::sets::Sets;
 use crate::versions::Versions;
 use crate::viewport::{Area, Viewport};
 
@@ -134,8 +135,11 @@ pub struct Session {
     pub peak_override: Option<f32>,
     /// The marked images: marking adds an image to the comparison, and
     /// unmarking takes it out. They stay while stepping and when the folder
-    /// changes.
+    /// changes. While Compare shows a set, its images are here and the marks
+    /// wait in `sets`.
     pub comparison: Option<Comparison>,
+    /// The sets of the folder at hand (sets.rs).
+    pub sets: Sets,
     /// The compare view keeps its own details, open or not, and tab.
     pub compare_details_open: bool,
     pub compare_tab: CompareTab,
@@ -195,6 +199,7 @@ impl Session {
             histogram_log: false,
             peak_override: None,
             comparison: None,
+            sets: Sets::default(),
             compare_details_open: false,
             compare_tab: CompareTab::Inspect,
             compare_adding: false,
@@ -274,12 +279,19 @@ impl Session {
         self.find_versions();
     }
 
-    /// A file whose time isn't known yet, as right after an image is opened
-    /// from outside, goes last, and among such files the later name first.
-    fn find_versions(&mut self) {
+    /// For an image of a set, the set's images. Among the others, a file
+    /// whose time isn't known yet, as right after an image is opened from
+    /// outside, goes last, and among such files the later name first.
+    pub(crate) fn find_versions(&mut self) {
         let before = self.versions.take();
-        self.versions = Versions::find(&self.files, self.index, before.as_ref(), |path| {
-            self.written.get(path).copied().unwrap_or(0)
+        let (files, index, before) = (&self.files, self.index, before.as_ref());
+        let set = self.current().and_then(|image| self.sets.with(image));
+        let set = set.map(|at| &self.sets.here.sets[at].images);
+        let set = set.and_then(|images| Versions::of_set(files, index, images));
+        self.versions = set.or_else(|| {
+            Versions::find(files, index, before, |path| {
+                self.written.get(path).copied().unwrap_or(0)
+            })
         });
     }
 
@@ -324,6 +336,9 @@ impl Session {
     /// formats, which on its own is a version of its copy first.
     pub fn go_to_version(&mut self, index: usize) {
         if index < self.files.len() && index != self.index {
+            if let Some(at) = self.current().and_then(|image| self.sets.with(image)) {
+                self.sets.last = Some(self.sets.here.sets[at].kept.clone());
+            }
             self.index = index;
             self.show_as = None;
             self.find_versions();
@@ -331,9 +346,10 @@ impl Session {
     }
 
     /// The paths to keep decoded, most wanted first: in the compare view,
-    /// the images on screen, then the comparison's others; then the
-    /// current image, and for stepping, the next and the previous in the
-    /// folder and among its versions, the way stepped last first (FR-4.3).
+    /// the images on screen, then the comparison's others and, from set to
+    /// set, the next set's; then the current image, and for stepping, the
+    /// next and the previous in the folder and among its versions, the way
+    /// stepped last first (FR-4.3).
     pub fn wanted(&self) -> Vec<PathBuf> {
         let mut wanted = Vec::with_capacity(5);
         if self.page == Page::Compare
@@ -344,11 +360,12 @@ impl Session {
             for index in on_screen.iter().copied().chain(others) {
                 wanted.push(comparison.images[index].path.clone());
             }
+            let next = self.next_set(comparison).iter().map(|image| &*image.path);
             // Going back shows the image at once.
-            if let Some(current) = self.current()
-                && !wanted.iter().any(|path| path == current)
-            {
-                wanted.push(current.to_owned());
+            for path in next.chain(self.current()) {
+                if !wanted.iter().any(|wanted| wanted == path) {
+                    wanted.push(path.to_owned());
+                }
             }
             return wanted;
         }
@@ -466,14 +483,16 @@ impl Session {
             }
             self.find_versions();
         }
-        let marked: Vec<PathBuf> = self
-            .marks()
-            .into_iter()
-            .filter(|path| gone.iter().any(|gone| gone == path))
-            .map(Path::to_owned)
-            .collect();
-        for path in marked {
-            self.toggle_mark_of(&path);
+        for marks in std::iter::once(&mut self.comparison).chain(self.sets.marks_waiting()) {
+            let there = |comparison: &Comparison| {
+                let mut images = comparison.images.iter();
+                images.position(|entry| gone.contains(&entry.path))
+            };
+            while let Some(index) = marks.as_ref().and_then(there) {
+                if !marks.as_mut().is_some_and(|marks| marks.remove(index)) {
+                    *marks = None;
+                }
+            }
         }
         if self.comparison.is_none() && self.page == Page::Compare {
             self.leave_compare();
@@ -496,26 +515,12 @@ impl Session {
             }
             self.find_versions();
         }
-        let Some(comparison) = self.comparison.as_mut() else {
-            return;
-        };
-        if comparison.contains(to) {
-            if comparison.contains(from) {
-                self.toggle_mark_of(from);
-            }
-            return;
-        }
-        for entry in &mut comparison.images {
-            if entry.path == from {
-                to.clone_into(&mut entry.path);
-            }
-        }
-        if let Some(pair) = comparison.align_on_load.as_mut() {
-            for path in [&mut pair.0, &mut pair.1] {
-                if path == from {
-                    to.clone_into(path);
-                }
-            }
+        let waiting = self.sets.marks_waiting();
+        for comparison in std::iter::once(&mut self.comparison)
+            .chain(waiting)
+            .flatten()
+        {
+            comparison.moved(from, to);
         }
     }
 
@@ -585,27 +590,25 @@ impl Session {
 
     /// Compare an image with a tool's output: both marked and split side by
     /// side, the image as the original. Other marks stay in the comparison.
+    /// A set on screen closes, as it was: this isn't a change to it.
     /// When they differ in size by a whole multiple, such as an upscale, the
     /// smaller is scaled up to line them up once both have been read. Returns
     /// whether compare opened.
     pub fn compare_pair(&mut self, image: &Path, output: &Path) -> bool {
-        let marked = |session: &Self, path: &Path| {
-            session
-                .comparison
-                .as_ref()
-                .is_some_and(|comparison| comparison.contains(path))
-        };
+        let marks = self.sets.marks_waiting().map(|marks| &*marks);
+        let marks = marks.unwrap_or(&self.comparison).as_ref();
+        let is_marked = |path: &Path| marks.is_some_and(|marks| marks.contains(path));
+        let to_mark = [image, output].into_iter().filter(|path| !is_marked(path));
+        let to_mark: Vec<&Path> = to_mark.collect();
         // Room for both first, so a full comparison doesn't keep one of
         // them marked when the other doesn't fit.
-        let to_mark = [image, output]
-            .iter()
-            .filter(|path| !marked(self, path))
-            .count();
-        if self.mark_count() + to_mark > crate::compare::MAX_IMAGES {
+        let count = marks.map_or(0, |marks| marks.images.len());
+        if count + to_mark.len() > crate::compare::MAX_IMAGES {
             return false;
         }
-        for path in [image, output] {
-            if !marked(self, path) && !self.toggle_mark_of(path) {
+        self.close_set();
+        for path in to_mark {
+            if !self.toggle_mark_of(path) {
                 return false;
             }
         }
@@ -620,10 +623,11 @@ impl Session {
         true
     }
 
-    /// C: compare the marked images, or with nothing marked, mark the
-    /// current image and its partner and compare them. With one marked, the
-    /// current image is marked too, or the marked one's partner while it is
-    /// the current one. Returns whether the compare view opened.
+    /// C: compare the marked images, or with nothing marked, the set the
+    /// current image is in, or else mark it and its partner and compare them.
+    /// With one marked, the current image is marked too, or the marked one's
+    /// partner while it is the current one. Returns whether the compare view
+    /// opened.
     pub fn start_comparing(&mut self) -> bool {
         let current = self.current().map(Path::to_owned);
         let files = self.files.clone();
@@ -633,6 +637,10 @@ impl Session {
     /// C with `current` as the current image among `files`, such as the
     /// library's focus ring in its folder.
     pub fn compare_at(&mut self, current: Option<&Path>, files: &[PathBuf]) -> bool {
+        if let Some(at) = self.set_to_compare(current) {
+            self.open_set(at);
+            return true;
+        }
         let Ok(added) = self.to_mark(current, files) else {
             return false;
         };
@@ -655,7 +663,16 @@ impl Session {
     /// that Compare in the top bar is faint, with a tooltip saying what is
     /// missing, when a click would do nothing.
     pub fn compare_missing(&self, current: Option<&Path>, files: &[PathBuf]) -> Option<Missing> {
+        if self.set_to_compare(current).is_some() {
+            return None;
+        }
         self.to_mark(current, files).err()
+    }
+
+    /// The set C opens, with nothing marked.
+    fn set_to_compare(&self, current: Option<&Path>) -> Option<usize> {
+        let image = current.filter(|_| self.comparison.is_none())?;
+        self.sets.with(image)
     }
 
     /// [`Self::compare_missing`] for C in the image view.

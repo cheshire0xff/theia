@@ -1,18 +1,22 @@
 //! The versions of a shot (docs/design/README.md, The Strip): the files of
-//! the folder that show the same thing, matched by their names alone. ↑ and
-//! ↓ step through them in the image view.
+//! the folder that show the same thing, matched by their names alone, or the
+//! images of a set (sets.rs). ↑ and ↓ step through them in the image view.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
+use theia_sets::Image;
+
 use crate::folder::{self, natural_order};
 
-/// How names tell versions of a shot. The first that finds another file
-/// counts, in this order.
+/// How versions of a shot are told: by a set, or else by their names. The
+/// first that finds another file counts, in this order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Rule {
+    /// They are kept as a set, whatever their names.
+    Set,
     /// The same number at the start, then a letter, as a comparison set is
     /// named: `01a lake.jxr` and `01b lake.jpg`.
     Number,
@@ -24,11 +28,12 @@ pub enum Rule {
 }
 
 impl Rule {
-    const ALL: [Self; 3] = [Self::Number, Self::Name, Self::Ending];
+    const BY_NAME: [Self; 3] = [Self::Number, Self::Name, Self::Ending];
 
     /// The part of a name, without its extension, that versions share.
     fn shared(self, name: &str) -> Option<&str> {
         match self {
+            Self::Set => None,
             Self::Number => {
                 let (number, rest) = name.split_at(name.len() - without_number(name).len());
                 // One letter, not a word such as `2nd` or a code such as
@@ -56,6 +61,7 @@ impl Rule {
     fn caption(self, path: &Path) -> String {
         let name = name(path);
         let caption = match self {
+            Self::Set => &name,
             Self::Number => without_number(&name),
             Self::Name => return folder::format_label(path),
             Self::Ending => name.split_once('_').map_or("", |(start, _)| start),
@@ -72,7 +78,8 @@ impl Rule {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Versions {
     pub rule: Rule,
-    /// What their names share: "01", or "lake" of `run4_lake`.
+    /// What their names share: "01", or "lake" of `run4_lake`. For a set, all
+    /// their names, with a `/` between them, which no name has.
     pub shared: String,
     /// Their places among the folder's files, in the order ↑ and ↓ go
     /// through them, first to last.
@@ -98,7 +105,7 @@ impl Versions {
         let before = before
             .filter(|before| before.rule.shared(&image) == Some(before.shared.as_str()))
             .map(|before| before.rule);
-        let mut rules = before.into_iter().chain(Rule::ALL);
+        let mut rules = before.into_iter().chain(Rule::BY_NAME);
         let (rule, shared, mut found) = rules.find_map(|rule| {
             let shared = rule.shared(&image)?;
             let found: Vec<usize> = (0..files.len())
@@ -111,7 +118,7 @@ impl Versions {
                     let own = letter(&image);
                     found.iter().any(|&file| letter(&name(&files[file])) != own)
                 }
-                Rule::Name | Rule::Ending => found.len() > 1,
+                Rule::Set | Rule::Name | Rule::Ending => found.len() > 1,
             };
             others.then_some((rule, shared, found))
         })?;
@@ -119,6 +126,7 @@ impl Versions {
             natural_order(&folder::file_name(&files[a]), &folder::file_name(&files[b]))
         };
         match rule {
+            Rule::Set => {}
             // By letter.
             Rule::Number => found.sort_by(|&a, &b| by_name(a, b)),
             // As they are in the folder.
@@ -143,9 +151,30 @@ impl Versions {
         })
     }
 
+    /// The images of a set that `files[index]` is in, in the set's order, or
+    /// None when no other of them is among the files.
+    pub fn of_set(files: &[PathBuf], index: usize, set: &[Image]) -> Option<Self> {
+        let place = |image: &Image| files.iter().position(|file| *file == image.path);
+        let there = set.iter().filter_map(|image| Some((place(image)?, image)));
+        let (places, images): (Vec<usize>, Vec<&Image>) = there.unzip();
+        let caption = |image: &&Image| match image.label.as_str() {
+            "" => caption_beside(&image.path, images.iter().map(|other| &other.path)),
+            label => label.to_owned(),
+        };
+        let names = images.iter().map(|image| folder::file_name(&image.path));
+        (places.len() > 1).then_some(Self {
+            rule: Rule::Set,
+            shared: names.collect::<Vec<_>>().join("/"),
+            at: places.iter().position(|&file| file == index)?,
+            captions: images.iter().map(caption).collect(),
+            files: places,
+        })
+    }
+
     /// What the names share, in short, for the strip's line: "lake".
     pub fn label(&self) -> &str {
         match self.rule {
+            Rule::Set => "Set",
             Rule::Name => "Same name",
             Rule::Number | Rule::Ending => &self.shared,
         }
@@ -154,6 +183,7 @@ impl Versions {
     /// How the names match, for a tooltip: "names that end in “_lake”".
     pub fn how(&self) -> String {
         match self.rule {
+            Rule::Set => "a set of this folder".to_owned(),
             Rule::Number => format!("names that start with “{}”", self.shared),
             Rule::Name => "the same name in another format".to_owned(),
             Rule::Ending => format!("names that end in “_{}”", self.shared),

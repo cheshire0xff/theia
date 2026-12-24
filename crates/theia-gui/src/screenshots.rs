@@ -15,6 +15,7 @@ use theia_codecs::{
 };
 use theia_core::color::{ColorDescription, ColorOrigin, Output, SdrHighlights, Viewing};
 use theia_render_wgpu::gfx::swapchain::SurfaceMode;
+use theia_sets::{Image, Set};
 
 use crate::about::{About, Build, Graphics, Reporter};
 use crate::compare::Layout;
@@ -26,6 +27,7 @@ use crate::loader::{LoadedImage, decode};
 use crate::recycle::{Notice, Problem};
 use crate::runs::{End, RunView};
 use crate::session::{CompareTab, DetailsTab, Page, Session, SettingsTab};
+use crate::sets::{FolderSets, SetHere};
 use crate::theme::{self, Accent};
 use crate::thumbs::{Entry, Facts, entry_of, is_hdr_file};
 use crate::tools::{self, ToolsFile};
@@ -1547,6 +1549,152 @@ fn folder_file(renders: &[PathBuf], run: u32) -> PathBuf {
     let name = format!("run{run}_lake.png");
     let render = renders.iter().find(|path| path.ends_with(&name));
     render.expect("a render").clone()
+}
+
+/// Sets (FR-6.5): Compare's line, saved and not, its labels, the library's
+/// button and the image view's line.
+#[test]
+#[ignore = "writes screenshots for checking the layout by eye"]
+fn sets_screenshots() {
+    let folder = PathBuf::from(r"D:\Captures\Where Winds Meet");
+    let times = [
+        "00.07.07.12",
+        "00.07.12.40",
+        "00.10.33.08",
+        "00.10.41.77",
+        "00.10.52.31",
+        "23.47.24.66",
+        "23.47.30.05",
+    ];
+    let captures = times.map(|time| {
+        let name = format!("Where Winds Meet Screenshot 2026.12.20 - {time}.avif");
+        folder.join(name)
+    });
+    let pictures = captures.iter().zip(TINTS.iter().cycle());
+    let pictures =
+        pictures.map(|(path, tint)| picture(&path.to_string_lossy(), [1920, 1080], *tint));
+    let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/screenshots");
+    let Some(mut shooter) = Shooter::with(pictures.collect(), target) else {
+        eprintln!("no GPU adapter: no screenshots");
+        return;
+    };
+    shooter.display = (Output::ScRgb, Some(993.5));
+    let set = |images: &[(usize, &str)]| {
+        let images = images.iter().map(|(index, label)| Image {
+            path: captures[*index].clone(),
+            label: (*label).to_owned(),
+        });
+        let images: Vec<Image> = images.collect();
+        SetHere {
+            kept: Set {
+                images: images.clone(),
+            },
+            images,
+        }
+    };
+    let here = FolderSets {
+        folder: folder.clone(),
+        sets: vec![
+            set(&[(0, "DLSS 5 off"), (1, "DLSS 5 on")]),
+            set(&[(2, ""), (3, ""), (4, "")]),
+        ],
+        problem: None,
+        readable: true,
+    };
+    let session = |marked: &[usize]| {
+        let mut session = Session::new(Viewing::default());
+        session.view(Some(folder.clone()), captures.to_vec(), 0);
+        session.sets_read(here.clone());
+        for index in marked {
+            session.toggle_mark_of(&captures[*index]);
+        }
+        assert!(session.start_comparing());
+        session
+    };
+    let wide = [1440.0, 330.0];
+    let narrow = [720.0, 330.0];
+    let split = |session: &mut Session| {
+        session.comparison.as_mut().unwrap().layout = Some(Layout::Split);
+    };
+
+    let mut saved = session(&[]);
+    split(&mut saved);
+    let mut unsaved = session(&[5, 6]);
+    split(&mut unsaved);
+    for (name, session, at) in [
+        ("saved", &mut saved, [266.0, 108.0]),
+        ("unsaved", &mut unsaved, [140.0, 108.0]),
+    ] {
+        shooter.shoot(&format!("sets-{name}"), session, wide, 1.0, Vec::new());
+        let pointed = vec![hover(at[0], at[1]), Vec::new(), Vec::new()];
+        let name = |state: &str| format!("sets-{name}-{state}");
+        shooter.shoot(&name("pointed"), session, wide, 1.0, pointed);
+        shooter.shoot(&name("narrow"), session, narrow, 1.0, Vec::new());
+        shooter.shoot(&name("125"), session, [1152.0, 330.0], 1.25, Vec::new());
+        shooter.inter = true;
+        shooter.shoot(&name("inter"), session, wide, 1.0, Vec::new());
+        shooter.inter = false;
+        let sets = session.sets.here.clone();
+        session.sets_read(FolderSets {
+            problem: Some("theia-sets.toml can't be written: Access is denied".to_owned()),
+            ..sets.clone()
+        });
+        shooter.shoot(&name("problem"), session, wide, 1.0, Vec::new());
+        session.sets_read(sets);
+    }
+    saved.comparison.as_mut().unwrap().options = Some(1);
+    shooter.shoot("sets-label", &mut saved, [1440.0, 810.0], 1.0, Vec::new());
+
+    let mut image = session(&[]);
+    image.leave_compare();
+    image.settle_set(false);
+    shooter.shoot("sets-image", &mut image, wide, 1.0, Vec::new());
+    shooter.shoot("sets-image-narrow", &mut image, narrow, 1.0, Vec::new());
+
+    let place = Place::Folder(folder.clone());
+    let files = captures.iter().map(|path| ImageFile {
+        path: path.clone(),
+        size: 3_000_000,
+        modified: 0,
+    });
+    shooter.library = Library {
+        opened: vec![folder.clone()],
+        place: place.clone(),
+        listing: Some(Listing {
+            place,
+            folders: Vec::new(),
+            recent: Vec::new(),
+            images: files.collect(),
+            error: None,
+        }),
+        ..Library::default()
+    };
+    image.page = Page::Library;
+    for (name, size) in [
+        ("library", [1440.0, 400.0]),
+        ("library-narrow", [720.0, 400.0]),
+    ] {
+        shooter.shoot(&format!("sets-{name}"), &mut image, size, 1.0, Vec::new());
+    }
+    // A visit, whose Add to library follows.
+    shooter.library.opened.clear();
+    shooter.library.visits = vec![folder.clone()];
+    for (name, size) in [("visit", [1440.0, 400.0]), ("visit-narrow", [720.0, 400.0])] {
+        shooter.shoot(&format!("sets-{name}"), &mut image, size, 1.0, Vec::new());
+    }
+    image.sets_read(FolderSets {
+        sets: Vec::new(),
+        problem: Some("theia-sets.toml, line 3: unclosed array, expected `]`".to_owned()),
+        readable: false,
+        ..here.clone()
+    });
+    shooter.shoot(
+        "sets-unreadable",
+        &mut image,
+        [1440.0, 400.0],
+        1.0,
+        Vec::new(),
+    );
 }
 
 /// External tools: the ⋯ menu, the runs' notices, Settings and the

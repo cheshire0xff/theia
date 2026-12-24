@@ -14,6 +14,7 @@ mod histogram;
 mod image;
 mod library;
 mod recycle;
+mod sets;
 mod settings;
 mod strip;
 mod tools;
@@ -266,6 +267,7 @@ pub fn show(ui: &mut egui::Ui, frame: &mut Frame<'_>) {
     } else {
         Vec::new()
     };
+    frame.session.settle_set(frame.control_focused);
     shortcuts(ui.ctx(), frame);
     go_to::keys(ui.ctx(), frame);
     match frame.session.page {

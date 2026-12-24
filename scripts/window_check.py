@@ -41,13 +41,21 @@ KEYS = [
     "T",  # The tools menu.
     "1",  # Its first row: the SDR JPEG's dialog.
     "Escape",  # Closes the dialog.
-    "C",  # Compare.
+    "C",  # Compare, with the first set the picture is in.
+    "Down",  # The next set.
     "D",  # Difference.
     "Space",  # One picture at a time.
     "Escape",  # Both again.
     "Escape",  # The image view.
     "Escape",  # The library.
 ]
+# Two sets of the pictures, for Compare to go through.
+SETS = """
+[[set]]
+images = [{ file = "chart.png" }, { file = "other.png" }]
+[[set]]
+images = [{ file = "chart.png" }, { file = "chart.jpg" }]
+"""
 # Logged where there is no graphics card, as on CI.
 EXPECTED = ["DirectX 12 found no graphics card"]
 
@@ -56,7 +64,7 @@ class WindowsDesktop:
     """Finds Theia's window and sends it messages."""
 
     FOLDERS = ["APPDATA", "LOCALAPPDATA", "TEMP", "TMP"]
-    CODES = {"Right": 0x27, "Escape": 0x1B, "Space": 0x20}
+    CODES = {"Right": 0x27, "Down": 0x28, "Escape": 0x1B, "Space": 0x20}
 
     def __init__(self) -> None:
         self.user32 = ctypes.WinDLL("user32")
@@ -184,10 +192,11 @@ def main() -> None:
             os.environ[name] = os.path.join(folder, name)
             os.mkdir(os.environ[name], 0o700)
         os.environ["NO_COLOR"] = "1"
-        # Of one name, so they are versions of a shot and the strip shows.
-        pictures = [Path(folder, "chart.jpg"), Path(folder, "chart.png")]
+        pictures = [Path(folder, name) for name in ("chart.jpg", "chart.png", "other.png")]
         shutil.copyfile(ROOT / "test_assets/hdr-chart-ultrahdr.jpg", pictures[0])
         shutil.copyfile(ROOT / "test_assets/hdr-chart-pq.png", pictures[1])
+        shutil.copyfile(ROOT / "test_assets/hdr-chart-pq.png", pictures[2])
+        Path(folder, "theia-sets.toml").write_text(SETS, "utf-8")
         desktop = Desktop()
         log = Path(folder, "log.txt")
         with log.open("wb") as output:

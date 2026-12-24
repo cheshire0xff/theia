@@ -1,0 +1,10 @@
+[package]
+name = "theia-sets"
+version.workspace = true
+edition = "2024"
+publish = false
+
+[dependencies]
+# Reads theia-sets.toml, and changes a set in it without touching the rest,
+# such as another set's comment.
+toml_edit = { version = "0.25", default-features = false, features = ["display", "parse"] }

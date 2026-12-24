@@ -5,6 +5,7 @@ members = [
 	"crates/theia-render-wgpu",
 	"crates/theia-gui",
 	"crates/theia-plugins",
+	"crates/theia-sets",
 	"crates/theia-cli",
 ]
 resolver = "3"

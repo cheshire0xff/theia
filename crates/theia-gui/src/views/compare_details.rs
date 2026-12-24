@@ -603,7 +603,7 @@ fn add_controls(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison)
                 }
                 for path in addable {
                     if folder_row(ui, &path) {
-                        comparison.add(path);
+                        frame.session.sets.add(comparison, path);
                     }
                 }
             });

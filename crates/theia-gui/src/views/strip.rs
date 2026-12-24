@@ -42,12 +42,12 @@ const OPENING: f32 = 0.24;
 const SETTLING: f32 = 0.055;
 
 /// The lines at the left end: their width, and in a narrow window.
-const LINES: [f32; 2] = [264.0, 156.0];
-const LINE_HEIGHT: f32 = 28.0;
-const LINES_LEFT: f32 = 16.0;
+pub(super) const LINES: [f32; 2] = [264.0, 156.0];
+pub(super) const LINE_HEIGHT: f32 = 28.0;
+pub(super) const LINES_LEFT: f32 = 16.0;
 const LINES_TOP: f32 = 8.0;
-/// Where the film starts, and in a narrow window.
-const FILM: [f32; 2] = [296.0, 184.0];
+/// Where the image view's film starts, and in a narrow window.
+pub(super) const FILM: [f32; 2] = [296.0, 184.0];
 /// What the film leaves at the right: the fold button, and folded, only the
 /// bar's margin.
 pub(super) const AFTER_FILM: f32 = 60.0;
@@ -242,6 +242,9 @@ impl Film for ImageFilm<'_> {
     fn says(&self) -> String {
         let place = place(self.current + 1, self.count());
         match self.versions {
+            Some(versions) if versions.rule == Rule::Set => {
+                format!("The images of this set: {place}")
+            }
             Some(_) => format!("Versions of this shot: {place}"),
             None => format!("The images in {}: {place}", folder_name(self.session)),
         }
@@ -526,6 +529,8 @@ enum Act {
 /// The strip in one frame.
 pub struct Strip {
     window: Rect,
+    /// Where its film starts, and in a narrow window.
+    film: [f32; 2],
     /// Where the page tone goes, behind the bar and the row.
     background: ShapeIdx,
     /// Whether it is open, or on its way there.
@@ -538,8 +543,9 @@ pub struct Strip {
 
 impl Strip {
     /// Before the bar, which stands on the page tone painted here. Each view
-    /// has its own strip, by `name`, and keeps whether it `opens`.
-    pub fn new(ui: &Ui, name: &str, opens: bool) -> Self {
+    /// has its own strip, by `name`, says where its `film` starts and keeps
+    /// whether it `opens`.
+    pub fn new(ui: &Ui, name: &str, film: [f32; 2], opens: bool) -> Self {
         let ctx = ui.ctx();
         let (time, step) = ctx.input(|input| (input.time, input.predicted_dt));
         let to = f32::from(opens);
@@ -568,6 +574,7 @@ impl Strip {
         }
         Self {
             window: ui.max_rect(),
+            film,
             background: ui.painter().add(Shape::Noop),
             opens,
             open,
@@ -635,7 +642,7 @@ impl Strip {
 
     /// Where the film and the folded line start.
     fn film_left(&self, ctx: &egui::Context) -> f32 {
-        self.window.left() + FILM[usize::from(top_bar::is_narrow(ctx))]
+        self.window.left() + self.film[usize::from(top_bar::is_narrow(ctx))]
     }
 
     /// How much the texts and buttons show: only while the row has the room.
@@ -1014,36 +1021,52 @@ fn lines(row: &Ui, frame: &Frame<'_>) -> Option<Act> {
     let shows_folder = versions_shown(session).is_none();
     let path = folder_path(session).map(|path| path.display().to_string());
     let folder = Line {
-        icons: [Icon::Left, Icon::Right],
-        hints: ["Previous image (Left)", "Next image (Right)"],
+        arrows: Arrows {
+            icons: [Icon::Left, Icon::Right],
+            hints: ["Previous image (Left)", "Next image (Right)"],
+            lead: [true; 2],
+        },
         name: folder_name(session),
         place: place(session.index + 1, session.files.len()),
         hint: format!("The images in {}", path.as_deref().unwrap_or("this folder")),
         lit: shows_folder,
-        usable: true,
+        kept: 0.0,
     };
     let versions = match &session.versions {
         Some(versions) => Line {
-            icons: [Icon::Up, Icon::Down],
-            hints: match versions.rule {
-                Rule::Ending => ["Newer version (Up)", "Older version (Down)"],
-                Rule::Number | Rule::Name => ["Previous version (Up)", "Next version (Down)"],
+            arrows: Arrows {
+                icons: [Icon::Up, Icon::Down],
+                hints: match versions.rule {
+                    Rule::Set => [
+                        "Previous image of the set (Up)",
+                        "Next image of the set (Down)",
+                    ],
+                    Rule::Ending => ["Newer version (Up)", "Older version (Down)"],
+                    Rule::Number | Rule::Name => ["Previous version (Up)", "Next version (Down)"],
+                },
+                lead: [true; 2],
             },
             name: versions.label().to_owned(),
             place: place(versions.at + 1, versions.files.len()),
-            hint: format!("Versions of this shot: {}", versions.how()),
+            hint: match versions.rule {
+                Rule::Set => "The images of this set. C compares them".to_owned(),
+                _ => format!("Versions of this shot: {}", versions.how()),
+            },
             lit: !shows_folder,
-            usable: true,
+            kept: 0.0,
         },
         None => Line {
-            icons: [Icon::Up, Icon::Down],
-            hints: ["No other version"; 2],
+            arrows: Arrows {
+                icons: [Icon::Up, Icon::Down],
+                hints: ["No other version"; 2],
+                lead: [false; 2],
+            },
             name: "No other version".to_owned(),
             // Said in numbers where there is only room for them.
             place: if narrow { place(1, 1) } else { String::new() },
             hint: "No other file here shows the same thing, by its name".to_owned(),
             lit: false,
-            usable: false,
+            kept: 0.0,
         },
     };
 
@@ -1056,12 +1079,11 @@ fn lines(row: &Ui, frame: &Frame<'_>) -> Option<Act> {
         (folder, Act::Step as fn(isize) -> Act, true),
         (versions, Act::StepVersion, false),
     ] {
-        act = act.or(match line.show(row, rect, frame.accent, narrow) {
-            Some(Part::Back) => Some(step(-1)),
-            Some(Part::On) => Some(step(1)),
-            Some(Part::Name) => Some(Act::ShowFolder(is_folder)),
-            None => None,
-        });
+        let clicked = line.show(row, rect, frame.accent, narrow);
+        act = act.or(clicked.map(|part| match part {
+            Part::Arrow(by) => step(by),
+            Part::Name => Act::ShowFolder(is_folder),
+        }));
         rect = rect.translate(vec2(0.0, LINE_HEIGHT));
     }
     act
@@ -1209,80 +1231,105 @@ fn paint_tag(ui: &Ui, tag: &Tag, preview: Rect, big: f32) {
     ui.painter().galley(at, galley, color);
 }
 
-/// One of the lines at the left end: a way to step, what it goes through and
-/// the image's place there.
-struct Line {
-    icons: [Icon; 2],
-    hints: [&'static str; 2],
-    name: String,
-    place: String,
-    hint: String,
-    /// Whether the film shows it.
-    lit: bool,
-    usable: bool,
+/// The two arrows at a line's left end.
+pub(super) struct Arrows {
+    pub icons: [Icon; 2],
+    pub hints: [&'static str; 2],
+    /// Whether each leads anywhere.
+    pub lead: [bool; 2],
 }
 
-/// What of a [`Line`] was clicked.
-enum Part {
-    Back,
-    On,
-    Name,
-}
+impl Arrows {
+    /// The width of both.
+    pub const WIDTH: f32 = 2.0 * LINE_HEIGHT;
 
-impl Line {
-    fn show(&self, ui: &Ui, rect: Rect, accent: Accent, narrow: bool) -> Option<Part> {
+    /// Paint them in a `line`, in the accent when it is `lit`. Returns the
+    /// step a click asks for: -1 or 1.
+    pub fn show(&self, ui: &Ui, line: Rect, accent: Accent, lit: bool) -> Option<isize> {
         let id = ui.id().with(self.icons[0] as u8);
         let mut clicked = None;
-        let color = match (self.usable, self.lit) {
-            (false, _) => tone::MARK,
-            (_, true) => accent.color,
-            (_, false) => tone::MUTED,
-        };
-        if self.lit {
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(4), accent.fill);
-        }
-        let sense = |clicks| {
-            if clicks {
-                Sense::click()
-            } else {
-                Sense::hover()
-            }
-        };
-        let hovered = |response: &egui::Response, rect: Rect| {
-            let hovered = response.hovered() && response.sense.senses_click();
-            if hovered {
-                ui.painter()
-                    .rect_filled(rect, CornerRadius::same(4), tone::HOVER);
-            }
-            widgets::focus_ring(ui, response.has_focus(), rect.shrink(2.0), 4, accent);
-            hovered
-        };
-
-        let button = Vec2::splat(LINE_HEIGHT);
-        for (index, part) in [Part::Back, Part::On].into_iter().enumerate() {
-            let at = rect.min + vec2(index as f32 * button.x, 0.0);
-            let rect = Rect::from_min_size(at, button);
-            let response = ui.interact(rect, id.with(index), sense(self.usable));
-            let color = if hovered(&response, rect) && !self.lit {
-                tone::TEXT
-            } else {
-                color
+        for (index, by) in [-1, 1].into_iter().enumerate() {
+            let at = line.min + vec2(index as f32 * LINE_HEIGHT, 0.0);
+            let rect = Rect::from_min_size(at, Vec2::splat(LINE_HEIGHT));
+            let leads = self.lead[index];
+            let response = ui.interact(rect, id.with(index), click_or_hover(leads));
+            let color = match (leads, lit, pointed_at(ui, &response, rect, accent)) {
+                (false, ..) => tone::MARK,
+                (_, true, _) => accent.color,
+                (_, _, true) => tone::TEXT,
+                _ => tone::MUTED,
             };
             let icon = Rect::from_center_size(rect.center(), Vec2::splat(16.0));
             self.icons[index].paint(ui, icon, color);
             if response.on_hover_text(self.hints[index]).clicked() {
-                clicked = Some(part);
+                clicked = Some(by);
             }
         }
+        clicked
+    }
+}
 
-        let rect = rect.with_min_x(rect.left() + 2.0 * button.x);
-        let clicks = self.usable && !self.lit;
-        let mut response = ui.interact(rect, id.with("name"), sense(clicks));
-        let color = if hovered(&response, rect) {
-            tone::TEXT
-        } else {
-            color
+pub(super) fn click_or_hover(clicks: bool) -> Sense {
+    if clicks {
+        Sense::click()
+    } else {
+        Sense::hover()
+    }
+}
+
+/// The fill of a part of a line that is pointed at, if a click on it does
+/// something, and its focus ring. Returns whether it is.
+pub(super) fn pointed_at(ui: &Ui, response: &egui::Response, rect: Rect, accent: Accent) -> bool {
+    let hovered = response.hovered() && response.sense.senses_click();
+    if hovered {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(4), tone::HOVER);
+    }
+    widgets::focus_ring(ui, response.has_focus(), rect.shrink(2.0), 4, accent);
+    hovered
+}
+
+/// One of the lines at the left end: a way to step, what it goes through and
+/// the place there.
+pub(super) struct Line {
+    pub arrows: Arrows,
+    pub name: String,
+    pub place: String,
+    pub hint: String,
+    /// Whether the film shows it.
+    pub lit: bool,
+    /// The room kept at its right end for a control of its own.
+    pub kept: f32,
+}
+
+/// What of a [`Line`] was clicked.
+pub(super) enum Part {
+    /// An arrow, by the step it asks for: -1 or 1.
+    Arrow(isize),
+    Name,
+}
+
+impl Line {
+    pub fn show(&self, ui: &Ui, rect: Rect, accent: Accent, narrow: bool) -> Option<Part> {
+        if self.lit {
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(4), accent.fill);
+        }
+        let arrow = self.arrows.show(ui, rect, accent, self.lit);
+        let mut clicked = arrow.map(Part::Arrow);
+
+        let id = ui.id().with((self.arrows.icons[0] as u8, "name"));
+        let rect = rect
+            .with_min_x(rect.left() + Arrows::WIDTH)
+            .with_max_x(rect.right() - self.kept);
+        let leads = self.arrows.lead.contains(&true);
+        let clicks = leads && !self.lit;
+        let mut response = ui.interact(rect, id, click_or_hover(clicks));
+        let color = match (self.lit, leads, pointed_at(ui, &response, rect, accent)) {
+            (true, ..) => accent.color,
+            (_, false, _) => tone::MARK,
+            (_, _, true) => tone::TEXT,
+            _ => tone::MUTED,
         };
         // The place comes first, and the name takes what is left. A narrow
         // window has room for one of them.
@@ -1349,7 +1396,7 @@ pub(super) mod tests {
         pub texts: Vec<(String, Rect)>,
         pub thumbs: Vec<ThumbDraw>,
         pub wanted: Vec<String>,
-        /// Where the picture is, or Compare's first one.
+        /// Where the picture is, or Compare's first one. The library has none.
         pub image_area: Rect,
         /// Whether it asked for another frame right after.
         pub goes_on: bool,
@@ -1481,17 +1528,15 @@ pub(super) mod tests {
             });
             let comparison = self.session.comparison.as_ref();
             let area = area.or_else(|| comparison?.last_pane);
-            let area = area.expect("an image area");
             let next = &drawn.viewport_output[&egui::ViewportId::ROOT];
             Drawn {
                 goes_on: next.repaint_delay.is_zero(),
                 texts: texts.collect(),
                 thumbs,
                 wanted: wanted.iter().map(|path| folder::file_name(path)).collect(),
-                image_area: Rect::from_min_size(
-                    pos2(area.left, area.top),
-                    vec2(area.width, area.height),
-                ),
+                image_area: area.map_or(Rect::NOTHING, |area| {
+                    Rect::from_min_size(pos2(area.left, area.top), vec2(area.width, area.height))
+                }),
             }
         }
 

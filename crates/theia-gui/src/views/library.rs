@@ -15,6 +15,7 @@ use egui::{
 };
 
 use super::recycle;
+use super::sets::InLibrary;
 use super::tools::explorer_label;
 use super::top_bar::{self, Tab, Under};
 use super::{Action, Frame, Thumb, ThumbDraw, physical};
@@ -882,9 +883,9 @@ fn names_and_size(ui: &mut Ui, accent: Accent, library: &mut library::Library, h
 
 /// The path: at All folders, a house and "All folders"; in a folder, a
 /// house that goes to All folders, then each folder from the opened one,
-/// the last the place, leaving `reserve` of the row for what follows. In
-/// the narrowest window, or where the whole path doesn't fit, the folders
-/// between become "…".
+/// the last the place, and the button that opens its sets, leaving `reserve`
+/// of the row for what follows. In the narrowest window, or where the whole
+/// path doesn't fit, the folders between become "…".
 fn path_trail(ui: &mut Ui, frame: &mut Frame<'_>, reserve: f32) {
     let accent = frame.accent;
     // In a visit, Add to library follows the path; once pressed, "In the
@@ -900,9 +901,15 @@ fn path_trail(ui: &mut Ui, frame: &mut Frame<'_>, reserve: f32) {
             }
             None => 0.0,
         };
+    let narrow = ui.ctx().content_rect().width() < top_bar::NARROW;
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         ui.set_min_height(40.0);
+        let sets = InLibrary::of(frame, narrow);
+        let reserve = reserve
+            + sets
+                .as_ref()
+                .map_or(0.0, |sets| 8.0 + sets.width(ui) + 24.0);
         let trail = frame.library.trail();
         if trail.is_empty() {
             let (rect, _) = ui.allocate_exact_size(vec2(18.0, 40.0), Sense::hover());
@@ -952,7 +959,7 @@ fn path_trail(ui: &mut Ui, frame: &mut Frame<'_>, reserve: f32) {
                 step(name, &font)
             })
             .sum();
-        let collapse = ui.ctx().content_rect().width() < top_bar::NARROW || whole > room;
+        let collapse = narrow || whole > room;
         let mut skipped = false;
         for (index, (name, path)) in trail.iter().enumerate() {
             let between = index > 0 && index < last;
@@ -1000,6 +1007,13 @@ fn path_trail(ui: &mut Ui, frame: &mut Frame<'_>, reserve: f32) {
                 if response.clicked() {
                     frame.library.go(Place::Folder(path.clone()));
                 }
+            }
+        }
+        if let Some(sets) = sets {
+            ui.add_space(8.0);
+            sets.show(ui, frame);
+            if keep.is_some() {
+                ui.add_space(8.0);
             }
         }
         match keep {

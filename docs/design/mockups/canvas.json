@@ -890,6 +890,14 @@
       "w": 1552,
       "x": 10640,
       "y": 27390
+    },
+    "Sets.dc.html": {
+      "h": 892,
+      "is_interactive": true,
+      "title": "Sets: Save as set and a saved set in Compare’s row, the set in the image view’s, the library’s button, and the file with the command that writes it",
+      "w": 1440,
+      "x": 0,
+      "y": 28790
     }
   },
   "createdOnFiles": {
@@ -1006,6 +1014,13 @@
       "text": "The strip, approved on 2026-12-23: a second row under the top bar of the image and compare views, which folds into a line",
       "kind": "title1",
       "maxW": 12192
+    },
+    "sets": {
+      "x": 0,
+      "y": 28490,
+      "text": "Sets, approved on 2026-12-24: images kept together, which Compare goes through",
+      "kind": "title1",
+      "maxW": 10560
     }
   },
   "order": [
@@ -1111,7 +1126,8 @@
     "StripViews.dc.html",
     "StripShows.dc.html",
     "StripLine.dc.html",
-    "StripNarrow.dc.html"
+    "StripNarrow.dc.html",
+    "Sets.dc.html"
   ],
   "pages": [],
   "title": "Theia UI mockups"
