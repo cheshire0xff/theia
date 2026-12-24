@@ -13,6 +13,7 @@ use egui::{
 
 use super::controls::{self, SwitchSize};
 use super::difference::{self, Readouts};
+use super::sets::Ask;
 use super::strip::Strip;
 use super::tools::explorer_label;
 use super::top_bar::{self, BUTTON, Bar, GAP as BAR_GAP, Tab, Under};
@@ -50,7 +51,12 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
     keys(ui.ctx(), frame, &mut comparison);
     // Full screen has neither the bar nor the strip.
     let strip = (!frame.fullscreen).then(|| {
-        let strip = Strip::new(ui, "compare", frame.library.compare_strip_open);
+        let strip = Strip::new(
+            ui,
+            "compare",
+            compare_strip::FILM,
+            frame.library.compare_strip_open,
+        );
         top_bar(ui, frame, &mut comparison);
         strip.make_room(ui);
         strip
@@ -78,12 +84,14 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
         compare_strip::show(&strip, ui, frame, &mut comparison);
     }
     if let (Some(index), Some(anchor)) = (comparison.options, anchor) {
+        let saved = frame.session.saved_at(&comparison).is_some();
         options_box(
             ui.ctx(),
             frame.accent,
             &mut frame.actions,
             &mut comparison,
             index,
+            saved,
             anchor,
         );
     }
@@ -100,6 +108,10 @@ fn keys(ctx: &Context, frame: &mut Frame<'_>, comparison: &mut Comparison) {
         return;
     }
     let back_button = ctx.input(|input| input.pointer.button_pressed(PointerButton::Extra1));
+    // Also from the label field, whose label it keeps.
+    if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::S)) {
+        Ask::Save.act(frame, comparison);
+    }
     // While a control has keyboard focus, such as the label field, the
     // keys are its own.
     if frame.control_focused || ctx.egui_wants_keyboard_input() {
@@ -115,6 +127,15 @@ fn keys(ctx: &Context, frame: &mut Frame<'_>, comparison: &mut Comparison) {
         }
         if pressed(Key::ArrowLeft) {
             comparison.step_right(-1);
+        }
+    }
+    // In an open drop-down they aren't for the sets.
+    if !Popup::is_any_open(ctx) {
+        if pressed(Key::ArrowDown) {
+            Ask::Go(1).act(frame, comparison);
+        }
+        if pressed(Key::ArrowUp) {
+            Ask::Go(-1).act(frame, comparison);
         }
     }
     // Shift+Space first: plain Space would match it too.
@@ -318,7 +339,7 @@ fn bar_controls(ui: &mut Ui, frame: &mut Frame<'_>, comparison: &mut Comparison,
 const LAYOUT_WIDTH: f32 = 38.0;
 
 /// The width of [`layout_choice`].
-pub(super) fn layouts_width() -> f32 {
+fn layouts_width() -> f32 {
     widgets::joined_width(&[LAYOUT_WIDTH; 4])
 }
 
@@ -1300,6 +1321,7 @@ fn options_box(
     actions: &mut Vec<Action>,
     comparison: &mut Comparison,
     index: usize,
+    saved: bool,
     anchor: Anchor,
 ) {
     let top = anchor.pane.top() + BAR + 8.0;
@@ -1334,7 +1356,7 @@ fn options_box(
                     ui.add_space(12.0);
                     difference::original_field(ui, accent, comparison, index);
                     ui.add_space(12.0);
-                    label_field(ui, accent, comparison, index, &file_name);
+                    label_field(ui, accent, comparison, index, saved, &file_name);
                     ui.add_space(12.0);
                     alignment_fields(ui, accent, comparison, index);
                 });
@@ -1434,12 +1456,14 @@ fn field_style(ui: &mut Ui) {
     }
 }
 
-/// The label shown in place of the file name, with Reset.
+/// The label shown in place of the file name, with Reset. A `saved` set
+/// keeps it.
 fn label_field(
     ui: &mut Ui,
     accent: Accent,
     comparison: &mut Comparison,
     index: usize,
+    saved: bool,
     file_name: &str,
 ) {
     let labeled = !comparison.images[index].label.is_empty();
@@ -1462,10 +1486,9 @@ fn label_field(
                 .margin(Margin::symmetric(10, 7)),
         );
     });
-    details::muted_note(
-        ui,
-        "Shown above the image and in the Images tab in place of the file name.",
-    );
+    let shown = "Shown above the image and in the Images tab in place of the file name.";
+    let kept = if saved { " The set keeps it." } else { "" };
+    details::muted_note(ui, format!("{shown}{kept}"));
 }
 
 /// Scale in percent, and X and Y in the image's pixels, with Reset.

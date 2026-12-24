@@ -2,11 +2,12 @@
 //! order, of which up to 4, the candidates, are compared at once in a
 //! split, side by side or a 2×2 grid. docs/design/README.md describes it.
 //!
-//! The images, their order, candidates, labels and alignment, and the
-//! chosen layout are plain data, so saving a comparison later is a
-//! serialization. The rest is how it is being looked at.
+//! The images, their order and their labels are what a set keeps (sets.rs).
+//! The rest is how they are being looked at.
 
 use std::path::{Path, PathBuf};
+
+use theia_sets::{Image, Set};
 
 use crate::folder;
 use crate::versions::caption_beside;
@@ -227,8 +228,75 @@ impl Comparison {
         })
     }
 
+    /// A set's images with their labels. Its first two line up by scale as a
+    /// tool's pair does: see [`multiple`].
+    pub fn of_set(images: &[Image]) -> Option<Self> {
+        let mut comparison = Self::new(images.iter().map(|image| image.path.clone()))?;
+        for image in images {
+            comparison.set_label(&image.path, &image.label);
+        }
+        if let [first, second, ..] = images {
+            comparison.align_on_load = Some((first.path.clone(), second.path.clone()));
+        }
+        Some(comparison)
+    }
+
+    /// Another set's images as these are looked at: the layout, the images
+    /// at the split's sides, the zoom, flipping and Difference stay.
+    pub fn with_set(&self, images: &[Image]) -> Option<Self> {
+        let set = Self::of_set(images)?;
+        let mut next = Self {
+            picked: self.picked.min(set.images.len() - 1),
+            images: set.images,
+            align_on_load: set.align_on_load,
+            options: None,
+            chosen_original: None,
+            ..self.clone()
+        };
+        next.picked = next.flipped().unwrap_or(next.picked);
+        Some(next)
+    }
+
+    /// The images as a set keeps them.
+    pub fn as_set(&self) -> Set {
+        let images = self.images.iter().map(|entry| Image {
+            path: entry.path.clone(),
+            label: entry.label.clone(),
+        });
+        Set {
+            images: images.collect(),
+        }
+    }
+
+    /// Give an image its label, if it is here.
+    pub fn set_label(&mut self, path: &Path, label: &str) {
+        if let Some(entry) = self.images.iter_mut().find(|entry| entry.path == path) {
+            label.clone_into(&mut entry.label);
+        }
+    }
+
     pub fn contains(&self, path: &Path) -> bool {
         self.images.iter().any(|entry| entry.path == path)
+    }
+
+    /// A file moved: its image follows it. Where the place it moved to is
+    /// here already, that one stays and this one goes.
+    pub fn moved(&mut self, from: &Path, to: &Path) {
+        let Some(index) = self.images.iter().position(|entry| entry.path == from) else {
+            return;
+        };
+        if self.contains(to) {
+            self.remove(index);
+            return;
+        }
+        to.clone_into(&mut self.images[index].path);
+        if let Some(pair) = self.align_on_load.as_mut() {
+            for path in [&mut pair.0, &mut pair.1] {
+                if path == from {
+                    to.clone_into(path);
+                }
+            }
+        }
     }
 
     pub fn is_full(&self) -> bool {
@@ -393,11 +461,17 @@ impl Comparison {
     /// the format or the folder.
     pub fn caption(&self, index: usize) -> String {
         let entry = &self.images[index];
-        if !entry.label.is_empty() {
-            return entry.label.clone();
+        if entry.label.is_empty() {
+            self.shot(index)
+        } else {
+            entry.label.clone()
         }
+    }
+
+    /// The caption of an image without a label.
+    pub fn shot(&self, index: usize) -> String {
         let paths = self.images.iter().map(|entry| &entry.path);
-        self.with_folder(index, caption_beside(&entry.path, paths))
+        self.with_folder(index, caption_beside(&self.images[index].path, paths))
     }
 
     /// The file name, and when another image in the comparison has the

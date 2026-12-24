@@ -15,8 +15,8 @@ Theia is two programs built on shared library crates:
 * **The viewer** (`theia-gui`) is one desktop app with a library view, an
   image view and a compare view. It runs on Windows and Linux.
 * **The inspector** (`theia-cli`) is a small command-line tool that prints a
-  file's metadata and color description, and converts images as the
-  viewer's plugins do, without a GPU or display.
+  file's metadata and color description, converts images as the viewer's
+  plugins do, and keeps a folder's sets, without a GPU or display.
 
 Theia writes SDR JPEGs with its SDR look and Ultra HDR JPEGs itself, and
 turns SDR images into Ultra HDR with GMNet. hdrshot writes the AVIF to
@@ -37,6 +37,9 @@ keep, and the viewer runs it as a tool (see Conversion below).
                  viewer        inspector, batches
 ```
 
+Both programs also use `theia-sets`, which stands by itself: it reads and
+writes a folder's sets.
+
 ### Dependency rules
 
 * `theia-core` depends on no image, GPU, windowing or UI crates.
@@ -46,6 +49,8 @@ keep, and the viewer runs it as a tool (see Conversion below).
 * `theia-plugins` depends on `theia-core`, `theia-codecs`, a JPEG encoder,
   `jiff` for the local time, `rayon`, and `matrixmultiply` for GMNet's
   convolutions. Never GPU, windowing or UI crates.
+* `theia-sets` depends on `toml_edit` only, which keeps the comments of a
+  file it changes.
 * `theia-gui` is the only crate that uses `winit` and `egui`.
 * `theia-cli` never depends on `theia-render-wgpu` or `theia-gui`, so the
   inspector and its batches run without a GPU or display.
@@ -62,8 +67,9 @@ keep, and the viewer runs it as a tool (see Conversion below).
 | `theia-codecs` | Decoding every supported format into the shared decoded-image model. Reading color metadata such as CICP and ICC. Statistics and histograms of a decoded image. Where and how much a copy differs from its original. Downscaling and thumbnail generation. No encoders. |
 | `theia-render-wgpu` | Surface selection, the HDR image pipeline and shader, image textures, and the pipeline that draws Difference's maps. |
 | `theia-plugins` | Theia's plugins: each a settings page, as data, and a function that converts one image: an SDR JPEG with the SDR look, an Ultra HDR JPEG with it as the base, and an Ultra HDR JPEG of an SDR image, its gain map from GMNet. Batches of many images. No UI. |
+| `theia-sets` | A folder's sets, the images kept together for comparing: the one file they are in, read, and changed one set at a time. |
 | `theia-gui` | The window, event loop, views, worker threads, caches, external tools, the plugins' dialog and UI. |
-| `theia-cli` | Printing a file's metadata and color description. Converting files, folders and patterns with the plugins, their settings given as flags. |
+| `theia-cli` | Printing a file's metadata and color description. Converting files, folders and patterns with the plugins, their settings given as flags. Adding, listing and removing a folder's sets, for an agent or a script. |
 
 ## Decoded Image Model
 
@@ -160,10 +166,11 @@ for both, by `Appearance` in the GUI's `inspect.rs`.
   changes. Each image can be scaled and offset to line up with the
   others. With nothing marked, it compares an image with its other format,
   such as a converted file against its original. Its strip has previews of
-  the comparison's images. Difference (D) turns the copies into maps of
-  where they differ from the original, in every layout and in the strip,
-  each with its number (`difference.rs`, and `views/difference.rs` for
-  what shows).
+  the comparison's images. Since 2026-12-24 a folder can keep sets, and
+  Compare goes from one to the next (see Sets below). Difference (D) turns
+  the copies into maps of where they differ from the original, in every
+  layout and in the strip, each with its number (`difference.rs`, and
+  `views/difference.rs` for what shows).
 * **Settings:** a view of its own behind the gear at the top bar's right
   end, under the same top bar, with two tabs: Tools, the tools file, and
   since 2026-12-22 About, the build, the display and graphics card, and
@@ -185,13 +192,38 @@ on the bar's edge. What a film shows, and what a click on it does, comes
 from its view through the `Film` trait. The image view's is in the same
 file, and Compare's is in `views/compare_strip.rs`. The previews are drawn
 beneath the UI, as the library's tiles are, so the page tone is a mesh with
-a hole for each. `versions.rs` finds the versions of a shot from
-the names alone, with no UI. The session finds them again when the image or
-the folder's files change: about 1 ms in a folder of 10,000 images
-(2026-12-23). When each file was written, which puts renders in order,
-comes from the watcher's listing, so the UI thread doesn't ask the disk.
-Until the first listing, just after an image is opened from outside, they
-go by their names.
+a hole for each. `versions.rs` finds the versions of a shot, with no UI: the
+images of its set, or else from the names alone. The session finds them
+again when the image, the folder's files or its sets change: about 1 ms in a
+folder of 10,000 images (2026-12-23). When each file was written, which puts
+renders in order, comes from the watcher's listing, so the UI thread doesn't
+ask the disk. Until the first listing, just after an image is opened from
+outside, they go by their names.
+
+### Sets
+
+Built on 2026-12-24 (FR-6.5). `theia-sets` says how a folder's file,
+`theia-sets.toml`, is written, for both programs. A set is its images: a
+change finds it by them, not by its place in the file, so Theia and an
+agent can change the same file one after the other. A change reads the file
+again, touches its one set and writes the file whole, through another
+beside it. There is one of those at a time, so changes made at the same
+moment take turns. Of the labels, a change writes only those it changes, so
+one that an agent gave meanwhile stays, and a set removed meanwhile isn't
+brought back by a label. A file with a mistake in it is never written over.
+One that names an image outside its folder has a mistake: just looking for a
+file on a server would send that server the user's sign-in.
+
+In the viewer, `sets.rs` has the sets of the folder at hand, as the watcher
+last read them, and `views/sets.rs` draws Compare's line and the library's
+button. While Compare shows a set, its images are the comparison and the
+marks wait beside it, so everything in Compare works on a set as on marks.
+An image can be in several sets: the strip and C both take the one last
+compared or gone through, which `sets.rs` remembers, or else the first. A
+saved set changes in three places only: when it is saved, when a label in it
+was typed, and when it is removed. Anything else that changes the images on
+screen leaves them different from the set, and Compare then offers to save
+them.
 
 ### Threading
 
@@ -213,7 +245,10 @@ Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
   sends a listing only when it differs from the last, so an unchanged
   folder never wakes the window. It polls rather than
   using file system notifications: one folder every two seconds costs
-  nothing, and it needs no new dependency.
+  nothing, and it needs no new dependency. It reads the sets of the folder
+  at hand the same way. It also writes the changes to them, in order, so
+  what it reads is never older than what Theia wrote. Closing Theia waits
+  for a change still to be written.
 * **Index thread.** It reads Go to folder's index, every folder with images
   under the library's folders at any depth, and the visits themselves, at
   start, when those change and each time Go to folder opens. It skips hidden folders and
@@ -274,8 +309,8 @@ Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
 ### Caches
 
 * **Image cache.** The images wanted, the current one and its neighbors,
-  two in the folder and two among its versions, or the comparison's, are
-  always kept, decoded and on the GPU.
+  two in the folder and two among its versions, or the comparison's and the
+  next set's, are always kept, decoded and on the GPU.
   Images stepped away from stay too, so going back is instant, until those
   not wanted pass 1 GiB (as much again on the GPU, where each is uploaded
   at its own depth, with its gain map); then the longest unwanted go first. An image written

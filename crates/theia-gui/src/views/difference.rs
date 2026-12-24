@@ -1430,28 +1430,27 @@ mod tests {
                 harness.library.compare_strip_open = open;
                 settle(&mut harness);
                 let state = format!("at {width}, open: {open}, Inter: {inter}");
+                let label = word(width < 930.0);
                 let on = harness.comparison().difference;
                 let words = [0, 1].map(|_| {
-                    let word = harness.find("Difference");
-                    harness.click_text("Difference");
+                    let word = harness.find(label);
+                    harness.click_text(label);
                     harness.run(Vec::new());
                     word
                 });
                 assert_eq!(harness.comparison().difference, on, "two clicks {state}");
-                harness.click_text("Difference");
+                harness.click_text(label);
                 assert_ne!(harness.comparison().difference, on, "one more {state}");
 
                 // The word in its wider weight, with 12 points on both sides.
                 let button = (words[0].width().max(words[1].width()) + 24.0).ceil();
-                let (x, y) = match (open, width < 930.0) {
-                    (true, false) => (184.0 + button / 2.0, 92.0),
-                    // As wide as the layouts.
-                    (true, true) => (14.0 + 162.0 / 2.0, 109.0),
-                    (false, _) => {
-                        let zoom = harness.find("Fit").left();
-                        assert!(words[0].right() + 24.0 < zoom, "left of zoom {state}");
-                        (words[0].center().x, 28.0)
-                    }
+                let (x, y) = if open {
+                    // After the layouts.
+                    (16.0 + 162.0 + 8.0 + button / 2.0, 75.0)
+                } else {
+                    let zoom = harness.find("Fit").left();
+                    assert!(words[0].right() + 24.0 < zoom, "left of zoom {state}");
+                    (words[0].center().x, 28.0)
                 };
                 for word in words {
                     let center = word.center();

@@ -496,6 +496,7 @@ impl ApplicationHandler<AppEvent> for App {
             }
             AppEvent::Listed => {
                 running.receive_listing();
+                running.receive_sets();
                 running.redraw("listed");
             }
             AppEvent::Measured => {
@@ -544,9 +545,12 @@ impl ApplicationHandler<AppEvent> for App {
     /// when that connection is closed, the thread crashes. The tools' runs
     /// stay, for [`App::finish_tools`]. The inbox goes too: while the
     /// tools finish, a Theia started meanwhile opens a window of its own.
+    /// The watcher first writes a set that was just saved or labeled.
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         self.asked = None;
-        if let Some(running) = self.running.take() {
+        if let Some(mut running) = self.running.take() {
+            running.session.close_set();
+            running.keep_sets();
             self.closed_runs = Some(running.runs);
         }
     }
@@ -692,6 +696,27 @@ impl Running {
         if rewritten || self.session.wanted() != wanted_before {
             self.request_wanted();
         }
+    }
+
+    /// The sets of the folder at hand, read again because they changed.
+    fn receive_sets(&mut self) {
+        let Some(sets) = self.watcher.try_next_sets() else {
+            return;
+        };
+        let wanted_before = self.session.wanted();
+        self.session.sets_read(sets);
+        if self.session.wanted() != wanted_before {
+            self.request_wanted();
+        }
+    }
+
+    /// Hand the watcher the changes made to sets, and the folder at hand.
+    fn keep_sets(&mut self) {
+        for change in self.session.take_set_changes() {
+            self.watcher.change_sets(change);
+        }
+        self.watcher
+            .watch_sets(self.session.sets_folder(&self.library.place));
     }
 
     /// The image view steps through the library's place in the library's
@@ -1108,7 +1133,7 @@ impl Running {
                         .into_iter()
                         .filter(|path| folder::is_supported(path))
                     {
-                        comparison.add(path);
+                        self.session.sets.add(comparison, path);
                     }
                     self.request_wanted();
                 }
@@ -1209,6 +1234,7 @@ impl Running {
         };
         self.watcher
             .watch(&self.library.place, &self.library.opened, &recent);
+        self.keep_sets();
         let index_key = index_key(&self.library);
         if self.library.go_to.take_reindex() || self.index_asked != index_key {
             self.indexer
@@ -1362,7 +1388,7 @@ impl Running {
                     (dialog.pick_files(), self.session.comparison.as_mut())
                 {
                     for path in paths.into_iter().filter(|path| folder::is_supported(path)) {
-                        comparison.add(path);
+                        self.session.sets.add(comparison, path);
                     }
                 }
             }

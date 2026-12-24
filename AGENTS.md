@@ -36,9 +36,12 @@ Code and tests win when a doc disagrees with them; fix the doc.
 - `crates/theia-plugins`: Theia's plugins, such as the SDR JPEG: each a
   settings page and a conversion. No GPU, windowing or UI crates; see
   docs/PLUGINS.md.
+- `crates/theia-sets`: a folder's sets, the images kept together for
+  comparing, in one file beside them. It uses none of the other crates.
 - `crates/theia-gui`: the viewer, the only crate that uses winit and egui.
-- `crates/theia-cli`: the inspector, and batches with the plugins. It
-  never depends on the GPU or GUI crates, so it runs without a display.
+- `crates/theia-cli`: the inspector, batches with the plugins, and a
+  folder's sets for agents and scripts. It never depends on the GPU or GUI
+  crates, so it runs without a display.
 - `test_assets/`: the images the tests read.
 - `scripts/`: helper scripts.
 - `docs/design/mockups/`: the sources of the "Theia UI mockups" design

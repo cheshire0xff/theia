@@ -155,7 +155,8 @@ sharing (section 7).
   through the files of the folder that show the same thing, keeping zoom and
   pan: the variants of a comparison set, one shot in two formats, or the
   same view in other renders, newest first. They are matched by their names
-  alone. A strip of previews under the top bar shows them, or the whole
+  alone, unless the image is in a set (FR-6.5): then they are the set's
+  images. A strip of previews under the top bar shows them, or the whole
   folder, and folds into a thin line.
 
 ### 5. Inspection (viewer, image and compare views)
@@ -196,6 +197,13 @@ sharing (section 7).
   difference at the pointer. The original is the only JPEG XR or else the
   first image. Comparing a finished conversion makes it the image that was
   converted, and the user can choose another.
+* **FR-6.5 (Sets, 2026-12-24):** Keep a comparison's images, in their order
+  and with their labels, as a set of the folder they are in, and go from one
+  of the folder's sets to the next in the compare view, with the zoom and the
+  layout as they are. A folder's sets are in one small text file beside the
+  images, which `theia-cli` reads and writes too, so an agent can make them.
+  The images are never moved, copied or changed. A saved set changes only
+  when it is saved again, labeled or removed.
 
 ### 7. External Tools (viewer)
 
@@ -294,14 +302,14 @@ sharing (section 7).
   display.
 * **DLSS 5 pairing:** Pair on and off shots by capture time, then confirm with
   a lighting-robust structural comparison. Mark which side uses DLSS 5 by
-  capture order or a small classifier.
+  capture order or a small classifier. Since 2026-12-24 an agent can do the
+  finding outside Theia, and keep each pair as a set (FR-6.5).
 * **Gain-map AVIF:** Decode AVIF with an ISO 21496-1 gain map, as some phones
   write it.
 * **Chromaticity diagram:** Plot the image's gamut, the display's gamut, sRGB
   and the pixel under the cursor on a CIE 1931 xy diagram in the inspector.
-* **Saved comparisons:** Save a comparison as a JSON file of its images'
-  paths, order, candidates, labels and alignment, and its layout, and open
-  it again.
+* **Saved comparisons:** done on 2026-12-24, as sets (FR-6.5). They leave out
+  the alignment and the layout; see Known Gaps.
 * **Own encoders (maybe):** Encode Ultra HDR JPEG, HDR AVIF and SDR JPEG in
   Theia, with `theia-cli` converting with the same code, so the viewer and
   the library scripts make the same files. Worth it only if hdrshot stops
@@ -387,6 +395,27 @@ Opened since:
   first, then read what Theia writes there or plant links that make it
   overwrite the user's files. A folder of the user's own, such as one
   in `~/.cache/theia`, would end both.
+* **A set keeps its images and labels only (FR-6.5, 2026-12-24).** Left out
+  to keep sets simple: the alignment, the original chosen for Difference
+  and which images are off the screen. So a set of shots that don't line up
+  has to be lined up again each time. Nor does a new order alone count as a
+  change: remove the set with ✕ and save it again to change its order.
+* **A set shows from one folder (FR-6.5, 2026-12-24).** It belongs to the
+  folder that holds all its images. When they come from two game folders,
+  that is the folder above both, and opening either game shows nothing
+  of it.
+* **When sets can't be saved (FR-6.5, 2026-12-24).** A program killed half
+  way through a change leaves `theia-sets.toml.new` behind. Until it is
+  deleted, no set of that folder can be saved: Theia says so and names the
+  file, but takes five seconds over each try, also when it closes. It
+  doesn't delete the file itself: two changes that wait could both do so,
+  and one would be lost. There, and in a folder that can't be written to,
+  a label typed in a set goes from the screen again, with only the warning
+  in Compare's line to say why.
+* **An image deleted outside Theia while its set shows (FR-6.5,
+  2026-12-24).** Compare still has the image, so it takes the images for
+  others than the set's: it offers Save as set, and labels typed from then
+  on aren't kept until that is pressed or the set is opened again.
 * **Versions are looked for in one folder (FR-4.6, 2026-12-23).** A
   conversion in its own `conversions-…` folder isn't found as a version of
   its original. The run's notice compares the two.

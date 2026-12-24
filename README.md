@@ -32,6 +32,12 @@ prototype; its first phase was done on 2026-12-12, and
   and a click brings one on screen. Difference (D) colors where the copies
   differ from their original, and says how much of each is clearly
   different.
+* **Sets:** images kept together for comparing, such as one view with a
+  setting on and off. Save as set (Ctrl+S) in Compare keeps the ones on
+  screen, and ↑ and ↓ go through all the sets of a folder, with the zoom
+  and the layout as they were. They are in one small text file beside the
+  images, `theia-sets.toml`, and an agent or a script can make them too,
+  with `theia-cli sets`.
 * **Conversions:** SDR JPEG, Ultra HDR and SDR to HDR, from the image
   view's ⋯ menu (T). A dialog asks for their settings, such as SDR white,
   and each file is named after them, so files at different settings can be
@@ -76,6 +82,10 @@ cargo run --release -p theia-cli -- ultra-hdr <folder>
 # Ultra HDR JPEGs of a folder of SDR images: each image as it is, with
 # GMNet's gain map. HDR images in the folder are skipped.
 cargo run --release -p theia-cli -- sdr-to-hdr <folder>
+
+# Images kept as a set, which Compare then goes through with the others of
+# the folder. sets list prints them, and sets remove takes one out.
+cargo run --release -p theia-cli -- sets add <image> <image> --label on --label off
 
 # Both programs, theia and theia-cli, on PATH in ~/.cargo/bin.
 cargo install --path crates/theia-gui

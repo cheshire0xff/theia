@@ -22,6 +22,7 @@ theia-codecs = { path = "../theia-codecs" }
 theia-core = { path = "../theia-core" }
 theia-plugins = { path = "../theia-plugins" }
 theia-render-wgpu = { path = "../theia-render-wgpu" }
+theia-sets = { path = "../theia-sets" }
 # Reads tools.toml with the position of each part, so a problem names its
 # line. Already in the build through other crates; only its parser.
 toml_edit = { version = "0.25", default-features = false, features = ["parse"] }

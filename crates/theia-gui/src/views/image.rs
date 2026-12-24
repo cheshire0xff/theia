@@ -8,7 +8,7 @@ use egui::{
 use theia_core::color::SdrHighlights;
 
 use super::controls::{self, SwitchSize};
-use super::strip::Strip;
+use super::strip::{self, Strip};
 use super::top_bar::{self, BUTTON, Bar, GAP, Tab, Under};
 use super::{Action, Current, Frame, details, physical, recycle, tools};
 use crate::folder;
@@ -24,7 +24,7 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>) {
     keys(ui.ctx(), frame);
     // Full screen has neither the bar nor the strip.
     let strip = (!frame.fullscreen).then(|| {
-        let strip = Strip::new(ui, "image", frame.library.strip_open);
+        let strip = Strip::new(ui, "image", strip::FILM, frame.library.strip_open);
         top_bar(ui, frame);
         strip.make_room(ui);
         strip

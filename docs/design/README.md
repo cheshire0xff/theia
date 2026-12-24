@@ -13,8 +13,8 @@ The row's note was approved again later still, when DirectX 12 became
 Theia's API on Windows. Writing to a temporary folder was approved the
 same day, and so was the calmer top bar of the image and compare views.
 Difference in the compare view, and the strip, a second row under that bar,
-were approved on 2026-12-23. The mockups are the "Theia UI mockups" design
-canvas:
+were approved on 2026-12-23, and sets on 2026-12-24. The mockups are the
+"Theia UI mockups" design canvas:
 - Start;
 - the image view, with details, and with images marked for comparing;
 - the compare view: grid, with details, split, side by side, the Images tab
@@ -72,6 +72,12 @@ canvas:
   of their own, "Theia: Versions of a shot", which also has the first
   drawing, not chosen; the approved boards' sources are here with the
   others. The boards drawn before don't have it.
+- sets: Compare's row with images that aren't a set yet and with a saved
+  one, the image view's row, the library's button, and the file. The user
+  approved them on a page to click through, made from real captures; the
+  board here is drawn after it, without the captures. The boards of
+  Compare drawn before have no line for the sets, and show Difference
+  where it was.
 
 An earlier calmer image view top bar is on the canvas too, parked on
 2026-12-06; the one approved on 2026-12-22 took its place. So is Recent
@@ -145,6 +151,10 @@ Photos. Dark only.
     were drawn first and dropped: a label with a list beside the file name,
     which took room in the bar, and a bar 8 px taller with a second line of
     text, which gained too little.
+14. **A saved set changes only when you say so** (added on 2026-12-24): by
+    saving it again, labeling an image in it or removing it. Nothing else
+    does, whatever is marked, converted or looked at meanwhile. What would
+    need a rule of its own is left out.
 
 ## The Look
 
@@ -247,8 +257,8 @@ buttons.
   - **Library:** the folder last open.
   - **Image:** the image last viewed.
   - **Compare:** the comparison, with its image count on an accent badge.
-    With nothing marked, it compares the current image with its other
-    format or the next image, as C does.
+    With nothing marked, it opens the set the current image is in, or
+    compares it with its other format or the next image, as C does.
   - Image is faint until an image has been opened. Compare is faint
     whenever a click would do nothing (since 2026-12-06): in the library's
     Home, which has no images, with no image focused, or with an image
@@ -368,7 +378,8 @@ one shot in two formats.
     is open. Where the tabs are only icons, the lines have no names, only
     the numbers.
   - **The film shows the lit line,** in accent text on the accent fill: the
-    versions when there are any. A click on the other line switches, and
+    versions when there are any. An image of a set has its set there
+    instead (see Sets below). A click on the other line switches, and
     that holds while stepping. When there is no other version, the second
     line says so, faint ("1 of 1" where it has only numbers), and the film
     shows the folder, so the row is never empty.
@@ -410,8 +421,9 @@ one shot in two formats.
 - **In Compare:**
   - **At the left end** are the layouts and Flip, then Difference, which
     leave the bar while the strip is open. So does the count, as the images
-    are right there. Where the tabs are only icons, Difference is under the
-    layouts, as wide as they are, and both are 30 px high.
+    are right there. Since 2026-12-24 they are 30 px high, over a line for
+    the sets (see Sets below). Where the tabs are only icons, the button
+    says "Diff", and the film starts at 250 px.
   - **The film** is the comparison's images in their order, each with its
     letter, and stays still. Those on screen are in white rings, with white
     discs, as above the images. The others are at half brightness, with
@@ -501,7 +513,8 @@ Redesigned and approved on 2026-12-04.
     shows on hover. In the narrowest window, the names between the house
     and the current folder become "…". A library folder whose name another
     shares gets the part of its path that differs, "NVIDIA (D:)", as in Go
-    to folder.
+    to folder. A folder with sets has Compare 27 sets after its name (see
+    Sets below).
   - **Filter by name,** with a funnel icon, so it doesn't look like Go to
     folder, and ✕ to clear it (Esc).
   - **All, HDR or SDR:** HDR keeps images brighter than SDR white
@@ -800,9 +813,10 @@ comparison is a few chosen shots, not a folder.
   - **Marks stay** while stepping and when the folder changes, so one
     comparison can mix folders.
   - **Opening it:** C, the Compare tab or the library's Compare button.
-  - **With nothing marked,** C marks the current image and the one with the
-    same name in another format, or else the next image, and compares them
-    as a split.
+  - **With nothing marked,** C opens the set the current image is in
+    (since 2026-12-24, see Sets below). Without one, it marks the current
+    image and the one with the same name in another format, or else the
+    next image, and compares them as a split.
   - **With one marked,** C marks the current image too, or that image's
     partner when the marked one is current.
 - **The images:** up to 8, lettered A to H in their order. Candidates are
@@ -864,7 +878,8 @@ comparison is a few chosen shots, not a folder.
   - **Original:** which image Difference measures the others against, and
     making it this one (added on 2026-12-23);
   - **Label:** shown in place of the file name in the bars, the drop-downs
-    and the Images tab, with Reset;
+    and the Images tab, with Reset. A saved set keeps it, and the note
+    under it then says so;
   - **Alignment:** scale in percent, and X and Y in the image's pixels, with
     Reset, to line up shots that differ, such as a 2560-wide shot at 150%
     beside 3840-wide ones. The pixel rows read through it.
@@ -891,10 +906,8 @@ comparison is a few chosen shots, not a folder.
   - **Viewing:** the image view's controls, applied to every image, Full
     gain map and Highlights in SDR included. Highlights in SDR's note says
     each image's white is where its own brightest 0.1% starts.
-- **Saving a comparison** comes later: a JSON file listing the images'
-  paths in order, which are candidates, their labels and alignment, and
-  the layout. Everything a comparison holds is kept per image with this in
-  mind.
+- **Saving a comparison** is what sets do since 2026-12-24: the images in
+  order, with their labels. See Sets below.
 
 ### Difference in Compare
 
@@ -1021,6 +1034,68 @@ and how much, to check conversions.
 
   These are for Segoe UI. Inter, the font on Linux, is wider, so they come
   5 to 31 points sooner.
+
+### Sets
+
+Approved on 2026-12-24, and built the same day. A set is two to eight
+images that belong together, such as one view with DLSS 5 on and off. A
+folder keeps as many as you like, and Compare goes from one to the next, so
+a whole folder of pairs can be looked at without marking anything. Sets are
+saved by hand in Compare, or by an agent with `theia-cli`.
+
+- **One rule** (decision 14): a saved set changes only when you save it
+  again, label an image in it or remove it.
+- **In Compare,** the line under the layouts and Difference is theirs: ↑ and
+  ↓, then:
+  - **Images that aren't a set:** Save as set, a button in the field tone
+    with its key, Ctrl+S. In a narrow window only its tooltip has the key.
+    ↑ and ↓ lead to the sets before and after, by where these images' first
+    one would stand.
+  - **A set:** the line is lit, as in the image view's row. It has the name
+    of the set's first image, as short as in the film, its place, "17 of
+    27", and ✕, which removes the set and never its images.
+  - **Can't be saved:** the button is faint, and its tooltip says why: "A
+    set has two images or more", "C is in the temporary folder: Keep it
+    first", or "The images of a set are all on one drive".
+  - With the strip folded the line isn't there, but its keys work.
+- **From set to set,** ↑ and ↓ stop at the first and the last, as in the
+  image view. The layout, the zoom, which images are on screen, Flip and
+  Difference stay, so the same spot can be checked in one set after
+  another. The next set is decoded ahead. Sets are in the order of their
+  first image's name, as a folder sorted by name is.
+- **Changing one:** add, remove or drag in an image, and the line has Save
+  as set again, which then changes that set ("Change the set to these
+  images"). Going on without it leaves the set as it was. A label is kept
+  once it is typed, and an image taken out and added again has its own back.
+- **The marks wait** while a set shows, and are there again once Compare
+  closes. Marking exactly a set's images and comparing them is comparing
+  that set, and labels typed on them are its own where it has none. Compare
+  on a tool's result closes the set, unchanged, and compares the image and
+  its result with the marks, as it always has.
+- **In the library,** a folder with sets says so after its name: Compare 27
+  sets, a semibold accent text button with Compare's icon, "27 sets" in a
+  narrow window. It opens the first. Esc then leads back to an image of the
+  set last shown, one that is in the folder itself.
+- **In the image view,** an image of a set has the set in the strip's second
+  line, "Set 1 of 2", in place of the versions found by name. ↑ and ↓ go
+  through its images, the captions are the labels, and C compares them. An
+  image in several sets is in the one last compared or gone through, or else
+  in the first.
+- **On disk,** they are in one small text file beside the images,
+  `theia-sets.toml`, with each image's name and label. The images aren't
+  moved, copied or changed. Images in folders inside belong to it too, so a
+  capture and its copy in `conversions-…` can be a set. The file goes with
+  its last set.
+- **What is missing:** an image that is gone is left out, and a set with
+  fewer than two left isn't shown. Its place in the file stays, so it is
+  back when the images are.
+- **A mistake in the file,** made by hand, is never written over. The
+  library says "Sets can't be read" beside a warning in place of its
+  button, and in Compare the same warning is beside a faint Save as set.
+  Their tooltips say where it is: "theia-sets.toml, line 3: …".
+- **By an agent:** `theia-cli sets add`, `list` and `remove`. Adding a set
+  again changes only the labels given. Theia shows a change within two
+  seconds, also in the set on screen.
 
 ### External Tools (step 8)
 
@@ -1321,7 +1396,7 @@ image's folder, and Keep moves the one worth keeping next to the image.
 | Drag | pan | pan; the divider moves it | |
 | Double-click | Fit, or 1:1 | Fit, or 1:1 | open |
 | ← / → | previous, next image | in the split, the right side's previous, next candidate | move the focus ring |
-| ↑ / ↓ | the previous, next version of this shot: newer, older, or by letter in a set | | move the focus ring a row |
+| ↑ / ↓ | the previous, next version of this shot: newer, older, or by letter; in a set, its images | the previous, next set of the folder | move the focus ring a row |
 | Home / End | first, last image | | first, last |
 | F / 1 / + / − | Fit, 1:1, zoom in, out | same | |
 | I | details | details | |
@@ -1338,7 +1413,8 @@ image's folder, and Keep moves the one worth keeping next to the image.
 | K | Keep: the newest notice's file in the temporary folder moves next to its image | same | same |
 | Del | move the image to the Recycle Bin | | same, for the image in the focus ring |
 | E | exposure back to 0 | same | |
-| C | compare the marked images, or the other format or next image | | same, for the image in the focus ring |
+| C | compare the marked images, or this image's set, or the other format or next image | | same, for the image in the focus ring |
+| Ctrl+S | | Save as set | |
 | D | | Difference on or off | |
 | Space | | flip: the next image | |
 | Shift+Space | | flip: the previous image | |

@@ -1,3 +1,5 @@
+mod sets;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -13,7 +15,8 @@ use theia_plugins::{Page, Values, sdr_jpeg, sdr_to_hdr, ultra_hdr};
 #[command(
     name = "theia-cli",
     version,
-    about = "Prints an image's metadata, and converts images as Theia's plugins do"
+    about = "Prints an image's metadata, converts images as Theia's plugins do, and keeps sets of \
+             images for Theia's Compare"
 )]
 struct Arguments {
     #[command(subcommand)]
@@ -36,6 +39,12 @@ enum Command {
     /// highlights on HDR screens.
     #[command(after_help = AFTER_SDR_TO_HDR)]
     SdrToHdr(SdrToHdr),
+    /// Keep, list and remove a folder's sets: images to compare together.
+    #[command(after_help = sets::AFTER_HELP)]
+    Sets {
+        #[command(subcommand)]
+        command: sets::Command,
+    },
 }
 
 const AFTER_SDR_JPEG: &str = "\
@@ -187,6 +196,10 @@ fn main() -> ExitCode {
         Command::SdrJpeg(arguments) => sdr_jpeg_batch(arguments),
         Command::UltraHdr(arguments) => ultra_hdr_batch(arguments),
         Command::SdrToHdr(arguments) => sdr_to_hdr_batch(arguments),
+        Command::Sets { command } => sets::run(command).map(|text| {
+            println!("{text}");
+            ExitCode::SUCCESS
+        }),
     };
     result.unwrap_or_else(|error| {
         eprintln!("{error}");
@@ -571,5 +584,21 @@ mod tests {
             (95, 90, 2)
         );
         assert_eq!(arguments.inputs, [PathBuf::from("pictures")]);
+        // A set, with the labels after the images or between them.
+        for order in [
+            ["on.avif", "off.avif", "--label", "on", "--label", "off"],
+            ["on.avif", "--label", "on", "off.avif", "--label", "off"],
+        ] {
+            let parsed =
+                Arguments::try_parse_from(["theia-cli", "sets", "add"].into_iter().chain(order));
+            let Command::Sets {
+                command: sets::Command::Add { images, labels },
+            } = parsed.unwrap().command
+            else {
+                panic!("sets add");
+            };
+            assert_eq!(images, ["on.avif", "off.avif"].map(PathBuf::from));
+            assert_eq!(labels, ["on", "off"]);
+        }
     }
 }
