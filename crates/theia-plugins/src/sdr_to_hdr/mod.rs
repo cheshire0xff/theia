@@ -192,7 +192,7 @@ pub fn encode(
 /// [`Error::NotSdr`] for an HDR image, or one with a gain map: it has its
 /// highlights already.
 fn refuse_hdr(image: &DecodedImage) -> Result<(), Error> {
-    if image.color.transfer.is_hdr() || image.gain_map.is_some() {
+    if image.is_hdr() {
         Err(Error::NotSdr)
     } else {
         Ok(())

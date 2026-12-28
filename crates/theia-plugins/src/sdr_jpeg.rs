@@ -189,7 +189,7 @@ pub fn tone_map(image: &DecodedImage, settings: &Settings, job: &Job) -> Result<
 
 /// [`Error::NotHdr`] for an SDR image: it has no highlights to roll off.
 fn refuse_sdr(image: &DecodedImage) -> Result<(), Error> {
-    if image.color.transfer.is_hdr() || image.gain_map.is_some() {
+    if image.is_hdr() {
         Ok(())
     } else {
         Err(Error::NotHdr)

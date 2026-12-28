@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia, the notice of a tool that didn't run on an image it doesn't take</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cascadia+Mono:wght@400&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 520px; height: 200px; overflow: hidden; background: #151515; color: #ffffff; font-family: Inter, 'Segoe UI', system-ui, sans-serif; font-size: 14px">
+<div role="status" style="position: absolute; right: 16px; bottom: 16px; width: 442px; box-sizing: border-box; padding: 14px 16px 16px; border: 1px solid #2b2b2b; border-radius: 8px; background: #1c1c1c; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; gap: 12px; align-items: flex-start">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ff99a4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 1px"><circle cx="12" cy="12" r="10"></circle><path d="m15 9-6 6"></path><path d="m9 9 6 6"></path></svg>
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font-weight: 600">Upscale didn't run</span><span style="font-size: 13px; color: #c4c4c4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Cyberpunk 2077 Screenshot 2026.12.18.jxr</span></span>
+<button type="button" aria-label="Close" title="Close" style="width: 24px; height: 24px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button>
+</div>
+<div style="border-radius: 4px; background: #151515; padding: 9px 10px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; line-height: 16px; color: #c4c4c4">This is an HDR JPEG XR, and Upscale takes only SDR images.</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":520,"height":200}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

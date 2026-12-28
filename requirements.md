@@ -242,6 +242,12 @@ sharing (section 7).
   file there can be kept: moved next to the image, where it would have
   gone, and Compare and Open follow it. Theia deletes files there after
   a week.
+* **FR-7.7 (Images a Tool Takes, 2026-12-28):** Let a tool in the tools
+  file say which images it takes: SDR or HDR ones, those of a format, or
+  both, such as HDR AVIF. The menus grey a tool on an image it doesn't
+  take, and say what it is for. It never runs on such an image: one the
+  viewer hasn't read yet is read when the tool starts, if that decides
+  it. The plugins follow the same rule.
 
 ---
 

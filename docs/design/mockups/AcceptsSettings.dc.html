@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia settings, tools that say which images they take</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cascadia+Mono:wght@400;700&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 1120px; height: 440px; box-sizing: border-box; padding: 24px 32px; overflow: hidden; background: #0b0b0b; color: #ffffff; font-family: Inter, 'Segoe UI', system-ui, sans-serif; font-size: 14px; display: flex; gap: 32px">
+
+<section aria-label="Tools" style="width: 724px; flex: none; display: flex; flex-direction: column">
+<div style="display: flex; padding: 12px 12px; gap: 16px; align-items: center"><span style="width: 164px; flex: none; font-weight: 600; align-self: flex-start">AVIF to keep</span><span style="flex: 1; min-width: 0; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px; color: #c4c4c4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">hdrshot-cli --hdr --format avif --avif-quality 98 --overwrite -o ${output.dir}</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 18 6-6-6-6"></path></svg></div>
+<div style="display: flex; padding: 12px 12px; gap: 16px; align-items: center; border-radius: 6px; background: #151515"><span style="width: 164px; flex: none; font-weight: 600; align-self: flex-start">Upscale</span><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px"><span style="font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px; color: #c4c4c4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">upscale ${input} ${output} --model AnimeSharpV4.safetensors</span><span style="font-size: 13px; color: #c4c4c4">Only for SDR images</span><span style="font-size: 13px; color: #c4c4c4">Asks for Scale, 2× to 4×</span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 18 6-6-6-6"></path></svg></div>
+<div style="display: flex; padding: 12px 12px; gap: 16px; align-items: center"><span style="width: 164px; flex: none; font-weight: 600; align-self: flex-start">Smaller AVIF</span><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px"><span style="font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px; color: #c4c4c4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">python smaller_avif.py ${input} ${output}</span><span style="font-size: 13px; color: #c4c4c4">Only for HDR AVIF images</span><span style="font-size: 13px; color: #c4c4c4">Asks for Quality, 50% to 100%</span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 18 6-6-6-6"></path></svg></div>
+<div style="display: flex; padding: 12px 12px; gap: 16px; align-items: center"><span style="width: 164px; flex: none; font-weight: 600; align-self: flex-start">Web copy</span><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px"><span style="font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px; color: #c4c4c4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">python web_copy.py ${input} ${output}</span><span style="font-size: 13px; color: #c4c4c4">Only for SDR images and HDR AVIF images</span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 18 6-6-6-6"></path></svg></div>
+<div style="display: flex; padding: 12px 12px; gap: 16px; align-items: center"><span style="width: 164px; flex: none; font-weight: 600; align-self: flex-start">Sharpen</span><span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px"><span style="font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px; color: #c4c4c4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">python sharpen.py ${input} ${output}</span><span style="font-size: 13px; color: #ffb86b; display: flex; align-items: center; gap: 6px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg><span>accepts has “tiff”, which isn't sdr, hdr, png, jpeg, webp, avif or jxr.</span></span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c4c4c4" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 18 6-6-6-6"></path></svg></div>
+</section>
+
+<section aria-label="In a command" style="width: 300px; flex: none; display: flex; flex-direction: column; gap: 12px; font-size: 13px; line-height: 16px; color: #c4c4c4">
+<div style="display: grid; grid-template-columns: 62px 222px; column-gap: 16px; row-gap: 12px; align-items: center">
+<span style="font-family: 'Cascadia Mono', Consolas, monospace; font-weight: 700; color: #ffffff">output</span><span>Where it writes: Compare opens it, and Theia never lets it be the image itself</span>
+<span style="font-family: 'Cascadia Mono', Consolas, monospace; font-weight: 700; color: #ffffff">detached</span><span>true for apps with their own window: Theia starts them and doesn't wait</span>
+<span style="font-family: 'Cascadia Mono', Consolas, monospace; font-weight: 700; color: #ffffff">accepts</span><span>Which images it takes. Without it, it takes them all</span>
+</div>
+<span style="height: 1px; flex: none; background: #212121"></span>
+<h2 style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; color: #ffffff">Which images it takes</h2>
+<span style="line-height: 18px">The menus grey a tool on an image it doesn't take, and say what it's for. Each entry is <span style="font-family: 'Cascadia Mono', Consolas, monospace; color: #ffffff">sdr</span> or <span style="font-family: 'Cascadia Mono', Consolas, monospace; color: #ffffff">hdr</span>, a format, or both, and one that fits is enough. The formats are <span style="font-family: 'Cascadia Mono', Consolas, monospace; color: #ffffff">png</span>, <span style="font-family: 'Cascadia Mono', Consolas, monospace; color: #ffffff">jpeg</span>, <span style="font-family: 'Cascadia Mono', Consolas, monospace; color: #ffffff">webp</span>, <span style="font-family: 'Cascadia Mono', Consolas, monospace; color: #ffffff">avif</span> and <span style="font-family: 'Cascadia Mono', Consolas, monospace; color: #ffffff">jxr</span>.</span>
+<div style="border-radius: 4px; background: #1c1c1c; padding: 10px 12px; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px; line-height: 18px; white-space: pre-line">accepts = ["sdr"]
+accepts = ["hdr avif"]
+accepts = ["sdr", "hdr avif"]</div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1120,"height":440}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -1,15 +1,19 @@
 //! Starting one of Theia's plugins or a tool on an image, as a menu's row
 //! or the plugin dialog asks: what the dialog chose is saved for the next
 //! time, and the run starts, writing next to the image or into the
-//! temporary folder, or its notice says why it can't. This needs no window,
-//! so tests start runs as the views do.
+//! temporary folder, or its notice says why it can't. For a tool that takes
+//! only some images, one Theia hasn't read yet is read first (since
+//! 2026-12-28); Theia's own plugins read theirs anyway, and refuse it
+//! themselves. This needs no window, so tests start runs as the views do.
 
 use std::path::{Path, PathBuf};
 
 use theia_plugins::Values;
 use tracing::info;
 
+use crate::accepts::{Accepts, Kind};
 use crate::builtins::Plugin;
+use crate::loader;
 use crate::remembered::{self, Remembered};
 use crate::runs::Runs;
 use crate::temp_folder::{Destination, WriteTo};
@@ -35,9 +39,11 @@ pub struct Launch {
 }
 
 impl Launch {
-    /// Start it. A tool that has gone from the file does nothing.
+    /// Start it on its image, of which `kind` is what Theia knows. A tool
+    /// that has gone from the file does nothing.
     pub fn start(
         &self,
+        kind: Kind,
         tools: &ToolsFile,
         temp_folder: &Path,
         remembered: &mut Remembered,
@@ -57,9 +63,18 @@ impl Launch {
                 if tool.asks() {
                     self.save(&remembered::tool_section(&tool.name), remembered);
                 }
-                match tools::prepare(tool, &self.input, &self.values, temp) {
-                    Ok(prepared) => runs.start(prepared),
-                    Err(why) => runs.not_started(&tool.name, &self.input, why),
+                let prepared = match tools::prepare(tool, &self.input, &self.values, temp) {
+                    Ok(prepared) => prepared,
+                    Err(why) => return runs.not_started(&tool.name, &self.input, why),
+                };
+                if let Some(why) = tool.accepts.refusal(&tool.name, kind) {
+                    runs.not_started(&tool.name, &self.input, why);
+                } else if tool.accepts.fits(kind) == Some(true) {
+                    runs.start(prepared);
+                } else {
+                    let (accepts, name) = (tool.accepts.clone(), tool.name.clone());
+                    let input = self.input.clone();
+                    runs.start_checked(prepared, move || check(&accepts, &name, &input));
                 }
             }
         }
@@ -82,6 +97,19 @@ impl Launch {
         info!(plugin = plugin.name(), input = %input.display(), output = %destination.output.display(), ?values, "converting");
         let work = plugin.work(input, &destination.output, values);
         runs.start_built_in(plugin.name(), input, destination, work);
+    }
+}
+
+/// Read the image at `input` to see whether the tool `name` takes it, and
+/// if not, why. One Theia can't read isn't handed to a tool that asked for
+/// certain images only.
+fn check(accepts: &Accepts, name: &str, input: &Path) -> Result<(), String> {
+    let read = loader::decode(input).map_err(|why| {
+        format!("Theia couldn't read the image to see whether {name} takes it: {why}")
+    })?;
+    match accepts.refusal(name, Kind::of(input, Some(&read.image), None)) {
+        Some(why) => Err(why),
+        None => Ok(()),
     }
 }
 
@@ -131,7 +159,8 @@ mod tests {
                 })
         }
 
-        /// Start `target` on `input`, and give its run once it has ended.
+        /// Start `target` on `input`, which Theia hasn't read, and give its
+        /// run once it has ended.
         fn run(
             &mut self,
             target: Target,
@@ -145,8 +174,19 @@ mod tests {
                 values: values.clone(),
                 write_to,
             };
+            self.launch(&launch, Kind::of(input, None, None))
+        }
+
+        /// The same, where Theia knows the image as `kind`.
+        fn launch(&mut self, launch: &Launch, kind: Kind) -> RunView {
             let temp = self.folder.join("temp");
-            launch.start(&self.tools, &temp, &mut self.remembered, &mut self.runs);
+            launch.start(
+                kind,
+                &self.tools,
+                &temp,
+                &mut self.remembered,
+                &mut self.runs,
+            );
             self.wait(|run| run.end.is_some())
         }
 
@@ -240,6 +280,80 @@ mod tests {
             assert_eq!(run.end, Some(End::NotStarted(why)));
             assert_eq!(std::fs::read(&input).unwrap(), b"image");
         }
+    }
+
+    /// A tool that takes only some images, on one Theia hasn't read: Theia
+    /// reads it, and the tool runs or its notice says why not. Nothing is
+    /// read where what Theia knows settles it, the format alone does, or the
+    /// tool takes the image both as SDR and as HDR.
+    #[test]
+    fn a_tool_runs_only_on_images_it_takes() {
+        let copy = if cfg!(windows) {
+            "cmd /c copy ${input} ${output}"
+        } else {
+            "cp ${input} ${output}"
+        };
+        let tool = |name: &str, accepts: &str| {
+            format!(
+                "[[tool]]\nname = \"{name}\"\ncommand = '''{copy}'''\n\
+                 output = \"${{input.dir}}/{name}/${{input.name}}\"\n\
+                 accepts = {accepts}\n\n"
+            )
+        };
+        let tools = [
+            tool("Upscale", r#"["sdr"]"#),
+            tool("Shrink", r#"["png"]"#),
+            tool("Label", r#"["sdr", "hdr"]"#),
+        ]
+        .concat();
+        let mut scene = Scene::new("accepts", &tools);
+        for tool in &scene.tools.tools {
+            assert!(tool.can_run(), "{:?}", tool.problem);
+        }
+        let [upscale, shrink, label] = [0, 1, 2].map(|index| Target::Tool(scene.tools.id(index)));
+        let [hdr, sdr, broken] = ["hdr.png", "sdr.png", "broken.png"].map(|name| scene.game(name));
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test_assets");
+        std::fs::copy(assets.join("hdr-chart-pq.png"), &hdr).unwrap();
+        std::fs::copy(assets.join("basn6a08.png"), &sdr).unwrap();
+        std::fs::write(&broken, b"image").unwrap();
+
+        let run = scene.run(upscale.clone(), &sdr, &NO_VALUES, WriteTo::Next);
+        assert_eq!(run.end, Some(End::Done), "{run:?}");
+        assert!(scene.game("Upscale/sdr.png").is_file());
+
+        let run = scene.run(upscale.clone(), &hdr, &NO_VALUES, WriteTo::Next);
+        let refused = "This is an HDR PNG, and Upscale takes only SDR images.";
+        assert_eq!(run.end, Some(End::NotStarted(refused.to_owned())));
+        assert!(!scene.game("Upscale/hdr.png").exists());
+
+        let run = scene.run(upscale.clone(), &broken, &NO_VALUES, WriteTo::Next);
+        let Some(End::NotStarted(why)) = run.end else {
+            panic!("{run:?}");
+        };
+        let unread = "Theia couldn't read the image to see whether Upscale takes it: ";
+        assert!(why.starts_with(unread), "{why}");
+        // Its format is all the first asks for, and the second takes it as
+        // SDR and as HDR, so nobody has to read it.
+        for target in [shrink, label] {
+            let run = scene.run(target, &broken, &NO_VALUES, WriteTo::Next);
+            assert_eq!(run.end, Some(End::Done), "{run:?}");
+        }
+
+        // What Theia knows already counts, without reading the image again.
+        let launch = Launch {
+            target: upscale,
+            input: broken.clone(),
+            values: NO_VALUES.clone(),
+            write_to: WriteTo::Next,
+        };
+        let known = |hdr| Kind {
+            hdr: Some(hdr),
+            ..Kind::of(&broken, None, None)
+        };
+        let run = scene.launch(&launch, known(true));
+        assert_eq!(run.end, Some(End::NotStarted(refused.to_owned())));
+        let run = scene.launch(&launch, known(false));
+        assert_eq!(run.end, Some(End::Done), "{run:?}");
     }
 
     /// A tool that asks for settings writes where its dialog says, and they

@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// The extensions the decoders read.
 pub use theia_codecs::EXTENSIONS;
+use theia_codecs::SourceFormat;
 
 pub fn is_supported(path: &Path) -> bool {
     has_extension(path, EXTENSIONS)
@@ -65,19 +66,28 @@ pub fn file_name(path: &Path) -> String {
         .unwrap_or_else(|| path.to_string_lossy().into_owned())
 }
 
-/// The format a file's extension says: JPEG XR, AVIF, PNG, JPEG, WebP.
-pub fn format_label(path: &Path) -> String {
-    let extension = path
-        .extension()
-        .map(|extension| extension.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+/// The format a file's extension says.
+pub fn format_of(path: &Path) -> Option<SourceFormat> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     match extension.as_str() {
-        "jxr" | "wdp" | "hdp" => "JPEG XR".to_owned(),
-        "avif" => "AVIF".to_owned(),
-        "png" => "PNG".to_owned(),
-        "jpg" | "jpeg" => "JPEG".to_owned(),
-        "webp" => "WebP".to_owned(),
-        other => other.to_uppercase(),
+        "jxr" | "wdp" | "hdp" => Some(SourceFormat::JpegXr),
+        "avif" => Some(SourceFormat::Avif),
+        "png" => Some(SourceFormat::Png),
+        "jpg" | "jpeg" => Some(SourceFormat::Jpeg),
+        "webp" => Some(SourceFormat::WebP),
+        _ => None,
+    }
+}
+
+/// [`format_of`] by name, JPEG XR, AVIF, PNG, JPEG or WebP, or else the
+/// extension itself.
+pub fn format_label(path: &Path) -> String {
+    match format_of(path) {
+        Some(format) => format.label().to_owned(),
+        None => path
+            .extension()
+            .map(|extension| extension.to_string_lossy().to_uppercase())
+            .unwrap_or_default(),
     }
 }
 
@@ -196,6 +206,11 @@ mod tests {
         assert_eq!(format_label(Path::new("a.JXR")), "JPEG XR");
         assert_eq!(format_label(Path::new("a.jpeg")), "JPEG");
         assert_eq!(format_label(Path::new("a.avif")), "AVIF");
+        assert_eq!(format_label(Path::new("a.jfif")), "JFIF");
+        for extension in EXTENSIONS {
+            let path = Path::new("a").with_extension(extension);
+            assert!(format_of(&path).is_some(), "{extension}");
+        }
     }
 
     #[test]

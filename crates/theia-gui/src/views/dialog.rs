@@ -22,7 +22,7 @@ use egui::{
 };
 use theia_plugins::{Page, Setting, Values};
 
-use super::tools::truncated;
+use super::tools::{misfit, truncated};
 use super::{Action, Frame};
 use crate::builtins;
 use crate::folder;
@@ -106,7 +106,8 @@ struct Shown {
     page: Page,
     /// Convert or Run.
     action: &'static str,
-    /// Why it can't run, such as a tool's program not found.
+    /// Why it can't run, such as a tool's program not found, or an image it
+    /// turned out not to take while the dialog was open.
     blocked: Option<String>,
     /// Why it can't write to the temporary folder, for a tool that can't.
     temp_blocked: Option<String>,
@@ -200,12 +201,13 @@ pub fn show(ui: &mut Ui, frame: &mut Frame<'_>, held: Vec<Event>) {
 /// The page, title and action of the dialog's target; `None` for a tool
 /// that has gone from the file.
 fn shown(frame: &Frame<'_>, dialog: &Dialog) -> Option<Shown> {
+    let misfit = misfit(frame, &dialog.target, &dialog.input).map(|misfit| misfit.why);
     match &dialog.target {
         Target::Plugin(plugin) => Some(Shown {
             title: plugin.name().to_owned(),
             page: plugin.page(),
             action: "Convert",
-            blocked: None,
+            blocked: misfit,
             temp_blocked: None,
         }),
         Target::Tool(id) => {
@@ -214,7 +216,7 @@ fn shown(frame: &Frame<'_>, dialog: &Dialog) -> Option<Shown> {
                 title: tool.name.clone(),
                 page: tool.page(),
                 action: "Run",
-                blocked: tool.problem.clone(),
+                blocked: tool.problem.clone().or(misfit),
                 temp_blocked: tools::temp_blocked(tool),
             })
         }

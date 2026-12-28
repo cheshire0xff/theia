@@ -22,6 +22,7 @@ use winit::monitor::MonitorHandle;
 use winit::window::{Fullscreen, WindowAttributes, WindowId};
 
 use crate::about::{self, About, Build, Reporter};
+use crate::accepts::Kind;
 use crate::app_icon;
 use crate::compare::{self, Alignment};
 use crate::difference::{self, Mapper};
@@ -1399,12 +1400,19 @@ impl Running {
                     .set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
             }
             Action::ShowInExplorer(paths) => reveal::show_in_file_manager(paths),
-            Action::Run(launch) => launch.start(
-                &self.tools,
-                &self.about.temp_folder,
-                &mut self.remembered,
-                &mut self.runs,
-            ),
+            Action::Run(launch) => {
+                let image = match self.images.get(&launch.input) {
+                    Some(Slot::Ready(shown)) => Some(&*shown.loaded.image),
+                    _ => None,
+                };
+                launch.start(
+                    Kind::of(&launch.input, image, self.thumbs.get(&launch.input)),
+                    &self.tools,
+                    &self.about.temp_folder,
+                    &mut self.remembered,
+                    &mut self.runs,
+                );
+            }
             Action::StopRun(id) => self.runs.stop(id),
             Action::DismissRun(id) => self.runs.dismiss(id),
             Action::CompareRun(id) => {

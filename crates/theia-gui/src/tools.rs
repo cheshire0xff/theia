@@ -24,6 +24,7 @@ use std::time::SystemTime;
 
 use theia_plugins::{Setting, Values};
 
+use crate::accepts::Accepts;
 use crate::temp_folder::Destination;
 
 /// The tools file's name, in the config folder next to `library.txt`.
@@ -51,6 +52,13 @@ pub const READY_MADE: &str = r#"# Theia's tools: each runs on the image you're v
 #           to the file named in the THEIA_RESULT environment variable.
 # detached  true for apps with their own window: Theia starts them and
 #           doesn't wait
+# accepts   which images it takes, when not all of them: the menus grey it
+#           on the others. A list, where one entry that fits is enough:
+#             accepts = ["sdr"]               SDR images
+#             accepts = ["hdr avif"]          HDR AVIF images
+#             accepts = ["sdr", "hdr avif"]   both
+#           An entry is sdr or hdr, a format (png, jpeg, webp, avif or
+#           jxr), or both.
 #
 # In a command or an output:
 #   ${input}       the image's full path
@@ -112,6 +120,8 @@ pub struct Tool {
     pub output: Option<String>,
     /// Started and left alone: no waiting, no output read, no compare.
     pub detached: bool,
+    /// The images it takes: all of them, unless its `accepts` says which.
+    pub accepts: Accepts,
     /// The line its `[[tool]]` starts on, counted from 1.
     pub line: Option<usize>,
     /// Why it can't run, such as a program not found.
@@ -367,6 +377,11 @@ fn escape_in(raw: &str) -> Option<String> {
     None
 }
 
+/// The keys a tool's table can have.
+const TOOL_KEYS: &[&str] = &[
+    "name", "command", "output", "detached", "accepts", "setting",
+];
+
 /// One `[[tool]]` table, checked.
 fn read_tool(table: &toml_edit::Table, line: Option<usize>, text: &str) -> Tool {
     let mut problems = Vec::new();
@@ -401,16 +416,24 @@ fn read_tool(table: &toml_edit::Table, line: Option<usize>, text: &str) -> Tool 
             false
         }),
     };
+    let accepts = match table.get("accepts").map(Accepts::read) {
+        None => Accepts::default(),
+        Some(Ok(accepts)) => accepts,
+        Some(Err(problem)) => {
+            problems.push(problem);
+            Accepts::default()
+        }
+    };
     for (key, _) in table.iter() {
-        if !["name", "command", "output", "detached", "setting"].contains(&key) {
+        if !TOOL_KEYS.contains(&key) {
             let at = table
                 .key(key)
                 .and_then(toml_edit::Key::span)
                 .map(|span| format!(" on line {}", line_of(text, span.start)))
                 .unwrap_or_default();
             problems.push(format!(
-                "Unknown key “{key}”{at}: a tool has name, command, output, detached and \
-                 [[tool.setting]]s."
+                "Unknown key “{key}”{at}: a tool has name, command, output, detached, accepts \
+                 and [[tool.setting]]s."
             ));
         }
     }
@@ -453,6 +476,7 @@ fn read_tool(table: &toml_edit::Table, line: Option<usize>, text: &str) -> Tool 
         command,
         output,
         detached,
+        accepts,
         line,
         problem: (!problems.is_empty()).then(|| problems.join(" ")),
         settings,
@@ -1176,6 +1200,7 @@ mod tests {
             command: "echo --in ${input} '${output.name}'".to_owned(),
             output: Some("out/${input.stem}.avif".to_owned()),
             detached: false,
+            accepts: Accepts::default(),
             line: None,
             problem: None,
             settings: Vec::new(),
@@ -1204,6 +1229,7 @@ mod tests {
             command: "x ${input} ${output}".to_owned(),
             output: Some(output.to_owned()),
             detached: false,
+            accepts: Accepts::default(),
             line: None,
             problem: None,
             settings: Vec::new(),
@@ -1400,6 +1426,59 @@ detached = true
         let upscale = &file.tools[0];
         assert_eq!(upscale.settings.len(), 1, "{example}");
         assert_eq!(upscale.settings[0].with_unit(2), "2×");
+        // So do its examples of accepts, which say what each means.
+        let mut examples = 0;
+        for line in READY_MADE.lines() {
+            let line = line.trim_start_matches(['#', ' ']);
+            let Some((list, means)) = line
+                .strip_prefix("accepts = ")
+                .and_then(|line| line.split_once(']'))
+            else {
+                continue;
+            };
+            examples += 1;
+            let tool = tool_that(&format!("accepts = {list}]"));
+            assert_eq!(tool.problem, None, "{line}");
+            let only_for = tool.accepts.only_for().unwrap();
+            let means = means
+                .trim()
+                .replace("both", "SDR images and HDR AVIF images");
+            assert_eq!(only_for, format!("Only for {means}"));
+        }
+        assert_eq!(examples, 3);
+    }
+
+    /// A tool this machine can run, with more lines.
+    fn tool_that(lines: &str) -> Tool {
+        let exe = std::env::current_exe().unwrap();
+        let text = format!(
+            "[[tool]]\nname = \"Upscale\"\ncommand = '\"{}\" ${{input}}'\n{lines}\n",
+            exe.display()
+        );
+        ToolsFile::parse(&text).tools.remove(0)
+    }
+
+    /// A tool takes every image unless its accepts line says which. A wrong
+    /// line is the tool's problem, and it doesn't run until it is fixed.
+    #[test]
+    fn a_tool_says_which_images_it_takes() {
+        assert_eq!(tool_that("").accepts, Accepts::default());
+        let sdr = tool_that("accepts = [\"SDR\"]");
+        assert_eq!(sdr.problem, None);
+        assert_eq!(sdr.accepts, Accepts::sdr());
+        let wrong = tool_that("accepts = [\"tiff\"]");
+        assert_eq!(
+            wrong.problem.as_deref(),
+            Some("accepts has “tiff”, which isn't sdr, hdr, png, jpeg, webp, avif or jxr.")
+        );
+        let typo = tool_that("accept = [\"sdr\"]");
+        assert_eq!(
+            typo.problem.as_deref(),
+            Some(
+                "Unknown key “accept” on line 4: a tool has name, command, output, detached, \
+                 accepts and [[tool.setting]]s."
+            )
+        );
     }
 
     /// A tool's settings: read and checked, filled in for ${key}, and

@@ -13,7 +13,9 @@ use egui_wgpu::wgpu;
 use theia_codecs::{
     DecodedImage, Samples, SourceFormat, SourceInfo, THUMBNAIL_MAX, make_thumbnail,
 };
-use theia_core::color::{ColorDescription, ColorOrigin, Output, SdrHighlights, Viewing};
+use theia_core::color::{
+    ColorDescription, ColorOrigin, Output, Primaries, SdrHighlights, Transfer, Viewing,
+};
 use theia_render_wgpu::gfx::swapchain::SurfaceMode;
 use theia_sets::{Image, Set};
 
@@ -29,7 +31,7 @@ use crate::runs::{End, RunView};
 use crate::session::{CompareTab, DetailsTab, Page, Session, SettingsTab};
 use crate::sets::{FolderSets, SetHere};
 use crate::theme::{self, Accent};
-use crate::thumbs::{Entry, Facts, entry_of, is_hdr_file};
+use crate::thumbs::{Entry, Facts, entry_of};
 use crate::tools::{self, ToolsFile};
 use crate::views::{self, Frame, Thumb};
 
@@ -77,6 +79,30 @@ fn picture(name: &str, size: [u32; 2], tint: [f32; 3]) -> LoadedImage {
     }
 }
 
+/// The test picture as an HDR capture: the same light, in linear scRGB.
+fn capture(name: &str, size: [u32; 2], tint: [f32; 3], format: SourceFormat) -> LoadedImage {
+    let mut capture = picture(name, size, tint);
+    let image = Arc::get_mut(&mut capture.image).expect("no one else has it");
+    let Samples::U8(samples) = &image.samples else {
+        unreachable!("8-bit samples");
+    };
+    // 1.0 is 80 nits there, and the picture's white 203.
+    let light = |value: f32| Transfer::Srgb.decode_channel(0, value) * 203.0 / 80.0;
+    let samples = samples.iter().enumerate().map(|(index, value)| {
+        let value = f32::from(*value) / 255.0;
+        let is_alpha = index % 4 == 3;
+        half::f16::from_f32(if is_alpha { value } else { light(value) })
+    });
+    image.samples = Samples::F16(samples.collect());
+    image.color = ColorDescription::new(
+        Primaries::SRGB,
+        Transfer::LinearScrgb,
+        ColorOrigin::FormatDefault,
+    );
+    image.source = SourceInfo::new(format, 16);
+    capture
+}
+
 /// A copy of the test picture with noise that grows to the right and down,
 /// up to `most` codes, so that its map has every color.
 fn noisy_copy(name: &str, size: [u32; 2], most: f32) -> LoadedImage {
@@ -116,6 +142,33 @@ const TINTS: [[f32; 3]; 5] = [
     [0.8, 0.9, 1.2],
     [1.0, 0.8, 1.0],
 ];
+
+/// The test pictures, named as if in `folder`.
+fn pictures(folder: &str) -> Vec<LoadedImage> {
+    NAMES
+        .iter()
+        .zip(TINTS)
+        .enumerate()
+        .map(|(index, (name, tint))| {
+            // One smaller shot, as a 2560-wide capture beside 3840-wide ones.
+            let size = if index == 2 { [640, 360] } else { [960, 540] };
+            picture(&format!("{folder}{name}"), size, tint)
+        })
+        .collect()
+}
+
+/// The same, with the JPEG XR and AVIF ones in HDR.
+fn captures(folder: &str) -> Vec<LoadedImage> {
+    let mut images = pictures(folder);
+    for (image, tint) in images.iter_mut().zip(TINTS) {
+        let name = image.image.path.display().to_string();
+        let format = crate::folder::format_of(&image.image.path);
+        if let Some(format @ (SourceFormat::JpegXr | SourceFormat::Avif)) = format {
+            *image = capture(&name, [960, 540], tint, format);
+        }
+    }
+    images
+}
 
 struct Shooter {
     device: wgpu::Device,
@@ -170,16 +223,11 @@ impl Shooter {
 
     /// The test pictures, named as if in `folder`.
     fn in_folder(folder: &str) -> Option<Self> {
-        let images = NAMES
-            .iter()
-            .zip(TINTS)
-            .enumerate()
-            .map(|(index, (name, tint))| {
-                // One smaller shot, as a 2560-wide capture beside 3840-wide ones.
-                let size = if index == 2 { [640, 360] } else { [960, 540] };
-                picture(&format!("{folder}{name}"), size, tint)
-            })
-            .collect();
+        Self::of(pictures(folder))
+    }
+
+    /// `images`, shot into `target/screenshots`.
+    fn of(images: Vec<LoadedImage>) -> Option<Self> {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/screenshots");
         let mut shooter = Self::with(images, folder)?;
         shooter.making = Some([268, 312]);
@@ -198,7 +246,7 @@ impl Shooter {
                 let Entry::Made {
                     facts,
                     pixels: Some(pixels),
-                } = entry_of(&thumbnail, is_hdr_file(&loaded.image))
+                } = entry_of(&thumbnail, loaded.image.is_hdr())
                 else {
                     unreachable!("a thumbnail has pixels");
                 };
@@ -393,9 +441,10 @@ impl Shooter {
         for (index, path) in paths.into_iter().enumerate() {
             let picture = index % self.thumbnails.len();
             let mut facts = self.thumbnails[picture].0;
-            // The JPEG XR captures are HDR, brighter than SDR white.
-            if path.extension().is_some_and(|extension| extension == "jxr") {
-                facts.hdr_file = true;
+            // The JPEG XR captures are HDR, brighter than SDR white, and
+            // the others SDR, whichever test picture they show.
+            facts.hdr_file = path.extension().is_some_and(|extension| extension == "jxr");
+            if facts.hdr_file {
                 facts.relative = false;
                 facts.peak = 1_560.0 - 130.0 * (index % 4) as f32;
             }
@@ -1702,7 +1751,7 @@ fn sets_screenshots() {
 #[test]
 #[ignore = "writes screenshots for checking the layout by eye"]
 fn tools_screenshots() {
-    let Some(mut shooter) = Shooter::in_folder(r"D:\Captures\Cyberpunk 2077\") else {
+    let Some(mut shooter) = Shooter::of(captures(r"D:\Captures\Cyberpunk 2077\")) else {
         eprintln!("no GPU adapter: no screenshots");
         return;
     };
@@ -1825,7 +1874,11 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
     shooter.shoot("plugin-sdr-jpeg-temp", &mut session, size, 1.0, Vec::new());
     session.dialog = Some(dialog(Target::Plugin(Plugin::UltraHdr)));
     shooter.shoot("plugin-ultra-hdr", &mut session, size, 1.0, Vec::new());
-    session.dialog = Some(dialog(Target::Plugin(Plugin::SdrToHdr)));
+    // On the JPEG: it takes SDR images only.
+    session.dialog = Some(crate::session::Dialog {
+        input: shooter.paths[3].clone(),
+        ..dialog(Target::Plugin(Plugin::SdrToHdr))
+    });
     shooter.shoot("plugin-sdr-to-hdr", &mut session, size, 1.0, Vec::new());
     session.dialog = Some(dialog(Target::Tool(shooter.tools.id(upscale))));
     shooter.shoot("plugin-tool", &mut session, size, 1.0, Vec::new());
@@ -2033,6 +2086,143 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         1.0,
         vec![key(Key::T)],
     );
+}
+
+/// Tools that take only some images (approved on 2026-12-28): the ⋯ menu on
+/// an HDR and an SDR image, the library's menu, a dialog whose image turned
+/// out not to fit, the notice, and Settings.
+#[test]
+#[ignore = "writes screenshots for checking the layout by eye"]
+fn accepts_screenshots() {
+    use crate::builtins::Plugin;
+    use crate::launch::Target;
+
+    let Some(mut shooter) = Shooter::of(captures(r"D:\Captures\Cyberpunk 2077\")) else {
+        eprintln!("no GPU adapter: no screenshots");
+        return;
+    };
+    let size = [1440.0, 900.0];
+    shooter.tools = ToolsFile::parse(&format!(
+        r#"{}
+[[tool]]
+name = "Upscale"
+command = "upscale ${{input}} ${{output}} --model AnimeSharpV4.safetensors"
+output = "${{input.dir}}/conversions-upscale/${{input.stem}} x${{scale}}.png"
+accepts = ["sdr"]
+
+[[tool.setting]]
+key = "scale"
+label = "Scale"
+default = 2
+min = 2
+max = 4
+step = 2
+unit = "×"
+
+[[tool]]
+name = "Smaller AVIF"
+command = "python smaller_avif.py ${{input}} ${{output}}"
+output = "${{input.dir}}/smaller/${{input.stem}} q${{quality}}.avif"
+accepts = ["hdr avif"]
+
+[[tool.setting]]
+key = "quality"
+label = "Quality"
+default = 80
+min = 50
+max = 100
+unit = "%"
+
+[[tool]]
+name = "Web copy"
+command = "python web_copy.py ${{input}} ${{output}}"
+output = "${{input.dir}}/web/${{input.stem}}.jpg"
+accepts = ["sdr", "hdr avif"]
+
+[[tool]]
+name = "Open in Krita"
+command = "krita ${{input}}"
+detached = true
+accepts = ["png", "jpeg"]
+
+[[tool]]
+name = "Sharpen"
+command = "python sharpen.py ${{input}} ${{output}}"
+output = "${{input.dir}}/sharp/${{input.stem}}.png"
+accepts = ["tiff"]
+"#,
+        tools::READY_MADE
+    ));
+    shooter.tools.path = Some(PathBuf::from("/home/me/.config/theia/tools.toml"));
+    // As where every program is installed.
+    for tool in &mut shooter.tools.tools {
+        tool.problem = tool
+            .problem
+            .take()
+            .filter(|problem| !problem.starts_with("Not found"));
+    }
+
+    let mut session = shooter.session(Page::Image, 0);
+    let menu = vec![key(Key::T)];
+    shooter.shoot("accepts-menu-hdr", &mut session, size, 1.0, menu.clone());
+    let pointed = vec![
+        key(Key::T),
+        hover(1100.0, 443.0),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+    ];
+    shooter.shoot("accepts-menu-tooltip", &mut session, size, 1.0, pointed);
+    session.go_to(3);
+    shooter.shoot("accepts-menu-sdr", &mut session, size, 1.0, menu);
+
+    session.go_to(0);
+    session.dialog = Some(crate::session::Dialog {
+        target: Target::Plugin(Plugin::SdrToHdr),
+        input: shooter.paths[0].clone(),
+        values: Plugin::SdrToHdr.page().defaults(),
+        texts: Default::default(),
+        copied: false,
+        write_to: crate::temp_folder::WriteTo::Next,
+    });
+    let pointed = vec![hover(888.0, 717.0), Vec::new(), Vec::new(), Vec::new()];
+    shooter.shoot("accepts-dialog", &mut session, size, 1.0, pointed);
+    session.dialog = None;
+
+    shooter.runs = vec![RunView {
+        id: 1,
+        name: "Upscale".to_owned(),
+        input: shooter.paths[0].clone(),
+        output: None,
+        elapsed: Duration::ZERO,
+        last_line: String::new(),
+        errors: String::new(),
+        printed_any: false,
+        end: Some(End::NotStarted(
+            "This is an HDR JPEG XR, and Upscale takes only SDR images.".to_owned(),
+        )),
+        built_in: false,
+        keep: None,
+    }];
+    shooter.shoot("accepts-notice", &mut session, size, 1.0, Vec::new());
+    shooter.runs.clear();
+
+    // Tall enough for all of it, then in the narrowest window's width.
+    let mut session = shooter.session(Page::Settings, 0);
+    for (name, size, open) in [
+        ("accepts-settings", [1440.0, 1500.0], None),
+        ("accepts-settings-open", [1440.0, 1500.0], Some(1)),
+        ("accepts-settings-narrow", [720.0, 2200.0], None),
+    ] {
+        session.settings_tool = open;
+        shooter.shoot(name, &mut session, size, 1.0, Vec::new());
+    }
+
+    shooter.fill_library();
+    let mut library = shooter.library_session(&[]);
+    let mut frames = click_with(40.0, 420.0, PointerButton::Secondary);
+    frames.extend([hover(100.0, 515.0), Vec::new(), Vec::new(), Vec::new()]);
+    shooter.shoot("accepts-library-menu", &mut library, size, 1.0, frames);
 }
 
 /// Move to Recycle Bin: the notice, a move that failed, and the library's

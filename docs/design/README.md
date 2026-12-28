@@ -13,8 +13,9 @@ The row's note was approved again later still, when DirectX 12 became
 Theia's API on Windows. Writing to a temporary folder was approved the
 same day, and so was the calmer top bar of the image and compare views.
 Difference in the compare view, and the strip, a second row under that bar,
-were approved on 2026-12-23, and sets on 2026-12-24. The mockups are the
-"Theia UI mockups" design canvas:
+were approved on 2026-12-23, sets on 2026-12-24, and tools that take only
+some images on 2026-12-28. The mockups are the "Theia UI mockups" design
+canvas:
 - Start;
 - the image view, with details, and with images marked for comparing;
 - the compare view: grid, with details, split, side by side, the Images tab
@@ -78,6 +79,11 @@ were approved on 2026-12-23, and sets on 2026-12-24. The mockups are the
   board here is drawn after it, without the captures. The boards of
   Compare drawn before have no line for the sets, and show Difference
   where it was.
+- tools that take only some images: the ⋯ menu on an HDR and on an SDR
+  image, a tile's menu in the library, Settings, and the notice when a
+  tool didn't run. They were drawn on a canvas of their own, "Theia: Tools
+  that take only some images"; their sources are here with the others.
+  The menus drawn before have no greyed rows.
 
 An earlier calmer image view top bar is on the canvas too, parked on
 2026-12-06; the one approved on 2026-12-22 took its place. So is Recent
@@ -169,7 +175,8 @@ Photos. Dark only.
   | outline | `#2b2b2b` | segmented and joined choices, the zoom button, bar separators |
   | text | `#ffffff` | |
   | muted | `#c4c4c4` | labels, descriptions, numbers' units, the top bar's icons |
-  | faint | `#6a6a6a` | disabled tabs, HDR on an SDR screen, path separators, the thumbnail spinner |
+  | greyed | `#8f8f8f` | a menu's plugin or tool that doesn't take the image |
+  | faint | `#6a6a6a` | disabled tabs, HDR on an SDR screen, path separators, the thumbnail spinner, a greyed row's key |
   | accent | system accent made readable; `#40acff` from Windows' default blue | "what you point at" and what is on |
   | accent fill | accent at 14% | a pressed toggle or selected item |
   | ok | `#6ccb5f` | the output status dot, a finished tool |
@@ -578,7 +585,9 @@ Redesigned and approved on 2026-12-04.
     tile.
 - **Right-click menu:** Open (Enter), Mark or Unmark (M), Show in Explorer,
   Copy path, Move to Recycle Bin (Del), then the tools, as in the image
-  view's ⋯ menu (both added on 2026-12-06).
+  view's ⋯ menu (both added on 2026-12-06). It has names only, so the
+  tooltip of a greyed tool says why it is greyed (since 2026-12-28; see
+  Tools That Take Only Some Images below).
 - **Thumbnails being made** show a spinner and fade in when ready. A file
   that can't be read gets a tile saying why, such as "Can't read this file:
   it ends early".
@@ -1116,6 +1125,8 @@ compare view has none.
     full path. Since 2026-12-22 a plugin or tool set to write to the
     temporary folder says "Writes to the temporary folder" (see Write to a
     Temporary Folder below);
+  - since 2026-12-28, a plugin or tool that doesn't take the image is
+    greyed (see Tools That Take Only Some Images below);
   - a line, then Edit tools…, which opens Settings;
   - T again, Esc or a click elsewhere closes the menu.
 - **The run notice,** at the bottom right of the image, 440 points wide, in
@@ -1171,8 +1182,8 @@ Settings has them, so that the version is easy to find.
     current image, each in its own box: the program as found on PATH (in
     the warning tone when it isn't), filled-in placeholders in accent, the
     rest muted; then its output path;
-  - beside the list, "In a command": the placeholders and the four keys a
-    tool has, and a note that no shell runs the command.
+  - beside the list, "In a command": the placeholders and the keys a tool
+    has, and a note that no shell runs the command.
 - **About** (since 2026-12-22): what is running and where Theia keeps its
   files, for knowing which build this is and for bug reports. Rows as in
   the Tools list: a name in semibold, then the value with a muted note
@@ -1290,9 +1301,9 @@ and scale, so its dialog is the approved one and had no mockup.
     in accent;
   - at the bottom, Copy command (plugins only: the `theia-cli` line for
     these settings, "Copied" once clicked) and Reset at the left; Cancel
-    and Convert (Run for a tool, solid accent) at the right. Run is
-    greyed while the tool can't run, such as its program not found, and
-    its tooltip says why.
+    and Convert (Run for a tool, solid accent) at the right. The button is
+    greyed while the tool can't run, such as its program not found, or
+    when it doesn't take the image, and its tooltip says why.
 - **Values** start where they were left, and are saved when the plugin
   runs. Reset goes back to the defaults, which its tooltip lists.
 - **An edit to the tools file** while a tool's dialog is open can't put
@@ -1305,7 +1316,9 @@ and scale, so its dialog is the approved one and had no mockup.
 - **Runs** show on the run notice as a tool's do, with Stop. An SDR image
   given to SDR JPEG says "It's an SDR image already: SDR JPEG converts HDR
   images." and writes nothing, and an HDR image given to SDR to HDR says
-  "It's an HDR image already: SDR to HDR converts SDR images."
+  "It's an HDR image already: SDR to HDR converts SDR images." Since
+  2026-12-28 the menus grey them on such images, so this shows only for an
+  image Theia hadn't read yet.
 - **New plugins:** the dialog is drawn from the plugin's page of
   settings, so a new plugin whose settings are kinds the dialog already
   has (whole numbers, and a program's path) uses it as it is, with a row
@@ -1387,6 +1400,45 @@ image's folder, and Keep moves the one worth keeping next to the image.
   with "23 files, 118 MB, from trying settings. Theia deletes the ones
   older than a week.", and Open folder and Copy path.
 
+### Tools That Take Only Some Images
+
+Approved on 2026-12-28. A tool can say which images it takes with an
+`accepts` line in the tools file, such as `accepts = ["sdr", "hdr avif"]`;
+[PLUGINS.md](../PLUGINS.md) has the rules. Theia's own plugins go by them
+too: SDR JPEG and Ultra HDR are for HDR images, SDR to HDR for SDR ones.
+
+- **In the ⋯ menu** a plugin or tool that doesn't take the image stays in
+  its place, so the numbers don't move, but is greyed: its name, the line
+  under it and a detached tool's arrow in the greyed tone, and its number
+  in the faint one. The line says what it is for in place of where it
+  writes: "Only for SDR images", "Only for HDR AVIF images", "Only for SDR
+  images and HDR AVIF images". The tooltip says it in full: "This is an
+  HDR JPEG XR, and Upscale takes only SDR images."
+- **In the library's right-click menu** its name is greyed, with the same
+  tooltip.
+- **A click on a greyed row,** or its number, does nothing, and the menu
+  stays open, where the row says why.
+- **A tool with a problem** says "Can't run: …" as before, whatever the
+  image, as the problem comes first.
+- **An image Theia hasn't read yet** may not say whether it is HDR, so
+  nothing is greyed for that. Where it matters to the tool, Theia reads
+  the image when the tool starts, with the run notice showing meanwhile.
+  If the tool doesn't take it, the notice says "Upscale didn't run" and,
+  in the mono box, why, in the tooltip's words. A detached tool shows no
+  notice unless it didn't run. If Theia finds out while a dialog is open,
+  the dialog's button is greyed.
+- **In Settings** a line under a tool's command says "Only for SDR
+  images", before what it asks for. Opened on an image it doesn't take, it
+  says "It doesn't take shot.jxr, an HDR JPEG XR. It would run:". Beside
+  the list, `accepts` is one of a tool's keys, and "Which images it takes",
+  before "Settings to ask for", explains it with three examples. A mistake
+  in the line is the tool's problem, in the warning tone, such as "accepts
+  has “tiff”, which isn't sdr, hdr, png, jpeg, webp, avif or jxr."
+
+The boards don't show all of this. What a click on a greyed row does, the
+dialog's greyed button and what Settings says of an opened tool were
+settled when it was built.
+
 ## Keyboard and Mouse
 
 | Input | Image view | Compare | Library |
@@ -1408,7 +1460,7 @@ image's folder, and Keep moves the one worth keeping next to the image.
 | S | HDR or SDR preview; nothing on an SDR screen | same | |
 | Shift+S | Highlights in SDR: Tone curve or Clip | same | |
 | T | the ⋯ menu | | |
-| 1 to 9 | with the ⋯ menu open: 1 to 3 Theia's plugins, 4 on the tools | | |
+| 1 to 9 | with the ⋯ menu open: 1 to 3 Theia's plugins, 4 on the tools; nothing on a greyed one | | |
 | Enter, Esc | in a plugin's dialog: convert, cancel | same | same |
 | K | Keep: the newest notice's file in the temporary folder moves next to its image | same | same |
 | Del | move the image to the Recycle Bin | | same, for the image in the focus ring |

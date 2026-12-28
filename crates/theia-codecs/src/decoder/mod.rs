@@ -239,6 +239,13 @@ pub struct DecodedImage {
 }
 
 impl DecodedImage {
+    /// Whether the file is HDR: its transfer is, or it has a gain map
+    /// (FR-1.7), whose base is SDR but whose picture isn't. A dim HDR
+    /// capture is still one.
+    pub fn is_hdr(&self) -> bool {
+        self.color.transfer.is_hdr() || self.gain_map.is_some()
+    }
+
     /// The RGBA sample values at a pixel, as [`Samples::rgba`] returns them.
     pub fn pixel(&self, x: u32, y: u32) -> Option<[f32; 4]> {
         if x >= self.width || y >= self.height {

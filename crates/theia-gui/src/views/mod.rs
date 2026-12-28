@@ -21,11 +21,12 @@ mod tools;
 mod top_bar;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use theia_codecs::Analysis;
 use theia_core::color::Output;
 
+use crate::accepts::Kind;
 use crate::difference::{Couple, Maps};
 use crate::launch::Launch;
 use crate::library::Library;
@@ -177,6 +178,18 @@ pub struct Frame<'a> {
     /// What Settings' About tab shows of this build, the system and the
     /// folders (since 2026-12-22).
     pub about: &'a crate::about::About,
+}
+
+impl Frame<'_> {
+    /// What the image at `path` is, as far as Theia knows it.
+    pub fn kind_of(&self, path: &Path) -> Kind {
+        let image = match self.current {
+            // By its own path: a key may have stepped past it this frame.
+            Current::Ready(loaded) if loaded.image.path == path => Some(&*loaded.image),
+            _ => None,
+        };
+        Kind::of(path, image, self.thumbs.get(path))
+    }
 }
 
 /// Things a view asks the app to do after the frame.

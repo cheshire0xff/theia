@@ -120,8 +120,7 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>) {
             Key::Num9,
         ];
         if let Some(index) = NUMBERS.iter().position(|key| pressed(*key)) {
-            tools::close_menu(ctx);
-            tools::run(frame, index);
+            tools::press(ctx, frame, index);
         }
     }
     if !focused && recycle::del_pressed(ctx) {

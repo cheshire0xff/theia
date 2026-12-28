@@ -706,6 +706,20 @@ fn menu_item(
     response
 }
 
+/// A menu row that can't be picked here, greyed: its tooltip says why.
+fn greyed_item(ui: &mut Ui, label: &str, why: &str) {
+    let width = ui.available_width().max(160.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
+    ui.painter().text(
+        pos2(rect.left() + 12.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        theme::text(theme::BODY),
+        tone::GREYED,
+    );
+    response.on_hover_text(why);
+}
+
 /// The row under the top bar: the path first, then for a folder the
 /// filter and the kinds, and at the right end the Names switch and the
 /// size. Where they don't fit, the last two go on a row of their own.
@@ -1741,7 +1755,10 @@ fn image_tile(
 
     let mut action = None;
     let file = frame.tools;
-    response.context_menu(|ui| {
+    // Its rows close it themselves, so a click on a greyed one doesn't.
+    let menu = egui::Popup::context_menu(&response)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    menu.show(|ui| {
         ui.set_width(220.0);
         ui.spacing_mut().item_spacing.y = 0.0;
         if menu_item(ui, accent, "Open", Some("Enter"), false).clicked() {
@@ -1773,7 +1790,14 @@ fn image_tile(
                 menu_separator(ui);
             }
             let name = super::tools::row_name(file, &target);
+            if let Some(misfit) = super::tools::misfit(frame, &target, path) {
+                greyed_item(ui, &name, &misfit.why);
+                continue;
+            }
             let item = menu_item(ui, accent, &name, None, false);
+            if item.clicked() {
+                ui.close();
+            }
             // A tool with a problem doesn't run; its tooltip says why.
             let problem = match &target {
                 Target::Tool(id) => file.get(id).and_then(|tool| tool.problem.as_ref()),
@@ -1783,7 +1807,6 @@ fn image_tile(
                 item.on_hover_text(format!("Can't run: {problem}"));
             } else if item.clicked() {
                 action = Some(TileAction::Pick(target));
-                ui.close();
             }
         }
     });

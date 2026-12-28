@@ -263,9 +263,11 @@ Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
   stream, reading its lines, and one that waits for the process, checking
   every 100 ms whether Stop was asked. Each new line wakes the UI thread.
   A detached tool gets one thread, which only waits for it to end, so it
-  doesn't linger as a zombie on Linux. A plugin runs on one thread of its
-  own; it reports each stage as a line, checks Stop between stages, and
-  tone-maps, or runs GMNet, on `rayon`'s threads.
+  doesn't linger as a zombie on Linux. A tool that takes only some images
+  may first need a thread that reads the image, to see whether it is one
+  of them (FR-7.7). A plugin runs on one thread of its own; it reports
+  each stage as a line, checks Stop between stages, and tone-maps, or runs
+  GMNet, on `rayon`'s threads.
 * **Inbox thread.** It holds the one-window lock and checks every 250 ms
   for a path that a later Theia handed over, and wakes the UI thread with
   it (see One Window).
@@ -486,10 +488,16 @@ library tile. Anything more complex is a script the command runs.
   flags, and checks the output isn't the image. No shell runs a command,
   so a path with spaces, `'` or `&` stays one argument. It has no UI, so
   tests cover it all.
+* `accepts.rs` reads a tool's `accepts` line and says whether an image
+  fits it (FR-7.7, 2026-12-28). What Theia knows of an image is a `Kind`:
+  whether it is HDR, from the decoded image or its thumbnail's facts, and
+  its format, from the extension as in the library. So the answer is yes,
+  no or not known yet, and the menus grey a row only on a no.
 * `launch.rs` starts what a menu or the dialog asks for, a tool or a
   plugin (see below). It saves what the dialog chose for the next time and
-  starts the run, or has a notice say why it can't. It needs no window, so
-  its tests start real runs.
+  starts the run, or has a notice say why it can't. When it isn't known
+  yet whether a tool takes the image, the run reads the image first. It
+  needs no window, so its tests start real runs.
 * `runs.rs` starts a prepared tool in the image's folder and follows it on
   the tool threads above. Success is exit 0 with the output written: its
   size, modified time or change time differs from before the run. Stop
@@ -526,9 +534,10 @@ plugins themselves are in
 converts one image. [PLUGINS.md](PLUGINS.md) describes them.
 
 * `builtins.rs` lists the plugins for the menus, gives each its page,
-  its output and the work to run, and writes Copy
+  the images it converts, its output and the work to run, and writes Copy
   command's `theia-cli` line, quoted for PowerShell on Windows and for
-  sh elsewhere.
+  sh elsewhere. A plugin also refuses the wrong images itself, once it has
+  read one, so it needs no check before it starts.
 * `remembered.rs` reads and writes `plugins.toml`: the values last chosen
   for each plugin and each tool that asks. It keeps sections it no
   longer reads, such as hdrshot's path from before step 10c.

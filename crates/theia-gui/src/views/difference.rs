@@ -23,7 +23,6 @@ use crate::compare::{Comparison, OriginalBy, letter};
 use crate::difference::{self, Couple, Standing};
 use crate::icons::Icon;
 use crate::theme::{self, Accent, tone};
-use crate::thumbs::is_hdr_file;
 use crate::widgets;
 
 /// Between a readout and what stands beside it.
@@ -817,7 +816,7 @@ fn caution(
         })
         .collect();
     let white = format!("SDR white {:.0} nits", frame.session.viewing.sdr_white_nits);
-    let (hdr, sdr): (Vec<_>, Vec<_>) = images.iter().partition(|(_, image)| is_hdr_file(image));
+    let (hdr, sdr): (Vec<_>, Vec<_>) = images.iter().partition(|(_, image)| image.is_hdr());
     if let ([(hdr, _)], [(sdr, _)]) = (&hdr[..], &sdr[..]) {
         let white = white.replace("white ", "white, ");
         return Some(format!(
