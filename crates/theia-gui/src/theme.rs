@@ -20,13 +20,15 @@ pub mod tone {
     pub const OUTLINE: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x2b);
     pub const TEXT: Color32 = Color32::WHITE;
     pub const MUTED: Color32 = Color32::from_rgb(0xc4, 0xc4, 0xc4);
+    /// A menu's row that can't be picked here: 4.7 to 1 on a popup.
+    pub const GREYED: Color32 = Color32::from_rgb(0x8f, 0x8f, 0x8f);
     /// White at 6%: a hovered flat button or row.
     pub const HOVER: Color32 = Color32::from_rgba_premultiplied(15, 15, 15, 15);
     /// A slider's groove.
     pub const TRACK: Color32 = Color32::from_rgb(0x3c, 0x3c, 0x3c);
     /// A switch that is off, and its knob.
     pub const SWITCH_OFF: Color32 = Color32::from_rgb(0x37, 0x37, 0x37);
-    /// A mark on a track, such as exposure's 0.
+    /// A mark on a track, such as exposure's 0, and a greyed row's key.
     pub const MARK: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
     pub const OK: Color32 = Color32::from_rgb(0x6c, 0xcb, 0x5f);
     /// Assumed color, and warnings.

@@ -169,7 +169,7 @@ impl Primaries {
 /// so that isn't rejected.
 fn chromaticity_to_xyz(chromaticity: Chromaticity) -> Option<[f64; 3]> {
     let Chromaticity { x, y } = chromaticity;
-    (x.is_finite() && y.is_finite() && y > 1.0e-6).then(|| [x / y, 1.0, (1.0 - x - y) / y])
+    (x.is_finite() && y.is_finite() && y > 1.0e-6).then_some([x / y, 1.0, (1.0 - x - y) / y])
 }
 
 /// The Bradford transform of XYZ colors seen under white `from` to how they

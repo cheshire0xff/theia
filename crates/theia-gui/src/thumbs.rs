@@ -26,13 +26,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use theia_codecs::thumbnail::{pack, unpack};
 use theia_codecs::{DecodedImage, THUMBNAIL_MAX, Thumbnail, make_thumbnail};
-use theia_core::color::Transfer;
 use tracing::{debug, warn};
 
 const MAGIC: &[u8; 8] = b"THEIATHB";
 /// Raised whenever the layout or the thumbnails' making changes. 2: gain-map
-/// JPEGs hold their HDR light and count as HDR files.
-pub const VERSION: u16 = 2;
+/// JPEGs hold their HDR light and count as HDR files. 3: files in linear
+/// light count as HDR files too.
+pub const VERSION: u16 = 3;
 const RELATIVE: u16 = 1;
 const FAILED: u16 = 2;
 const HDR: u16 = 4;
@@ -74,8 +74,7 @@ pub struct Facts {
     /// Nits for absolute content, a share of SDR white for relative.
     pub peak: f32,
     pub relative: bool,
-    /// Whether the file is HDR: PQ, HLG, linear scRGB or with a gain map. A
-    /// dim HDR capture is still one.
+    /// Whether the file is HDR ([`DecodedImage::is_hdr`]).
     pub hdr_file: bool,
 }
 
@@ -107,16 +106,6 @@ pub enum Entry {
     },
     /// Why the image couldn't be read.
     Failed(String),
-}
-
-/// Whether a file is HDR: its transfer is, or it has a gain map (FR-1.7),
-/// whose base is SDR but whose picture isn't.
-pub fn is_hdr_file(image: &DecodedImage) -> bool {
-    image.gain_map.is_some()
-        || matches!(
-            image.color.transfer,
-            Transfer::Pq | Transfer::Hlg | Transfer::LinearScrgb
-        )
 }
 
 pub struct Cache {
@@ -289,7 +278,7 @@ impl Cache {
         let entry = match decode(source) {
             Ok(image) => {
                 let thumbnail = make_thumbnail(&image, &image.color, THUMBNAIL_MAX);
-                entry_of(&thumbnail, is_hdr_file(&image))
+                entry_of(&thumbnail, image.is_hdr())
             }
             Err(error) => Entry::Failed(error),
         };
@@ -538,6 +527,8 @@ fn undo_difference(filtered: &[u32], width: usize) -> Vec<u32> {
 mod tests {
     use std::time::Instant;
 
+    use theia_core::color::{ColorDescription, ColorOrigin, Primaries, Transfer};
+
     use super::*;
     use crate::loader;
 
@@ -633,6 +624,33 @@ mod tests {
         assert!(facts.hdr_file && facts.relative);
         let peak = facts.peak_nits(203.0);
         assert!((peak - 10_000.0).abs() < 200.0, "{peak}");
+    }
+
+    /// A file in linear light is HDR, as it is for the plugins. Version 2
+    /// said SDR, so an entry it left is made again.
+    #[test]
+    fn linear_light_thumbnail_is_hdr() {
+        fn linear(path: &Path) -> Result<Arc<DecodedImage>, String> {
+            let mut image = decode(path)?;
+            Arc::make_mut(&mut image).color =
+                ColorDescription::new(Primaries::SRGB, Transfer::Linear, ColorOrigin::Embedded);
+            Ok(image)
+        }
+        let test = TestCache::new("linear");
+        let source = asset("basn6a08.png");
+        let is_hdr = |made: &Made| match &made.entry {
+            Entry::Made { facts, .. } => facts.hdr_file,
+            Entry::Failed(why) => panic!("the small PNG makes a thumbnail: {why}"),
+        };
+        assert!(is_hdr(&test.cache.get_or_make(&source, false, linear)));
+
+        let entry = test.cache.entry_path(&source);
+        let mut bytes = fs::read(&entry).unwrap();
+        bytes[8..10].copy_from_slice(&2u16.to_le_bytes());
+        bytes[10..12].copy_from_slice(&RELATIVE.to_le_bytes());
+        fs::write(&entry, bytes).unwrap();
+        let made = test.cache.get_or_make(&source, false, linear);
+        assert!(made.fresh && is_hdr(&made), "{made:?}");
     }
 
     /// An entry is made once, read back the same, and made again when the

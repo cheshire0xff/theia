@@ -898,6 +898,43 @@
       "w": 1440,
       "x": 0,
       "y": 28790
+    },
+    "AcceptsMenu.dc.html": {
+      "h": 700,
+      "is_interactive": true,
+      "title": "Image view, an HDR capture: a tool that doesn't take it is greyed, and says what it takes. Click the previews to see the other images",
+      "w": 960,
+      "x": 0,
+      "y": 30200
+    },
+    "AcceptsMenuSdr.dc.html": {
+      "h": 700,
+      "is_interactive": true,
+      "title": "The same menu on an SDR image: Theia's own plugins follow the same rule",
+      "w": 960,
+      "x": 1040,
+      "y": 30200
+    },
+    "AcceptsLibraryMenu.dc.html": {
+      "h": 620,
+      "title": "Library, a tile's menu: it has names only, so pointing at a greyed one says why",
+      "w": 700,
+      "x": 2080,
+      "y": 30200
+    },
+    "AcceptsSettings.dc.html": {
+      "h": 440,
+      "title": "Settings, Tools: what each tool takes, and how to say it in the tools file",
+      "w": 1120,
+      "x": 2860,
+      "y": 30200
+    },
+    "AcceptsNotice.dc.html": {
+      "h": 200,
+      "title": "When Theia hadn't read the image yet: the check runs at the start, and the notice says why",
+      "w": 520,
+      "x": 4060,
+      "y": 30200
     }
   },
   "createdOnFiles": {
@@ -1021,6 +1058,13 @@
       "text": "Sets, approved on 2026-12-24: images kept together, which Compare goes through",
       "kind": "title1",
       "maxW": 10560
+    },
+    "accepts": {
+      "x": 0,
+      "y": 29900,
+      "text": "Tools that take only some images, approved on 2026-12-28: greyed in the menus, with the reason",
+      "kind": "title1",
+      "maxW": 4580
     }
   },
   "order": [
@@ -1127,7 +1171,12 @@
     "StripShows.dc.html",
     "StripLine.dc.html",
     "StripNarrow.dc.html",
-    "Sets.dc.html"
+    "Sets.dc.html",
+    "AcceptsMenu.dc.html",
+    "AcceptsMenuSdr.dc.html",
+    "AcceptsLibraryMenu.dc.html",
+    "AcceptsSettings.dc.html",
+    "AcceptsNotice.dc.html"
   ],
   "pages": [],
   "title": "Theia UI mockups"

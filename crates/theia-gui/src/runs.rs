@@ -17,6 +17,10 @@
 //!
 //! Detached tools start and are left alone: no waiting, no output read.
 //!
+//! A tool that doesn't take every image may have to wait until Theia has
+//! read the one it is for ([`Runs::start_checked`]). Its notice shows
+//! meanwhile, and says why when the tool doesn't take the image.
+//!
 //! Theia's own plugins (step 10b) run the same way, as work on a thread of
 //! their own rather than a program: their stages show as the last line,
 //! Stop ends them at their next check, and they end Done once their file
@@ -195,9 +199,17 @@ struct Run {
     told: bool,
     /// A built-in plugin's stop: its work checks it as it goes.
     stop: Option<Arc<AtomicBool>>,
+    /// A tool that is left alone once it has started: it shows only when it
+    /// couldn't start.
+    detached: bool,
 }
 
 impl Run {
+    /// Whether a notice shows for it.
+    fn is_shown(&self) -> bool {
+        !self.detached || matches!(lock(&self.shared).end, Some(End::NotStarted(_)))
+    }
+
     /// The files the tool said it wrote, or else its output, each where
     /// Keep moved it, if it did. Takes the run's state already locked, so
     /// it matches the end read with it.
@@ -266,26 +278,75 @@ impl Runs {
             }
             return;
         }
+        let (shared, started) = self.add(&prepared);
+        let wake = Arc::clone(&self.wake);
+        if let Err(error) = start_run(&prepared, started, Arc::clone(&shared), wake) {
+            end_unstarted(&shared, error);
+        }
+    }
+
+    /// Start a prepared tool once `check`, on a thread of its own, says it
+    /// may, or say why not. Its run shows from the start, but for a
+    /// detached tool's, which shows only when the tool didn't start.
+    pub fn start_checked(
+        &mut self,
+        prepared: Prepared,
+        check: impl FnOnce() -> Result<(), String> + Send + 'static,
+    ) {
+        let (shared, started) = self.add(&prepared);
+        let wake = Arc::clone(&self.wake);
+        let state = Arc::clone(&shared);
+        let thread = std::thread::Builder::new()
+            .name("theia-tool-check".to_owned())
+            .spawn(move || {
+                let checked = check();
+                // Stop, or closing the notice, may have come meanwhile.
+                let end = if lock(&state).stop {
+                    Some(End::Stopped)
+                } else if let Err(why) = checked {
+                    info!(tool = %prepared.name, %why, "not started");
+                    Some(End::NotStarted(why))
+                } else if prepared.detached {
+                    Some(start_detached(&prepared).map_or_else(End::NotStarted, |()| End::Done))
+                } else {
+                    start_run(&prepared, started, Arc::clone(&state), Arc::clone(&wake))
+                        .err()
+                        .map(End::NotStarted)
+                };
+                if let Some(end) = end {
+                    let mut state = lock(&state);
+                    state.end = Some(end);
+                    state.took = Some(started.elapsed());
+                }
+                wake();
+            });
+        if let Err(error) = thread {
+            end_unstarted(&shared, format!("Couldn't start it: {error}"));
+        }
+    }
+
+    /// Add the run of a tool about to start: its state, and when it began.
+    fn add(&mut self, prepared: &Prepared) -> (Arc<Mutex<Shared>>, Instant) {
+        // A detached tool that has started since has nothing left to say.
+        self.runs
+            .retain(|run| run.is_shown() || lock(&run.shared).end.is_none());
         let id = self.next_id;
         self.next_id += 1;
         let destination = prepared.destination.as_ref();
         let shared = Arc::new(Mutex::new(Shared::starting(destination)));
-        let run = Run {
+        let started = Instant::now();
+        self.runs.push(Run {
             id,
             name: prepared.name.clone(),
             input: prepared.input.clone(),
             output: destination.map(|destination| destination.output.clone()),
-            started: Instant::now(),
+            started,
             shared: Arc::clone(&shared),
             told: false,
             stop: None,
-        };
-        if let Err(error) = start_run(&prepared, run.started, shared, Arc::clone(&self.wake)) {
-            let mut state = lock(&run.shared);
-            state.end = Some(End::NotStarted(error));
-            state.took = Some(Duration::ZERO);
-        }
-        self.runs.push(run);
+            detached: prepared.detached,
+        });
+        (shared, started)
     }
 
     /// A run that never started, such as a tool with a problem or an output
@@ -307,6 +368,7 @@ impl Runs {
             shared: Arc::new(Mutex::new(shared)),
             told: true,
             stop: None,
+            detached: false,
         });
     }
 
@@ -332,6 +394,7 @@ impl Runs {
             shared: Arc::clone(&shared),
             told: false,
             stop: Some(Arc::clone(&stop)),
+            detached: false,
         };
         let started = run.started;
         let wake = Arc::clone(&self.wake);
@@ -366,9 +429,7 @@ impl Runs {
                 wake();
             });
         if let Err(error) = thread {
-            let mut state = lock(&run.shared);
-            state.end = Some(End::NotStarted(format!("Couldn't start it: {error}")));
-            state.took = Some(Duration::ZERO);
+            end_unstarted(&run.shared, format!("Couldn't start it: {error}"));
         }
         self.runs.push(run);
     }
@@ -491,6 +552,7 @@ impl Runs {
     pub fn views(&self) -> Vec<RunView> {
         self.runs
             .iter()
+            .filter(|run| run.is_shown())
             .map(|run| {
                 let state = lock(&run.shared);
                 let output = run.outputs(&state).into_iter().next();
@@ -636,6 +698,13 @@ fn move_all(files: &[Move], mut moved: impl FnMut(usize, PathBuf)) -> Result<(),
         }
     }
     failed
+}
+
+/// End a run that couldn't start, saying why.
+fn end_unstarted(shared: &Mutex<Shared>, why: String) {
+    let mut state = lock(shared);
+    state.end = Some(End::NotStarted(why));
+    state.took = Some(Duration::ZERO);
 }
 
 fn start_error(prepared: &Prepared, error: &std::io::Error) -> String {
@@ -2036,6 +2105,85 @@ mod tests {
         assert_eq!(runs.views()[0].end, Some(End::Done));
         assert!(output.is_file());
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// A tool that waits for Theia to read its image shows meanwhile, and
+    /// starts only once it may: not when the image isn't for it, nor when
+    /// it was stopped while it waited.
+    #[test]
+    fn a_checked_tool_starts_only_once_it_may() {
+        let folder = std::env::temp_dir().join(format!("theia-runs-check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let output = folder.join("made.txt");
+        let script = format!("echo made > {}", output.display());
+        let mut runs = runs();
+        let mut begin = |tool| {
+            let (answer, answered) = std::sync::mpsc::channel::<Result<(), String>>();
+            runs.start_checked(tool, move || answered.recv().unwrap());
+            (answer, runs.views().last().map(|view| view.id))
+        };
+        let tool = || prepared(&script, Some(output.clone()));
+        let (refused, first) = begin(tool());
+        // Its program doesn't exist, so trying to start it would show.
+        let (stopped, second) = begin(Prepared {
+            program: folder.join("no such program"),
+            ..tool()
+        });
+        let (allowed, third) = begin(tool());
+        let [first, second, third] = [first, second, third].map(|id| id.expect("its notice"));
+        // Of a detached one nothing shows, unless it doesn't start.
+        let (refused_detached, last) = begin(Prepared {
+            detached: true,
+            destination: None,
+            ..tool()
+        });
+        assert_eq!(last, Some(third));
+        assert!(runs.any_running());
+
+        let why = "This is an HDR AVIF, and Helper takes only SDR images.";
+        refused.send(Err(why.to_owned())).unwrap();
+        let not_started = Some(End::NotStarted(why.to_owned()));
+        assert_eq!(end_of(&runs, first).end, not_started);
+        runs.stop(second);
+        stopped.send(Ok(())).unwrap();
+        assert_eq!(end_of(&runs, second).end, Some(End::Stopped));
+        assert!(!output.exists(), "neither ran");
+        allowed.send(Ok(())).unwrap();
+        assert_eq!(end_of(&runs, third).end, Some(End::Done));
+        assert!(output.is_file());
+        assert_eq!(runs.take_written(), std::slice::from_ref(&output));
+
+        refused_detached.send(Err(why.to_owned())).unwrap();
+        runs.wait_for_all();
+        let shown = runs.views();
+        assert_eq!(shown.len(), 4);
+        assert_eq!(shown[3].end, not_started);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Closing Theia while a detached tool waits for its image to be read
+    /// still starts it, and a detached tool that started leaves no notice.
+    #[test]
+    fn a_checked_detached_tool_starts_without_a_notice() {
+        let mut runs = runs();
+        let tool = || Prepared {
+            detached: true,
+            ..prepared("echo", None)
+        };
+        let (ran, started) = std::sync::mpsc::channel();
+        runs.start_checked(tool(), move || {
+            std::thread::sleep(Duration::from_millis(50));
+            ran.send(()).unwrap();
+            Ok(())
+        });
+        runs.wait_for_all();
+        assert!(started.try_recv().is_ok(), "waited for the check");
+        assert!(runs.views().is_empty());
+        // The next tool's start forgets it.
+        runs.start_checked(tool(), || Ok(()));
+        assert_eq!(runs.runs.len(), 1);
+        runs.wait_for_all();
     }
 
     #[test]

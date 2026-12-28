@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod about;
+mod accepts;
 mod app;
 mod app_icon;
 mod builtins;

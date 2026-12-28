@@ -1,10 +1,10 @@
 # Plugins and Tool Results
 
 How Theia's own plugins work and how to add one, how a tool in the tools
-file asks for settings, how any tool tells Theia which files it wrote,
-and the DLSS 5 tool. The tools file itself, with its placeholders, is described in
-[PHASE1.md](PHASE1.md), step 8, and in the comments of the
-`tools.toml` Theia writes.
+file says which images it takes and asks for settings, how any tool tells
+Theia which files it wrote, and the DLSS 5 tool. The tools file itself,
+with its placeholders, is described in [PHASE1.md](PHASE1.md), step 8, and
+in the comments of the `tools.toml` Theia writes.
 
 ## Theia's Plugins
 
@@ -47,7 +47,8 @@ was taken. hdrshot and the NVIDIA app keep a capture's modified time at
 the capture time.
 
 They come before the tools in the image view's ⋯ menu (T) and in the
-library's right-click menu.
+library's right-click menu. On an image a plugin doesn't convert, its row
+is greyed, as a tool's is (see Which Images a Tool Takes).
 The dialog shows a slider and a typed value per setting, the file it
 will write, and Copy command, which copies the `theia-cli` line for the
 same settings. A run shows on a notice as a tool's does, and Compare
@@ -178,8 +179,9 @@ from game-engine renders, were tried too, and left out.
    `Error::Stopped`.
 2. In `theia-gui`, add the plugin to `builtins::Plugin`: its name, its
    command, which is both its `theia-cli` subcommand and its section in
-   `plugins.toml`, its page, its folder and the work it does. The ⋯ menu,
-   the dialog and the library's menu follow `Plugin::ALL`.
+   `plugins.toml`, its page, its folder, the images it converts and the
+   work it does. The ⋯ menu, the dialog and the library's menu follow
+   `Plugin::ALL`.
 3. In `theia-cli`, add a subcommand whose flags are the page's keys. A
    test fails when a key has no flag.
 4. Test the conversion in `theia-plugins`, the dialog headlessly as the
@@ -190,6 +192,37 @@ dialog draws its page. A program's path, with Browse…, was approved too,
 for hdrshot, though no plugin has one since step 10c. A new kind of
 control, such as a choice or text, is new UI, so it goes to the user as
 a mockup the first time.
+
+## Which Images a Tool Takes
+
+A tool in `tools.toml` takes every image, unless its `accepts` line says
+which ones (since 2026-12-28):
+
+```toml
+accepts = ["sdr"]               # SDR images
+accepts = ["hdr avif"]          # HDR AVIF images
+accepts = ["sdr", "hdr avif"]   # both
+```
+
+* **An entry** is `sdr` or `hdr`, a format, or both. The formats are `png`,
+  `jpeg`, `webp`, `avif` and `jxr`. One entry that fits the image is
+  enough.
+* **HDR images** are the ones the library marks HDR. An Ultra HDR JPEG is
+  one, although viewers without HDR show it as SDR.
+* **The format** is the one the file's extension says, as in the library.
+* **In the menus** a tool that doesn't take the image is greyed and says
+  what it is for, such as "Only for SDR images". A click on it, or its
+  number, does nothing. Theia's own plugins go by the same rule: SDR JPEG
+  and Ultra HDR are for HDR images, SDR to HDR for SDR ones.
+* **An image Theia hasn't read yet,** such as a tile whose thumbnail isn't
+  made, may not say whether it is HDR. The row then stays as it is. Theia
+  reads the image when the tool starts, and if the tool doesn't take it,
+  the notice says why and the tool doesn't run. Nor does it run when Theia
+  can't read the image. A tool that takes the image both as SDR and as HDR
+  starts at once, even if Theia can't read it: `["png"]` on a PNG, or
+  `["sdr", "hdr avif"]` on an AVIF.
+* **A mistake,** such as `"tiff"`, is the tool's problem, shown in Settings
+  and on its menu row, and the tool doesn't run.
 
 ## A Tool That Asks for Settings
 

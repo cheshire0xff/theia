@@ -2,8 +2,10 @@
 //! image view's ⋯ menu, which starts with this file's own rows (since
 //! 2026-12-22), and the notice each run shows at the bottom right. Theia's
 //! own plugins come before the tools in the menu (step 10b), and they and
-//! tools that declare settings open the plugin dialog. A run in the
-//! temporary folder (since 2026-12-22) has Keep on its notice, and K.
+//! tools that declare settings open the plugin dialog. A plugin or tool
+//! that doesn't take the image is greyed, and says what it is for (since
+//! 2026-12-28). A run in the temporary folder (since 2026-12-22) has Keep
+//! on its notice, and K.
 
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::Arc;
@@ -86,6 +88,31 @@ pub fn targets(file: &tools::ToolsFile) -> Vec<Target> {
         .collect()
 }
 
+/// Why a menu's row is greyed: its plugin or tool doesn't take the image.
+pub struct Misfit {
+    /// What it is for: "Only for SDR images".
+    pub only_for: String,
+    /// Why that leaves this image out, in full.
+    pub why: String,
+}
+
+/// Whether `target` doesn't take the image at `input`, once Theia knows
+/// what the image is. A tool with a problem has no misfit: its row says
+/// what is wrong with it.
+pub fn misfit(frame: &Frame<'_>, target: &Target, input: &Path) -> Option<Misfit> {
+    let (name, accepts) = match target {
+        Target::Plugin(plugin) => (plugin.name(), plugin.accepts()),
+        Target::Tool(id) => {
+            let tool = frame.tools.get(id).filter(|tool| tool.can_run())?;
+            (tool.name.as_str(), tool.accepts.clone())
+        }
+    };
+    Some(Misfit {
+        why: accepts.refusal(name, frame.kind_of(input))?,
+        only_for: accepts.only_for()?,
+    })
+}
+
 /// Do what a row does for `input`: a plugin, or a tool that asks for
 /// settings, opens the dialog; another tool runs. A tool with a problem
 /// does nothing; its row says why.
@@ -107,13 +134,20 @@ pub fn pick(frame: &mut Frame<'_>, target: Target, input: PathBuf) {
     }
 }
 
-/// The menu's row at `index` on the image view's image, as a click in the
-/// menu or its number key does.
-pub fn run(frame: &mut Frame<'_>, index: usize) {
-    if let Some(target) = targets(frame.tools).into_iter().nth(index)
-        && let Some(input) = frame.session.current()
+/// A number key, for the ⋯ menu's row at `index`: it does what a click on
+/// the row does. On a greyed row that is nothing, and the menu stays open,
+/// where the row says why.
+pub fn press(ctx: &Context, frame: &mut Frame<'_>, index: usize) {
+    let target = targets(frame.tools).into_iter().nth(index);
+    let input = frame.session.current().map(Path::to_owned);
+    let picked = target.zip(input);
+    if let Some((target, input)) = &picked
+        && misfit(frame, target, input).is_some()
     {
-        let input = input.to_owned();
+        return;
+    }
+    close_menu(ctx);
+    if let Some((target, input)) = picked {
         pick(frame, target, input);
     }
 }
@@ -244,15 +278,26 @@ fn tool_rows(ui: &mut Ui, frame: &mut Frame<'_>) {
         }
         let name = row_name(file, target);
         let write_to = dialog::write_to(frame, target);
-        let row = match target {
-            Target::Plugin(plugin) => plugin_row(ui, accent, *plugin, &name, index, write_to),
-            Target::Tool(id) => {
+        let misfit = input
+            .as_deref()
+            .and_then(|input| misfit(frame, target, input));
+        let row = match (misfit, target) {
+            (Some(misfit), _) => {
+                let detached = matches!(target, Target::Tool(id) if file.get(id).is_some_and(|tool| tool.detached));
+                greyed_row(ui, accent, &misfit, &name, index, detached)
+            }
+            (None, Target::Plugin(plugin)) => {
+                plugin_row(ui, accent, *plugin, &name, index, write_to)
+            }
+            (None, Target::Tool(id)) => {
                 let Some(tool) = file.get(id) else { continue };
                 tool_row(ui, accent, tool, &name, index, input.as_deref(), write_to)
             }
         };
         if row.clicked() {
-            run(frame, index);
+            if let Some(input) = input.clone() {
+                pick(frame, target.clone(), input);
+            }
             ui.close();
         }
     }
@@ -339,6 +384,33 @@ fn where_it_writes(tool: &Tool, input: Option<&Path>) -> String {
     format!("Writes to {folder}")
 }
 
+/// The row of a plugin or tool that doesn't take the image. It keeps its
+/// place and its number, so the rows are where they always are, and says
+/// what it is for in place of where it writes.
+fn greyed_row(
+    ui: &mut Ui,
+    accent: Accent,
+    misfit: &Misfit,
+    name: &str,
+    index: usize,
+    detached: bool,
+) -> Response {
+    menu_row(
+        ui,
+        accent,
+        MenuRow {
+            name,
+            under: &misfit.only_for,
+            under_color: tone::GREYED,
+            key: Some(index + 1),
+            detached,
+            hint: &misfit.why,
+            can_run: false,
+            greyed: true,
+        },
+    )
+}
+
 /// What a row set to the temporary folder says under its name.
 const WRITES_TO_TEMP: &str = "Writes to the temporary folder";
 
@@ -369,6 +441,7 @@ fn plugin_row(
             detached: false,
             hint: &format!("Choose its settings, then convert{into} ({key})"),
             can_run: true,
+            greyed: false,
         },
     )
 }
@@ -383,6 +456,9 @@ struct MenuRow<'a> {
     detached: bool,
     hint: &'a str,
     can_run: bool,
+    /// It doesn't take the image: all of the row steps back, and nothing
+    /// happens on a click.
+    greyed: bool,
 }
 
 /// A tool's row. One whose dialog writes to the temporary folder says so.
@@ -432,19 +508,21 @@ fn tool_row(
             detached: tool.detached,
             hint: &hint,
             can_run: tool.can_run(),
+            greyed: false,
         },
     )
 }
 
 /// The space for a menu's row, `height` points tall, with its fill while
-/// pointed at, or while `on`, and its focus ring.
-fn row_space(ui: &mut Ui, accent: Accent, height: f32, on: bool) -> (Rect, Response) {
+/// `on`, or while pointed at where a click does something, and its focus
+/// ring.
+fn row_space(ui: &mut Ui, accent: Accent, height: f32, sense: Sense, on: bool) -> (Rect, Response) {
     let size = vec2(ui.available_width(), height);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let (rect, response) = ui.allocate_exact_size(size, sense);
     let radius = CornerRadius::same(4);
     if on {
         ui.painter().rect_filled(rect, radius, accent.fill);
-    } else if response.hovered() {
+    } else if response.hovered() && sense.senses_click() {
         ui.painter().rect_filled(rect, radius, tone::HOVER);
     }
     if response.has_focus() {
@@ -456,10 +534,10 @@ fn row_space(ui: &mut Ui, accent: Accent, height: f32, on: bool) -> (Rect, Respo
 }
 
 /// A key's cap at the right end of a row. Returns the cap's left edge.
-fn key_cap(ui: &Ui, row: Rect, key: &str) -> f32 {
+fn key_cap(ui: &Ui, row: Rect, key: &str, color: Color32) -> f32 {
     let galley = ui
         .painter()
-        .layout_no_wrap(key.to_owned(), theme::numbers(), tone::MUTED);
+        .layout_no_wrap(key.to_owned(), theme::numbers(), color);
     let size = vec2((galley.size().x + 12.0).max(22.0), 22.0);
     let corner = pos2(row.right() - 10.0 - size.x, row.center().y - 11.0);
     let cap = Rect::from_min_size(corner, size);
@@ -470,23 +548,28 @@ fn key_cap(ui: &Ui, row: Rect, key: &str) -> f32 {
         StrokeKind::Inside,
     );
     ui.painter()
-        .galley(cap.center() - galley.size() / 2.0, galley, tone::MUTED);
+        .galley(cap.center() - galley.size() / 2.0, galley, color);
     cap.left()
 }
 
 /// A 52 px row: the name, where it writes or its problem, an icon for a
 /// tool with its own window, and its number key.
 fn menu_row(ui: &mut Ui, accent: Accent, row: MenuRow<'_>) -> Response {
-    let (rect, response) = row_space(ui, accent, 52.0, false);
+    let (sense, name_color, key_color, icon_color) = if row.greyed {
+        (Sense::hover(), tone::GREYED, tone::MARK, tone::GREYED)
+    } else {
+        (Sense::click(), tone::TEXT, tone::MUTED, tone::MUTED)
+    };
+    let (rect, response) = row_space(ui, accent, 52.0, sense, false);
     let mut right = rect.right() - 10.0;
     if let Some(key) = row.key.filter(|key| *key <= 9) {
-        right = key_cap(ui, rect, &key.to_string()) - 12.0;
+        right = key_cap(ui, rect, &key.to_string(), key_color) - 12.0;
     }
     if row.detached {
         Icon::OwnWindow.paint(
             ui,
             Rect::from_center_size(pos2(right - 8.0, rect.center().y), Vec2::splat(16.0)),
-            tone::MUTED,
+            icon_color,
         );
         right -= 28.0;
     }
@@ -495,13 +578,13 @@ fn menu_row(ui: &mut Ui, accent: Accent, row: MenuRow<'_>) -> Response {
         ui,
         row.name,
         theme::text(theme::BODY),
-        tone::TEXT,
+        name_color,
         text_width,
     );
     ui.painter().galley(
         pos2(rect.left() + 12.0, rect.center().y - 19.0),
         name,
-        tone::TEXT,
+        name_color,
     );
     let color = row.under_color;
     let under = truncated(ui, row.under, theme::text(theme::SMALL), color, text_width);
@@ -545,7 +628,7 @@ impl<'a> ActionRow<'a> {
 
 /// A 40 px row: an icon, what it does, and its key.
 fn action_row(ui: &mut Ui, accent: Accent, row: ActionRow<'_>) -> Response {
-    let (rect, response) = row_space(ui, accent, 40.0, row.on);
+    let (rect, response) = row_space(ui, accent, 40.0, Sense::click(), row.on);
     let (tint, color) = if row.on {
         (accent.color, accent.color)
     } else {
@@ -564,7 +647,7 @@ fn action_row(ui: &mut Ui, accent: Accent, row: ActionRow<'_>) -> Response {
     let at = widgets::on_baseline(&name, rect.left() + 40.0, line);
     ui.painter().galley(at, name, color);
     if let Some(key) = row.key {
-        key_cap(ui, rect, key);
+        key_cap(ui, rect, key, tone::MUTED);
     }
     let response = if row.hint.is_empty() {
         response
@@ -1228,6 +1311,7 @@ mod tests {
             command: "x".to_owned(),
             output: output.map(str::to_owned),
             detached,
+            accepts: Default::default(),
             line: None,
             problem: None,
             settings: Vec::new(),
@@ -1272,8 +1356,10 @@ mod tests {
         /// The window, in points.
         size: Vec2,
         fullscreen: bool,
-        /// The texts the last frame showed, and what it copied.
+        /// The texts the last frame showed, those of them in the greyed
+        /// rows' tone, and what it copied.
         texts: Vec<(String, Rect)>,
+        greyed: Vec<String>,
         copied: Vec<String>,
     }
 
@@ -1291,7 +1377,22 @@ mod tests {
                 size: vec2(1440.0, 900.0),
                 fullscreen: false,
                 texts: Vec::new(),
+                greyed: Vec::new(),
                 copied: Vec::new(),
+            }
+        }
+
+        /// Rest the pointer at a point until what is there shows its
+        /// tooltip.
+        fn hover(
+            &mut self,
+            session: &mut crate::session::Session,
+            tools: &crate::tools::ToolsFile,
+            at: egui::Pos2,
+        ) {
+            self.events(session, tools, vec![egui::Event::PointerMoved(at)]);
+            for _ in 0..10 {
+                self.events(session, tools, Vec::new());
             }
         }
 
@@ -1381,6 +1482,18 @@ mod tests {
                     _ => None,
                 })
                 .collect();
+            self.greyed = output
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(shape) => {
+                        let first = shape.galley.job.sections.first()?;
+                        let greyed = first.format.color == tone::GREYED;
+                        greyed.then(|| shape.galley.text().to_owned())
+                    }
+                    _ => None,
+                })
+                .collect();
             self.copied = output
                 .platform_output
                 .commands
@@ -1443,6 +1556,41 @@ mod tests {
             )
         };
         crate::tools::ToolsFile::parse(&(1..=count).map(tool).collect::<String>())
+    }
+
+    /// A tool of each kind the menus tell apart: for SDR images, for HDR
+    /// AVIF images and for any, and one with a problem.
+    fn choosy_tools() -> crate::tools::ToolsFile {
+        let exe = std::env::current_exe().unwrap();
+        let tool = |name: &str, more: &str| {
+            format!(
+                "[[tool]]\nname = \"{name}\"\ncommand = '\"{}\" ${{input}}'\n{more}\n",
+                exe.display()
+            )
+        };
+        let sdr = "accepts = [\"sdr\"]\n";
+        crate::tools::ToolsFile::parse(
+            &[
+                tool("Upscale", sdr),
+                tool("Shrink", "accepts = [\"hdr avif\"]\n"),
+                tool("Any", ""),
+                tool("Broken", &format!("{sdr}typo = 1\n")),
+            ]
+            .concat(),
+        )
+    }
+
+    /// A thumbnail, by which Theia knows an image as SDR or HDR.
+    fn thumb(hdr_file: bool) -> crate::views::Thumb {
+        crate::views::Thumb::Ready {
+            facts: crate::thumbs::Facts {
+                size: [512, 288],
+                peak: 1.0,
+                relative: true,
+                hdr_file,
+            },
+            drawable: true,
+        }
     }
 
     /// The plugin or tool the views asked to run.
@@ -1640,6 +1788,206 @@ mod tests {
             open(&mut views, &mut session);
             assert!(views.text("Details").is_some(), "back at its top");
             views.frame(&mut session, &tools, Some(Key::T));
+        }
+    }
+
+    /// The image shown is known by itself, before its thumbnail is made.
+    /// One just stepped to isn't taken for it, though the frame still holds
+    /// the image shown before.
+    #[test]
+    fn the_image_shown_is_known_by_itself() {
+        use crate::views::Current;
+
+        let asset = "../../test_assets/hdr-chart-pq.png";
+        let shown = Path::new(env!("CARGO_MANIFEST_DIR")).join(asset);
+        let loaded = crate::loader::decode(&shown).unwrap();
+        let (mut session, other) = viewing_one_image();
+        let mut library = crate::library::Library::default();
+        let thumbs = std::collections::HashMap::new();
+        let frame = Frame {
+            current: Current::Ready(&loaded),
+            ..Frame::test(&mut session, &mut library, &thumbs)
+        };
+        assert_eq!(frame.kind_of(&shown).hdr, Some(true));
+        assert_eq!(frame.kind_of(&other).hdr, None);
+    }
+
+    /// A plugin or tool that doesn't take the image is greyed in the ⋯
+    /// menu: its row says what it is for, its tooltip why, and neither a
+    /// click nor its number does anything or closes the menu. One Theia
+    /// can't judge yet isn't greyed, and a tool's problem comes first.
+    #[test]
+    fn a_row_for_other_images_is_greyed() {
+        let tools = choosy_tools();
+        let (mut session, input) = viewing_one_image();
+        let mut views = Views::new();
+        let open = |views: &mut Views, session: &mut crate::session::Session| {
+            views.frame(session, &tools, Some(Key::T));
+            views.frame(session, &tools, None);
+            views.frame(session, &tools, None);
+            assert!(menu_open(&views.ctx));
+        };
+        views.frame(&mut session, &tools, None);
+
+        // Not read yet: only its format, JPEG XR, tells.
+        open(&mut views, &mut session);
+        assert_eq!(views.greyed, ["Shrink", "Only for HDR AVIF images"]);
+        views.frame(&mut session, &tools, Some(Key::T));
+
+        views.thumbs.insert(input.clone(), thumb(true));
+        open(&mut views, &mut session);
+        let greyed = [
+            "SDR to HDR…",
+            "Only for SDR images",
+            "Upscale",
+            "Only for SDR images",
+            "Shrink",
+            "Only for HDR AVIF images",
+        ];
+        assert_eq!(views.greyed, greyed);
+        let problem = "Can't run: Unknown key “typo”";
+        let mut texts = views.texts.iter().map(|(text, _)| text);
+        assert!(texts.any(|text| text.starts_with(problem)), "Broken's");
+        let row = views.text("Upscale").expect("its row");
+        let actions = views.click(&mut session, &tools, row, egui::PointerButton::Primary);
+        assert_eq!(actions, []);
+        for key in [Key::Num3, Key::Num4, Key::Num5] {
+            assert_eq!(views.frame(&mut session, &tools, Some(key)), [], "{key:?}");
+        }
+        assert!(session.dialog.is_none());
+        assert!(menu_open(&views.ctx), "its rows still say why");
+        views.hover(&mut session, &tools, row);
+        let why = "This is an HDR JPEG XR, and Upscale takes only SDR images.";
+        assert!(views.text(why).is_some(), "{:?}", views.texts);
+        let actions = views.frame(&mut session, &tools, Some(Key::Num6));
+        let any = Target::Tool(tools.id(2));
+        assert_eq!(launched(&actions).map(|launch| &launch.target), Some(&any));
+        assert!(!menu_open(&views.ctx));
+
+        views.thumbs.insert(input, thumb(false));
+        open(&mut views, &mut session);
+        let greyed = [
+            "SDR JPEG…",
+            "Only for HDR images",
+            "Ultra HDR…",
+            "Only for HDR images",
+            "Shrink",
+            "Only for HDR AVIF images",
+        ];
+        assert_eq!(views.greyed, greyed);
+        let actions = views.frame(&mut session, &tools, Some(Key::Num4));
+        let upscale = Target::Tool(tools.id(0));
+        assert_eq!(
+            launched(&actions).map(|launch| &launch.target),
+            Some(&upscale)
+        );
+    }
+
+    /// The library's right-click menu greys the same rows. It has names
+    /// only, so a greyed one says why in its tooltip, and a click on it
+    /// leaves the menu open.
+    #[test]
+    fn the_librarys_menu_greys_the_same_rows() {
+        use egui::PointerButton::{Primary, Secondary};
+
+        use crate::library::{ImageFile, Library, Listing, Place};
+
+        let tools = choosy_tools();
+        let folder = PathBuf::from("shots");
+        let input = folder.join("a.jxr");
+        let mut views = Views::new();
+        views.thumbs.insert(input.clone(), thumb(true));
+        views.library = Library {
+            opened: vec![folder.clone()],
+            place: Place::Folder(folder.clone()),
+            ..Library::default()
+        };
+        views.library.listing = Some(Listing {
+            place: Place::Folder(folder),
+            folders: Vec::new(),
+            recent: Vec::new(),
+            images: vec![ImageFile {
+                path: input.clone(),
+                size: 0,
+                modified: 0,
+            }],
+            error: None,
+        });
+        let mut session = crate::session::Session::new(theia_core::color::Viewing::default());
+        session.page = Page::Library;
+        views.frame(&mut session, &tools, None);
+        views.frame(&mut session, &tools, None);
+        let open = |views: &mut Views, session: &mut crate::session::Session| {
+            assert!(views.text("Copy path").is_none());
+            views.click(session, &tools, pos2(120.0, 200.0), Secondary);
+            assert!(views.text("Copy path").is_some(), "{:?}", views.texts);
+        };
+
+        open(&mut views, &mut session);
+        assert_eq!(views.greyed, ["SDR to HDR…", "Upscale", "Shrink"]);
+        let row = views.text("Shrink").expect("its row");
+        assert_eq!(views.click(&mut session, &tools, row, Primary), []);
+        assert!(views.text("Copy path").is_some(), "it stays open");
+        views.hover(&mut session, &tools, row);
+        let why = "This is an HDR JPEG XR, and Shrink takes only HDR AVIF images.";
+        assert!(views.text(why).is_some(), "{:?}", views.texts);
+
+        // The others close it as before, one with a problem too.
+        let row = views.text("Any").expect("its row");
+        let actions = views.click(&mut session, &tools, row, Primary);
+        let launch = launched(&actions).expect("it runs");
+        assert_eq!(launch.target, Target::Tool(tools.id(2)));
+        assert_eq!(launch.input, input);
+        open(&mut views, &mut session);
+        let row = views.text("Broken").expect("its row");
+        assert_eq!(views.click(&mut session, &tools, row, Primary), []);
+        assert!(views.text("Copy path").is_none());
+    }
+
+    /// An image Theia finishes reading while a dialog is open may turn out
+    /// to be one its plugin or tool doesn't take. Then Enter does nothing,
+    /// and the button says why.
+    #[test]
+    fn the_dialog_says_when_the_image_isnt_for_it() {
+        let exe = std::env::current_exe().unwrap();
+        let tools = crate::tools::ToolsFile::parse(&format!(
+            "[[tool]]\nname = \"Upscale\"\ncommand = '\"{}\" ${{input}}'\naccepts = [\"sdr\"]\n\
+             [[tool.setting]]\nkey = \"scale\"\ndefault = 2\nmin = 1\nmax = 4\n",
+            exe.display()
+        ));
+        for (key, button, takes_hdr, why) in [
+            (
+                Key::Num1,
+                "Convert",
+                true,
+                "This is an SDR JPEG XR, and SDR JPEG takes only HDR images.",
+            ),
+            (
+                Key::Num4,
+                "Run",
+                false,
+                "This is an HDR JPEG XR, and Upscale takes only SDR images.",
+            ),
+        ] {
+            let (mut session, input) = viewing_one_image();
+            let mut views = Views::new();
+            views.frame(&mut session, &tools, None);
+            views.frame(&mut session, &tools, Some(Key::T));
+            views.frame(&mut session, &tools, Some(key));
+            assert!(session.dialog.is_some(), "not read yet: {button}");
+
+            views.thumbs.insert(input.clone(), thumb(!takes_hdr));
+            views.frame(&mut session, &tools, None);
+            let actions = views.frame(&mut session, &tools, Some(Key::Enter));
+            assert_eq!(launched(&actions), None);
+            assert!(session.dialog.is_some());
+            let at = views.text(button).expect("the button");
+            views.hover(&mut session, &tools, at);
+            assert!(views.text(why).is_some(), "{:?}", views.texts);
+
+            views.thumbs.insert(input, thumb(takes_hdr));
+            let actions = views.frame(&mut session, &tools, Some(Key::Enter));
+            assert!(launched(&actions).is_some(), "{button}");
         }
     }
 

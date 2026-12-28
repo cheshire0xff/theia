@@ -4,7 +4,7 @@
 //! arguments the picked tool would get for the current image. About: the
 //! build, the display and graphics card, and where Theia keeps its files.
 
-use std::path::Path;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use egui::{
@@ -17,6 +17,7 @@ use super::tools::{explorer_label, solid, truncated};
 use super::top_bar::{self, Under};
 use super::{Action, Frame};
 use crate::about::{self, Mark, Row, Shown};
+use crate::accepts::{self, Kind};
 use crate::folder;
 use crate::icons::Icon;
 use crate::remembered::{self, Remembered};
@@ -175,6 +176,7 @@ fn page(ui: &mut Ui, frame: &mut Frame<'_>, full: f32) {
                     ui.set_width(ASIDE_WIDTH);
                     ui.add_space(6.0);
                     in_a_command(ui, frame.accent);
+                    which_images(ui);
                     settings_to_ask_for(ui, frame.accent);
                 });
             });
@@ -182,6 +184,7 @@ fn page(ui: &mut Ui, frame: &mut Frame<'_>, full: f32) {
             tools_section(ui, frame, inner);
             ui.add_space(32.0);
             in_a_command(ui, frame.accent);
+            which_images(ui);
             settings_to_ask_for(ui, frame.accent);
         }
     });
@@ -450,7 +453,10 @@ fn tools_section(ui: &mut Ui, frame: &mut Frame<'_>, width: f32) {
     } else if file.tools.is_empty() {
         paragraph(ui, "No tools yet: add them to the tools file.", theme::BODY);
     }
-    let input = frame.session.current().map(Path::to_owned);
+    let image = frame.session.current().map(|path| Example {
+        path: path.to_owned(),
+        kind: frame.kind_of(path),
+    });
     let picked = frame
         .session
         .settings_tool
@@ -464,7 +470,7 @@ fn tools_section(ui: &mut Ui, frame: &mut Frame<'_>, width: f32) {
                 accent,
                 tool,
                 expanded,
-                input.as_deref(),
+                image.as_ref(),
                 frame.remembered,
                 width,
             );
@@ -541,6 +547,12 @@ fn problem_line(ui: &mut Ui, text: &str, width: f32) {
     });
 }
 
+/// The current image, which an expanded tool's arguments are shown for.
+struct Example {
+    path: PathBuf,
+    kind: Kind,
+}
+
 /// A tool's row, and under it while expanded what it runs. Returns whether
 /// the row was clicked.
 fn tool_entry(
@@ -548,7 +560,7 @@ fn tool_entry(
     accent: Accent,
     tool: &Tool,
     expanded: bool,
-    input: Option<&Path>,
+    image: Option<&Example>,
     remembered: &Remembered,
     width: f32,
 ) -> bool {
@@ -569,7 +581,7 @@ fn tool_entry(
             if expanded {
                 let section = remembered::tool_section(&tool.name);
                 let values = tool.page().start(|key| remembered.number(&section, key));
-                arguments(ui, accent, tool, input, &values, width);
+                arguments(ui, accent, tool, image, &values, width);
             }
         });
     clicked
@@ -594,13 +606,15 @@ fn asks_for(tool: &Tool) -> Option<String> {
     })
 }
 
-/// The name, the command in mono with what it asks for and its problem
-/// under it, an "Own window" pill for a detached tool, and a chevron. A
-/// line the built-in plugins replace says so, in place of a problem.
+/// The name, the command in mono with the images it takes, what it asks
+/// for and its problem under it, an "Own window" pill for a detached tool,
+/// and a chevron. A line the built-in plugins replace says so, in place of
+/// a problem.
 fn tool_row(ui: &mut Ui, accent: Accent, tool: &Tool, expanded: bool, width: f32) -> Response {
     let warning = tool.superseded_note().or_else(|| tool.problem.clone());
-    let asks = asks_for(tool);
-    let lines = 1 + usize::from(warning.is_some()) + usize::from(asks.is_some());
+    let notes = [tool.accepts.only_for(), asks_for(tool)];
+    let notes: Vec<String> = notes.into_iter().flatten().collect();
+    let lines = 1 + notes.len() + usize::from(warning.is_some());
     let height = 52.0 + 22.0 * (lines - 1) as f32 - if lines > 1 { 10.0 } else { 0.0 };
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     if response.hovered() && !expanded {
@@ -659,10 +673,10 @@ fn tool_row(ui: &mut Ui, accent: Accent, tool: &Tool, expanded: bool, width: f32
     ui.painter()
         .galley(pos2(command_left, first_line + 1.0), command, tone::MUTED);
     let mut y = first_line + 22.0;
-    if let Some(asks) = &asks {
+    for note in &notes {
         let text = truncated(
             ui,
-            asks,
+            note,
             theme::text(theme::SMALL),
             tone::MUTED,
             command_width,
@@ -711,7 +725,7 @@ fn arguments(
     ui: &mut Ui,
     accent: Accent,
     tool: &Tool,
-    input: Option<&Path>,
+    image: Option<&Example>,
     values: &theia_plugins::Values,
     width: f32,
 ) {
@@ -723,7 +737,7 @@ fn arguments(
             let inner = width - left - 40.0;
             ui.set_width(inner);
             ui.spacing_mut().item_spacing.y = 10.0;
-            let Some(input) = input else {
+            let Some(Example { path: input, kind }) = image else {
                 paragraph(
                     ui,
                     "Open an image to see the arguments this tool gets for it.",
@@ -738,11 +752,13 @@ fn arguments(
                     return;
                 }
             };
-            paragraph(
-                ui,
-                &format!("For {}, it runs:", folder::file_name(input)),
-                theme::SMALL,
-            );
+            let name = folder::file_name(input);
+            let runs = if tool.accepts.fits(*kind) == Some(false) {
+                format!("It doesn't take {name}, {kind}. It would run:")
+            } else {
+                format!("For {name}, it runs:")
+            };
+            paragraph(ui, &runs, theme::SMALL);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 match &preview.program {
@@ -857,6 +873,10 @@ fn in_a_command(ui: &mut Ui, accent: Accent) {
                 "detached",
                 "true for apps with their own window: Theia starts them and doesn't wait",
             ),
+            (
+                "accepts",
+                "Which images it takes. Without it, it takes them all",
+            ),
         ],
         tone::TEXT,
     );
@@ -868,50 +888,101 @@ fn in_a_command(ui: &mut Ui, accent: Accent) {
     );
 }
 
+/// How a tool says which images it takes, with examples.
+fn which_images(ui: &mut Ui) {
+    section(ui, "Which images it takes");
+    let code = Some(tone::TEXT);
+    let mut parts = vec![
+        (
+            "The menus grey a tool on an image it doesn't take, and say what it's for. Each \
+             entry is ",
+            None,
+        ),
+        ("sdr", code),
+        (" or ", None),
+        ("hdr", code),
+        (
+            ", a format, or both, and one that fits is enough. The formats are ",
+            None,
+        ),
+    ];
+    let formats: Vec<&str> = accepts::format_names().collect();
+    for (index, format) in formats.iter().enumerate() {
+        parts.push((format, code));
+        parts.push((
+            match formats.len() - index {
+                1 => ".",
+                2 => " and ",
+                _ => ", ",
+            },
+            None,
+        ));
+    }
+    explained(ui, &parts);
+    example(ui, ACCEPTS_EXAMPLE);
+}
+
+/// Three tools' `accepts`: SDR images, HDR AVIF images, or both.
+const ACCEPTS_EXAMPLE: &str = r#"accepts = ["sdr"]
+accepts = ["hdr avif"]
+accepts = ["sdr", "hdr avif"]"#;
+
 /// How a tool asks for settings, with an example.
 fn settings_to_ask_for(ui: &mut Ui, accent: Accent) {
+    section(ui, "Settings to ask for");
+    explained(
+        ui,
+        &[
+            (
+                "A tool can ask for numbers before it runs, in the same dialog as Theia's own \
+                 plugins. Each goes to the end of the command as ",
+                None,
+            ),
+            ("--key value", Some(tone::TEXT)),
+            (", unless the command puts ", None),
+            ("${key}", Some(accent.color)),
+            (
+                " where it wants it. In the output's name, it gives each value its own file.",
+                None,
+            ),
+        ],
+    );
+    example(ui, SETTING_EXAMPLE);
+}
+
+/// A line, then the name of what follows.
+fn section(ui: &mut Ui, name: &str) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().hline(
         rect.x_range(),
         rect.center().y,
         Stroke::new(1.0, tone::LINE),
     );
-    widgets::label(
-        ui,
-        "Settings to ask for",
-        theme::strong(theme::HEADING),
-        tone::TEXT,
-    );
-    // One block of text, so its lines are spaced evenly.
+    widgets::label(ui, name, theme::strong(theme::HEADING), tone::TEXT);
+}
+
+/// Muted text with codes in it, each in its own tone: one block, so its
+/// lines are spaced evenly.
+fn explained(ui: &mut Ui, parts: &[(&str, Option<Color32>)]) {
     let mut job = egui::text::LayoutJob::default();
-    let muted = egui::TextFormat {
-        font_id: theme::text(theme::SMALL),
-        color: tone::MUTED,
-        line_height: Some(18.0),
-        ..Default::default()
-    };
-    let code = |color| egui::TextFormat {
-        font_id: theme::numbers(),
-        color,
-        line_height: Some(18.0),
-        ..Default::default()
-    };
-    job.append(
-        "A tool can ask for numbers before it runs, in the same dialog as Theia's own plugins. \
-         Each goes to the end of the command as ",
-        0.0,
-        muted.clone(),
-    );
-    job.append("--key value", 0.0, code(tone::TEXT));
-    job.append(", unless the command puts ", 0.0, muted.clone());
-    job.append("${key}", 0.0, code(accent.color));
-    job.append(
-        " where it wants it. In the output's name, it gives each value its own file.",
-        0.0,
-        muted,
-    );
+    for (text, code) in parts {
+        let format = egui::TextFormat {
+            font_id: match code {
+                Some(_) => theme::numbers(),
+                None => theme::text(theme::SMALL),
+            },
+            color: code.unwrap_or(tone::MUTED),
+            line_height: Some(18.0),
+            ..Default::default()
+        };
+        job.append(text, 0.0, format);
+    }
     job.wrap.max_width = ui.available_width();
     ui.label(job);
+}
+
+/// Lines of tools.toml, in a box.
+fn example(ui: &mut Ui, lines: &str) {
     Panel::NONE
         .fill(tone::FIELD)
         .corner_radius(CornerRadius::same(4))
@@ -920,7 +991,7 @@ fn settings_to_ask_for(ui: &mut Ui, accent: Accent) {
             ui.set_width(ui.available_width());
             ui.add(
                 egui::Label::new(
-                    RichText::new(SETTING_EXAMPLE)
+                    RichText::new(lines)
                         .font(egui::FontId::new(12.0, theme::numbers().family))
                         .color(tone::MUTED),
                 )
@@ -985,6 +1056,8 @@ mod tests {
     use crate::about::About;
     use crate::library::Library;
     use crate::session::{Page, Session};
+    use crate::thumbs::Facts;
+    use crate::tools::ToolsFile;
     use crate::views::Thumb;
 
     /// Frames of Settings: what each drew, asked for and copied.
@@ -994,6 +1067,7 @@ mod tests {
         session: Session,
         library: Library,
         thumbs: HashMap<PathBuf, Thumb>,
+        tools: ToolsFile,
         shapes: Vec<egui::epaint::ClippedShape>,
         actions: Vec<Action>,
         copied: Vec<String>,
@@ -1012,6 +1086,7 @@ mod tests {
                 session,
                 library: Library::default(),
                 thumbs: HashMap::new(),
+                tools: ToolsFile::default(),
                 shapes: Vec::new(),
                 actions: Vec::new(),
                 copied: Vec::new(),
@@ -1030,8 +1105,12 @@ mod tests {
             };
             let mut actions = Vec::new();
             let (session, library, thumbs) = (&mut self.session, &mut self.library, &self.thumbs);
+            let tools = &self.tools;
             let mut output = self.ctx.run_ui(input, |ui| {
-                let mut frame = Frame::test(session, library, thumbs);
+                let mut frame = Frame {
+                    tools,
+                    ..Frame::test(session, library, thumbs)
+                };
                 crate::views::show(ui, &mut frame);
                 actions = std::mem::take(&mut frame.actions);
             });
@@ -1201,6 +1280,67 @@ mod tests {
         harness.run(Vec::new());
         assert_eq!(lefts(&harness, "Theia"), [192.0]);
         assert_eq!(lefts(&harness, "Version"), [192.0 + 12.0]);
+    }
+
+    /// Each tool says which images it takes, and an open one what it would
+    /// run on an image it doesn't take.
+    #[test]
+    fn tools_say_which_images_they_take() {
+        let exe = std::env::current_exe().unwrap();
+        let mut harness = Harness::new();
+        harness.tools = ToolsFile::parse(&format!(
+            "[[tool]]\nname = \"Any\"\ncommand = '\"{0}\" ${{input}}'\n\n\
+             [[tool]]\nname = \"Upscale\"\ncommand = '\"{0}\" ${{input}}'\n\
+             accepts = [\"sdr\", \"hdr avif\"]\n\
+             [[tool.setting]]\nkey = \"scale\"\nlabel = \"Scale\"\nmin = 1\nmax = 4\n",
+            exe.display()
+        ));
+        let path = PathBuf::from("shots").join("a.jxr");
+        harness.session.files = vec![path.clone()];
+        let facts = Facts {
+            size: [512, 288],
+            peak: 1.0,
+            relative: true,
+            hdr_file: true,
+        };
+        let drawable = true;
+        harness
+            .thumbs
+            .insert(path, Thumb::Ready { facts, drawable });
+        harness.run(Vec::new());
+        for text in [
+            "Only for SDR images and HDR AVIF images",
+            "Asks for Scale, 1 to 4",
+            "Which images it takes",
+        ] {
+            assert_eq!(harness.count(text), 1, "{text}: {:?}", harness.texts());
+        }
+        for (tool, runs) in [
+            (0, "For a.jxr, it runs:"),
+            (1, "It doesn't take a.jxr, an HDR JPEG XR. It would run:"),
+        ] {
+            harness.session.settings_tool = Some(tool);
+            harness.run(Vec::new());
+            assert_eq!(harness.count(runs), 1, "{runs}: {:?}", harness.texts());
+        }
+    }
+
+    /// The examples of accepts read, as what the page says of them.
+    #[test]
+    fn the_examples_say_which_images() {
+        let only_for = |line: &str| {
+            let text = format!("[[tool]]\nname = \"t\"\ncommand = \"t ${{input}}\"\n{line}\n");
+            ToolsFile::parse(&text).tools[0].accepts.only_for()
+        };
+        let read: Vec<String> = ACCEPTS_EXAMPLE.lines().filter_map(only_for).collect();
+        assert_eq!(
+            read,
+            [
+                "Only for SDR images",
+                "Only for HDR AVIF images",
+                "Only for SDR images and HDR AVIF images"
+            ]
+        );
     }
 
     /// The example reads as a tool that asks for two settings.

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use theia_plugins::{DEFAULT_NAME, Page, Values, programs, sdr_jpeg, sdr_to_hdr, ultra_hdr};
 
+use crate::accepts::Accepts;
 use crate::remembered::Remembered;
 use crate::runs::Work;
 
@@ -48,6 +49,15 @@ impl Plugin {
             Self::SdrJpeg => sdr_jpeg::FOLDER,
             Self::UltraHdr => ultra_hdr::FOLDER,
             Self::SdrToHdr => sdr_to_hdr::FOLDER,
+        }
+    }
+
+    /// The images it converts, as `accepts` says for a tool. It refuses the
+    /// others itself too, once it has read one.
+    pub fn accepts(self) -> Accepts {
+        match self {
+            Self::SdrJpeg | Self::UltraHdr => Accepts::hdr(),
+            Self::SdrToHdr => Accepts::sdr(),
         }
     }
 
