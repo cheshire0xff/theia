@@ -15,6 +15,7 @@ use rayon::prelude::*;
 use theia_core::color::{ColorDescription, ColorOrigin, Primaries, Transfer};
 
 use super::{DecodedImage, EngineError, Samples, SourceFormat, SourceInfo, color_from_icc};
+use crate::exif;
 
 type Result<T> = std::result::Result<T, EngineError>;
 
@@ -118,6 +119,7 @@ fn decode(path: &Path, bytes: &[u8]) -> Result<DecodedImage> {
         .and_then(|range| bytes.get(range.offset..range.offset.checked_add(range.length)?))
         .map(<[u8]>::to_vec);
     source.color_evidence = evidence;
+    source.exif = exif::in_jxr(bytes);
     Ok(DecodedImage {
         path: path.to_path_buf(),
         width,

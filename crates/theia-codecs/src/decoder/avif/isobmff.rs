@@ -4,7 +4,8 @@
 //! Adapted from `input/isobmff.rs` of hdrshot-core 2.5.0
 //! (https://github.com/snaketech-tu/hdrshot), licensed under the Apache
 //! License, Version 2.0; see LICENSE-APACHE in this directory. Changed for
-//! Theia: the gain-map, brand and primary-rewriting functions are removed.
+//! Theia: the gain-map, brand and primary-rewriting functions are removed,
+//! and the EXIF item is found.
 
 use std::ops::Range;
 
@@ -299,8 +300,31 @@ impl Meta {
                 start.checked_add(usize::try_from(length).ok()?)?
             };
             out.extend_from_slice(source.get(start..end)?);
+            // Extents that repeat could grow without end.
+            if out.len() > source.len() {
+                return None;
+            }
         }
         Some(out)
+    }
+
+    /// The EXIF of the primary image, or of the file: an item that
+    /// describes (`cdsc`) the primary image, else the first there is. An
+    /// item whose data isn't there is empty.
+    pub(super) fn exif(&self, file: &[u8]) -> Option<Vec<u8>> {
+        let ids = || {
+            self.items
+                .iter()
+                .filter(|(_, kind)| kind == b"Exif")
+                .map(|&(id, _)| id)
+        };
+        let id = ids()
+            .find(|&id| {
+                self.references(b"cdsc", id)
+                    .is_some_and(|images| images.contains(&self.primary))
+            })
+            .or_else(|| ids().next())?;
+        Some(self.item_data(file, id).unwrap_or_default())
     }
 
     /// The primary image's alpha plane, an auxiliary image.

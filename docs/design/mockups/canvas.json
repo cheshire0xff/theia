@@ -935,6 +935,40 @@
       "w": 520,
       "x": 4060,
       "y": 30200
+    },
+    "ExifDetails.dc.html": {
+      "x": 0,
+      "y": 31000,
+      "w": 1440,
+      "h": 900,
+      "expand": "fill",
+      "is_interactive": true,
+      "title": "Image tab, an upscaled image: what made it, how and when. Click All 5 tags, or the previews in the strip for the other files"
+    },
+    "ExifDetailsOpen.dc.html": {
+      "x": 1520,
+      "y": 31000,
+      "w": 1440,
+      "h": 900,
+      "expand": "fill",
+      "is_interactive": true,
+      "title": "The same with every tag shown. The list stays open while stepping from image to image"
+    },
+    "ExifSection.dc.html": {
+      "x": 3040,
+      "y": 31000,
+      "w": 420,
+      "h": 1870,
+      "is_interactive": true,
+      "title": "A phone photo, all its tags"
+    },
+    "ExifOtherFiles.dc.html": {
+      "x": 0,
+      "y": 32020,
+      "w": 1440,
+      "h": 720,
+      "is_interactive": true,
+      "title": "The EXIF section for other files"
     }
   },
   "createdOnFiles": {
@@ -1176,7 +1210,11 @@
     "AcceptsMenuSdr.dc.html",
     "AcceptsLibraryMenu.dc.html",
     "AcceptsSettings.dc.html",
-    "AcceptsNotice.dc.html"
+    "AcceptsNotice.dc.html",
+    "ExifDetails.dc.html",
+    "ExifDetailsOpen.dc.html",
+    "ExifOtherFiles.dc.html",
+    "ExifSection.dc.html"
   ],
   "pages": [],
   "title": "Theia UI mockups"

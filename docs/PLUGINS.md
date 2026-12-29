@@ -40,11 +40,20 @@ different settings sit side by side for comparing. Theia has three:
   in other colors than sRGB, such as Adobe RGB, is converted to sRGB for
   the base, with colors outside it clipped.
 
-All three files keep the image's modified time, and carry it in EXIF as the
-capture date (DateTimeOriginal, with its offset from UTC), so photo
-services such as Google Photos date an uploaded copy by when the picture
-was taken. hdrshot and the NVIDIA app keep a capture's modified time at
-the capture time.
+All three files keep the image's modified time, and say in EXIF:
+
+- what made them: "Theia 0.2.0" as Software, and the plugin with its
+  settings as ImageDescription, such as "SDR JPEG, white 203, peak 800,
+  q95". An image's own description stays, with that line under it, so a
+  file made in steps lists them, the first one first.
+- when the picture was taken (DateTimeOriginal, with its offset from UTC),
+  so photo services such as Google Photos date an uploaded copy by that. It
+  is the image's own capture date, or without one its modified time, which
+  hdrshot and the NVIDIA app keep at the capture time.
+- the image's camera, lens and exposure, if it has them.
+
+They never carry the image's location, so a copy made for sharing doesn't
+give it away.
 
 They come before the tools in the image view's ⋯ menu (T) and in the
 library's right-click menu. On an image a plugin doesn't convert, its row

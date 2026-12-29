@@ -84,6 +84,11 @@ canvas:
   tool didn't run. They were drawn on a canvas of their own, "Theia: Tools
   that take only some images"; their sources are here with the others.
   The menus drawn before have no greyed rows.
+- EXIF in the details: an upscaled image, with the list closed and open, a
+  phone photo with all its tags, and the section for other files, damaged
+  EXIF too. They were drawn on a canvas of their own, "Theia: EXIF in
+  Details"; their sources are here with the others. The Image tabs drawn
+  before end with File.
 
 An earlier calmer image view top bar is on the canvas too, parked on
 2026-12-06; the one approved on 2026-12-22 took its place. So is Recent
@@ -783,6 +788,22 @@ not only the library's, without the library filling with test folders.
       the display has 2.3 of the 5.6 stops". A map the file announces but
       doesn't hold is one Gain map row saying so; the image shows as SDR.
     - **File:** format, size and bit depth, the full path, and Copy path.
+    - **EXIF** (approved on 2026-12-29), only for files that have it.
+      Rows, each only when the file has it: Made with, the camera and the
+      program, "Google Pixel 9 · HDR+ 1.0"; Description, each of its lines
+      on one of its own, as Theia's plugins and nn_upscale add a line per
+      step; Taken, "2026-06-14 18:32"; and Location, "Saved in this file",
+      without the place, so a glance or a screenshot doesn't give it away.
+      Under them, "All 63 tags" with a chevron opens the list of every
+      tag, and Copy all at the right copies it as text and says Copied for
+      two seconds. The list has 13 px text, names 164 px wide and muted, a
+      long one broken before a capital, and values that wrap, in the
+      file's order, with the headings Location and Thumbnail over theirs.
+      Codes keep their number: "Upright (1)". It stays open while stepping,
+      and scrolls with the sidebar. A value over 1,000 characters is cut in
+      the sidebar, and whole in Copy all. EXIF that can't be read says
+      "This file has EXIF, but Theia can't read it.", and when only part
+      can't, "Theia can't read part of this file's EXIF." under the rows.
     - **Chromaticity** (later): a CIE 1931 xy diagram with the image's
       gamut, the display's gamut, sRGB, D65 and the pixel under the
       cursor.

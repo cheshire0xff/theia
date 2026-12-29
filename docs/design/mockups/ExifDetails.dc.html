@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia image view, EXIF on the Image tab of the details</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cascadia+Mono:wght@400&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="height: 100vh; min-height: 560px; overflow: hidden; background: #0b0b0b; color: #ffffff; font-family: Inter, 'Segoe UI', system-ui, sans-serif; font-size: 14px; line-height: 17px; display: flex; flex-direction: column">
+
+<header style="flex: none; min-height: 56px; box-sizing: border-box; padding: 0 12px 0 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px">
+<nav aria-label="Views" style="height: 56px; display: flex">
+<button type="button" title="Library: the folders and their images" style="height: 56px; padding: 0 16px; border: 0; background: transparent; color: #c4c4c4; font: inherit; font-size: 15px; cursor: pointer">Library</button>
+<button type="button" aria-current="page" title="Image: the one you were viewing" style="position: relative; height: 56px; padding: 0 16px; border: 0; background: transparent; color: #ffffff; font: inherit; font-size: 15px; font-weight: 600; cursor: default">Image<span aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 2px; background: #40acff"></span></button>
+<button type="button" disabled title="Mark images to compare them (M)" style="height: 56px; padding: 0 16px; border: 0; background: transparent; color: #6a6a6a; font: inherit; font-size: 15px">Compare</button>
+</nav>
+<button type="button" aria-label="Go to folder (Ctrl+P)" title="Go to folder (Ctrl+P)" style="width: 40px; height: 40px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1"></path><path d="m21 21-1.9-1.9"></path><circle cx="17" cy="17" r="3"></circle></svg></button>
+<div style="flex: 1 1 220px; min-width: 0; display: flex; align-items: baseline; gap: 9px; white-space: nowrap"><span title="{{file.name}}" style="min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 600; line-height: 20px">{{file.name}}</span><span style="flex: none; color: #c4c4c4">{{file.kind}} · {{file.pixels}}</span></div>
+<button type="button" title="Zoom: Fit (Ctrl+0)" style="width: 92px; height: 34px; margin-right: 8px; padding: 0; border: 1px solid #2b2b2b; border-radius: 4px; background: transparent; color: #ffffff; font: inherit; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer">Fit<span style="font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px; color: #c4c4c4">{{file.zoom}}</span></button>
+<div role="group" aria-label="Output" style="width: 128px; height: 34px; margin-right: 9px; box-sizing: border-box; padding: 1px; border: 1px solid #2b2b2b; border-radius: 6px; display: flex">
+<button type="button" aria-pressed="true" title="The image in HDR" style="flex: 1; padding: 0; border: 0; border-radius: 4px; background: rgba(64, 172, 255, 0.18); color: #40acff; font: inherit; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 4px; background: #6ccb5f"></span>HDR</button>
+<button type="button" aria-pressed="false" title="SDR preview (S)" style="flex: 1; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; font: inherit; cursor: pointer">SDR</button>
+</div>
+<button type="button" aria-label="Mark for comparing (M)" title="Mark for comparing (M)" style="width: 40px; height: 40px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle></svg></button>
+<button type="button" aria-label="More: this file and the tools (T)" title="More: this file and the tools (T)" style="width: 40px; height: 40px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="5" cy="12" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="19" cy="12" r="1"></circle></svg></button>
+<button type="button" aria-pressed="true" aria-label="Details (I)" title="Details (I)" style="width: 40px; height: 40px; margin-right: 8px; padding: 0; border: 0; border-radius: 4px; background: rgba(64, 172, 255, 0.14); color: #40acff; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"></rect><path d="M15 3v18"></path></svg></button>
+<button type="button" aria-label="Settings" title="Settings" style="width: 40px; height: 40px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+</header>
+
+<section aria-label="The images of this folder" style="flex: none; height: 72px; overflow: hidden; display: flex">
+<div style="flex: none; width: 264px; margin: 8px 13px 0 16px">
+<div style="height: 28px; border-radius: 4px; background: rgba(64, 172, 255, 0.14); color: #40acff; display: flex; align-items: center">
+<button type="button" onClick="{{back}}" aria-label="Previous image (Left)" title="Previous image (Left)" style="width: 28px; height: 28px; padding: 0; border: 0; background: transparent; color: inherit; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"></path><path d="M19 12H5"></path></svg></button>
+<button type="button" onClick="{{on}}" aria-label="Next image (Right)" title="Next image (Right)" style="width: 28px; height: 28px; padding: 0; border: 0; background: transparent; color: inherit; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="m12 5 7 7-7 7"></path></svg></button>
+<span style="flex: 1; padding-left: 6px; font-weight: 600">Mixed</span><span style="padding-right: 8px">{{place}}</span>
+</div>
+<div style="height: 28px; color: #6a6a6a; display: flex; align-items: center"><span aria-hidden="true" style="width: 56px; display: flex; justify-content: space-around"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"></path><path d="m19 12-7 7-7-7"></path></svg></span><span style="padding-left: 6px">No other version</span></div>
+</div>
+<div style="flex: 1 1 0; min-width: 0; overflow: hidden; padding: 0 4px; display: flex; align-items: flex-end; gap: 10px">
+<sc-for list="{{film}}" as="f" hint-placeholder-count="5">
+<button type="button" onClick="{{f.pick}}" aria-pressed="{{f.pressed}}" title="{{f.name}}" style="flex: none; width: {{f.w}}px; padding: 0 0 6px; border: 0; background: transparent; color: {{f.color}}; font: inherit; font-size: 12px; line-height: 15px; font-weight: {{f.weight}}; display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: pointer"><svg width="{{f.w}}" height="{{f.h}}" viewBox="0 0 960 540" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style="border-radius: 4px; opacity: {{f.dim}}; box-shadow: {{f.ring}}"><rect width="960" height="540" fill="{{f.view.middle}}"></rect><ellipse cx="{{f.view.x}}" cy="{{f.view.y}}" rx="48" ry="27" fill="{{f.view.sun}}"></ellipse><g transform="{{f.view.shift}}"><path d="{{f.view.land}}" fill="{{f.view.ground}}"></path><path d="{{f.view.shape}}" fill="{{f.view.shapeTone}}"></path><path d="{{f.view.marks}}" fill="{{f.view.marksTone}}"></path></g></svg><span style="max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{f.caption}}</span></button>
+</sc-for>
+</div>
+<button type="button" aria-label="Fold the strip (V)" title="Fold the strip (V)" style="flex: none; width: 40px; height: 40px; margin: 16px 12px 0 8px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #c4c4c4; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"></path></svg></button>
+</section>
+
+<div style="flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-wrap: wrap">
+<main style="flex: 1 1 300px; min-width: 0; height: 100%; background: #151515">
+<svg width="100%" height="100%" viewBox="{{view.box}}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="{{view.says}}" style="display: block">
+<defs>
+<linearGradient id="{{sky}}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{{view.top}}"></stop><stop offset="0.7" stop-color="{{view.low}}"></stop></linearGradient>
+<radialGradient id="{{glow}}" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="{{view.glow}}"></stop><stop offset="0.45" stop-color="{{view.glow}}" stop-opacity="0.6"></stop><stop offset="1" stop-color="{{view.glow}}" stop-opacity="0"></stop></radialGradient>
+</defs>
+<rect width="{{view.w}}" height="540" fill="{{skyFill}}"></rect>
+<ellipse cx="{{view.x}}" cy="{{view.y}}" rx="290" ry="180" fill="{{glowFill}}"></ellipse>
+<ellipse cx="{{view.x}}" cy="{{view.y}}" rx="48" ry="27" fill="{{view.sun}}"></ellipse>
+<path d="{{view.land}}" fill="{{view.ground}}"></path>
+<path d="{{view.shape}}" fill="{{view.shapeTone}}"></path>
+<path d="{{view.marks}}" fill="{{view.marksTone}}"></path>
+</svg>
+</main>
+
+<aside aria-label="Details" style="flex: 0 1 420px; min-width: 0; height: 100%; box-sizing: border-box; border-left: 1px solid #212121; background: #0b0b0b; display: flex; flex-direction: column">
+<div role="tablist" aria-label="Details" style="flex: none; height: 48px; box-sizing: border-box; padding: 0 24px; border-bottom: 1px solid #212121; display: flex; gap: 24px">
+<button type="button" role="tab" aria-selected="false" style="height: 48px; padding: 0; border: 0; background: transparent; color: #c4c4c4; font: inherit; cursor: pointer">Inspect</button>
+<button type="button" role="tab" aria-selected="true" style="position: relative; height: 48px; padding: 0; border: 0; background: transparent; color: #ffffff; font: inherit; font-weight: 600; cursor: pointer">Image<span aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 2px; background: #40acff"></span></button>
+<button type="button" role="tab" aria-selected="false" style="height: 48px; padding: 0; border: 0; background: transparent; color: #c4c4c4; font: inherit; cursor: pointer">Viewing</button>
+</div>
+<div style="flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #6a6a6a transparent">
+<section aria-label="Color" style="margin: 0 24px; padding: 16px 0; border-bottom: 1px solid #212121; display: flex; flex-direction: column; gap: 11px">
+<div style="height: 30px; display: flex; align-items: center; justify-content: space-between"><h2 style="margin: 0; font-size: 15px; font-weight: 600; line-height: 18px">Color</h2><span style="height: 22px; box-sizing: border-box; padding: 0 10px; border-radius: 11px; background: {{badge.fill}}; color: {{badge.tone}}; font-size: 12px; font-weight: 600; display: flex; align-items: center">{{badge.label}}</span></div>
+<dl style="margin: 0; display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{color}}" as="row" hint-placeholder-count="3">
+<div style="min-height: 18px; display: flex; gap: 12px"><dt style="width: 96px; flex: none; color: #c4c4c4">{{row.label}}</dt><dd style="margin: 0; min-width: 0">{{row.value}}</dd></div>
+</sc-for>
+</dl>
+</section>
+<section aria-label="File" style="margin: 0 24px; padding: 16px 0; border-bottom: 1px solid {{fileLine}}; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; line-height: 18px">File</h2>
+<dl style="margin: 0; display: flex; flex-direction: column; gap: 4px">
+<div style="min-height: 18px; display: flex; gap: 12px"><dt style="width: 96px; flex: none; color: #c4c4c4">Format</dt><dd style="margin: 0; min-width: 0">{{file.format}}</dd></div>
+<div style="min-height: 18px; display: flex; gap: 12px"><dt style="width: 96px; flex: none; color: #c4c4c4">Size</dt><dd style="margin: 0; min-width: 0">{{file.pixels}} · {{file.bytes}}</dd></div>
+</dl>
+<span style="font-size: 13px; line-height: 16px; color: #c4c4c4; overflow-wrap: anywhere">D:\Pictures\Mixed\{{file.name}}</span>
+<button type="button" style="align-self: flex-start; height: 20px; padding: 0; border: 0; background: transparent; color: #40acff; font: inherit; display: flex; align-items: center; gap: 8px; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>Copy path</button>
+</section>
+<sc-if value="{{hasExif}}" hint-placeholder-val="{{true}}">
+<dc-import name="ExifSection" sample="{{file.exif}}" open="{{tagsOpen}}" flip="{{flipTags}}" inside="{{ true }}" hint-size="100%,200px"></dc-import>
+</sc-if>
+</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tags":{"editor":"boolean","default":false},"image":{"editor":"int","default":0,"min":0,"max":4},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p = this.props || {};
+    const s = this.state || {};
+    const lake = {
+      box: '0 0 960 540', w: 960, says: 'A sunset over dark hills', shift: '', middle: '#5a5388',
+      top: '#26337a', low: '#b48a9a', glow: '#f6bd7e', x: 596, y: 244, sun: '#fff4de', ground: '#120d1c',
+      land: 'M0 356 C120 370 240 372 320 320 C380 280 420 280 480 320 C560 366 640 344 720 356 C800 372 850 300 930 290 L960 294 L960 540 L0 540 Z',
+      shape: '', shapeTone: 'none', marks: '', marksTone: 'none'
+    };
+    const road = {
+      box: '0 0 960 540', w: 960, says: 'An empty road toward low mountains', shift: '', middle: '#a9bccb',
+      top: '#5b93c4', low: '#f2d3a6', glow: '#ffe6b8', x: 250, y: 222, sun: '#fff6df', ground: '#3d4a45',
+      land: 'M0 330 L110 282 L210 318 L340 236 L450 300 L560 262 L700 316 L830 270 L960 312 L960 540 L0 540 Z',
+      shape: 'M452 322 L508 322 L900 540 L60 540 Z', shapeTone: '#26282c',
+      marks: 'M478 330 L482 330 L484 352 L476 352 Z M474 372 L486 372 L490 408 L470 408 Z M466 440 L494 440 L504 540 L456 540 Z', marksTone: '#f0e6d2'
+    };
+    const tower = {
+      box: '0 0 720 540', w: 720, says: 'The Eiffel Tower on a clear day', shift: 'translate(120 0)', middle: '#9cc0e2',
+      top: '#5f9bd6', low: '#dbe8f0', glow: '#dbe8f0', x: 360, y: 330, sun: 'none', ground: '#4a6b3a',
+      land: 'M-120 486 C120 474 600 474 840 486 L840 540 L-120 540 Z',
+      shape: 'M246 492 C292 432 318 352 332 250 C342 180 352 120 357 52 L363 52 C368 120 378 180 388 250 C402 352 428 432 474 492 L430 492 C424 446 396 424 360 424 C324 424 296 446 290 492 Z M298 372 L422 372 L426 386 L294 386 Z M324 276 L396 276 L399 287 L321 287 Z',
+      shapeTone: '#4a3f3a', marks: 'M338 362 L382 362 L374 296 L346 296 Z', marksTone: '#cbdeec'
+    };
+    const assumed = [['Primaries', 'sRGB, assumed'], ['Transfer', 'sRGB, assumed'], ['From', 'No color metadata; sRGB is the JPEG default']];
+    const jpeg = { kind: 'JPEG', format: 'JPEG, 8-bit', pixels: '3840 × 2160', zoom: '27%' };
+    const files = [
+      { ...jpeg, name: 'run31_lake animesharp x2.jpg', w: 152, bytes: '4.6 MB', exif: 'upscale', color: assumed, view: lake },
+      { ...jpeg, name: 'run31_lake animesharp x2 gmnet q95 gm90 s1.jpg', w: 190, bytes: '5.3 MB', exif: 'steps',
+        color: [...assumed, ['Gain map', 'Up to 2.3 stops (×5.0), ISO 21496-1'], ['HDR capacity', '2.3 stops (1,015 nits)'], ['Applied', 'All of it: the display has 2.7 stops']],
+        view: { ...lake, glow: '#ffcf94', sun: '#ffffff' } },
+      { ...jpeg, name: 'coast road white203 peak800 q95.jpg', w: 190, bytes: '3.9 MB', exif: 'theia', color: assumed, view: { ...road, sun: '#f7ead0', glow: '#f8dfb4' } },
+      { kind: 'JPEG XR', format: 'JPEG XR, 16-bit float', pixels: '3840 × 2160', zoom: '27%', name: 'coast road.jxr', w: 62, bytes: '32.6 MB', exif: '', tagged: true,
+        color: [['Primaries', 'sRGB'], ['Transfer', 'linear scRGB, absolute'], ['From', 'JPEG XR half float pixel format (linear scRGB)']], view: road },
+      { ...jpeg, name: 'PXL_20260614_163205112.jpg', w: 154, pixels: '4080 × 3072', zoom: '25%', bytes: '3.4 MB', exif: 'phone', tagged: true,
+        color: [['Primaries', 'sRGB'], ['Transfer', 'sRGB'], ['From', 'ICC profile'], ['ICC profile', '588 bytes']], view: tower }
+    ];
+    const index = Math.min(files.length - 1, Math.max(0, s.image ?? p.image ?? 0));
+    const file = files[index];
+    const go = (to) => this.setState({ image: Math.min(files.length - 1, Math.max(0, to)) });
+    const tagsOpen = s.tags ?? p.tags ?? false;
+    // Each board's own gradients, as two boards can show different pictures.
+    const id = this.id ?? (this.id = 'v' + Math.random().toString(36).slice(2, 8));
+    return {
+      file, view: file.view,
+      sky: id + 'sky', glow: id + 'glow', skyFill: 'url(#' + id + 'sky)', glowFill: 'url(#' + id + 'glow)',
+      color: file.color.map((row) => ({ label: row[0], value: row[1] })),
+      badge: file.tagged
+        ? { label: 'Tagged', fill: 'rgba(64, 172, 255, 0.14)', tone: '#40acff' }
+        : { label: 'Assumed', fill: 'rgba(255, 184, 107, 0.16)', tone: '#ffb86b' },
+      hasExif: file.exif !== '', fileLine: file.exif ? '#212121' : 'transparent',
+      tagsOpen, flipTags: () => this.setState({ tags: !tagsOpen }),
+      place: (index + 1) + ' of ' + files.length, back: () => go(index - 1), on: () => go(index + 1),
+      film: files.map((f, i) => {
+        const here = i === index;
+        return {
+          name: f.name, caption: f.name.replace(/\.\w+$/, ''), view: f.view, w: f.w, h: here ? 42 : 34,
+          pressed: here ? 'true' : 'false', pick: () => go(i),
+          color: here ? '#ffffff' : '#c4c4c4', weight: here ? 600 : 400,
+          dim: here ? 1 : 0.8 - 0.05 * Math.abs(i - index), ring: here ? '0 0 0 1px #0b0b0b, 0 0 0 3px #40acff' : 'none'
+        };
+      })
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -5,7 +5,8 @@ use std::process::ExitCode;
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use theia_codecs::analysis::LUMINANCE;
-use theia_codecs::{analyze, load_image_from_path};
+use theia_codecs::exif::Group;
+use theia_codecs::{Exif, analyze, load_image_from_path};
 use theia_core::color::{DEFAULT_SDR_WHITE_NITS, Luminance};
 use theia_plugins::batch::{self, Item, Outcome, Summary};
 use theia_plugins::looks::{Curve, Drive, Look};
@@ -25,7 +26,7 @@ struct Arguments {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Print decoded image dimensions and color metadata.
+    /// Print decoded image dimensions, color metadata and EXIF.
     Inspect { input: PathBuf },
     /// Write SDR JPEGs with Theia's SDR look, as SDR preview shows it.
     #[command(after_help = AFTER_SDR_JPEG)]
@@ -447,6 +448,10 @@ fn inspect(input: &Path) -> Result<(), String> {
         println!("gain map: {problem}; shown as SDR");
     }
 
+    if let Some(exif) = &source.exif {
+        print!("{}", exif_lines(exif));
+    }
+
     // Relative content has nits only once SDR white is chosen.
     let white = DEFAULT_SDR_WHITE_NITS;
     let analysis = analyze(&image, &image.color);
@@ -477,9 +482,52 @@ fn inspect(input: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Every EXIF tag, a line each; a value of more lines goes on under its
+/// start.
+fn exif_lines(exif: &Exif) -> String {
+    let mut lines = match (exif.tags.len(), exif.damaged) {
+        (0, _) => "exif: there, but it can't be read\n".to_owned(),
+        (count, damaged) => format!(
+            "exif: {count} tag{}{}\n",
+            if count == 1 { "" } else { "s" },
+            if damaged {
+                "; part of it can't be read"
+            } else {
+                ""
+            }
+        ),
+    };
+    for tag in &exif.tags {
+        // The thumbnail has names the image has too.
+        let of = if tag.group == Group::Thumbnail {
+            "thumbnail "
+        } else {
+            ""
+        };
+        let text = tag.text().replace('\n', "\n    ");
+        lines.push_str(&format!("  {of}{}: {text}\n", tag.name()));
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inspect_lists_every_exif_tag() {
+        let photo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test_assets/exif/phone.jpg");
+        let exif = load_image_from_path(&photo).unwrap().source.exif.unwrap();
+        let lines = exif_lines(&exif);
+        assert!(lines.starts_with(&format!("exif: {} tags\n", exif.tags.len())));
+        assert_eq!(lines.lines().count(), exif.tags.len() + 1);
+        assert!(lines.contains("\n  FNumber: f/1.68\n"), "{lines}");
+        let damaged = Exif {
+            damaged: true,
+            ..Exif::default()
+        };
+        assert_eq!(exif_lines(&damaged), "exif: there, but it can't be read\n");
+    }
 
     /// The flags are the pages' keys, so the dialog's Copy command and the
     /// command line agree.

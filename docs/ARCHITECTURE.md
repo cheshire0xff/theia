@@ -64,12 +64,12 @@ writes a folder's sets.
 | Crate | Responsibility |
 | --- | --- |
 | `theia-core` | Primaries, white points and gamut matrices. Transfer functions, including sRGB, Rec.2020, PQ and HLG. ICC tone curves. How different two colors look. The CPU reference for all color math. |
-| `theia-codecs` | Decoding every supported format into the shared decoded-image model. Reading color metadata such as CICP and ICC. Statistics and histograms of a decoded image. Where and how much a copy differs from its original. Downscaling and thumbnail generation. No encoders. |
+| `theia-codecs` | Decoding every supported format into the shared decoded-image model. Reading color metadata such as CICP and ICC, and EXIF. Statistics and histograms of a decoded image. Where and how much a copy differs from its original. Downscaling and thumbnail generation. No encoders. |
 | `theia-render-wgpu` | Surface selection, the HDR image pipeline and shader, image textures, and the pipeline that draws Difference's maps. |
 | `theia-plugins` | Theia's plugins: each a settings page, as data, and a function that converts one image: an SDR JPEG with the SDR look, an Ultra HDR JPEG with it as the base, and an Ultra HDR JPEG of an SDR image, its gain map from GMNet. Batches of many images. No UI. |
 | `theia-sets` | A folder's sets, the images kept together for comparing: the one file they are in, read, and changed one set at a time. |
 | `theia-gui` | The window, event loop, views, worker threads, caches, external tools, the plugins' dialog and UI. |
-| `theia-cli` | Printing a file's metadata and color description. Converting files, folders and patterns with the plugins, their settings given as flags. Adding, listing and removing a folder's sets, for an agent or a script. |
+| `theia-cli` | Printing a file's metadata, color description and EXIF. Converting files, folders and patterns with the plugins, their settings given as flags. Adding, listing and removing a folder's sets, for an agent or a script. |
 
 ## Decoded Image Model
 
@@ -706,13 +706,17 @@ deep, go in bands of 64 rows, so they never hold more than a band: a
 it with GMNet's own code, through data `scripts/gmnet_reference.py`
 writes into `test_assets/gmnet/` (see GMNet in PLUGINS.md).
 
-All three plugins' JPEGs carry the image's modified time as the capture date
-in EXIF (`exif.rs`, added on 2026-12-13): DateTime, DateTimeOriginal and
-DateTimeDigitized in the local time then, and EXIF 2.32's OffsetTime
-tags. Without it Google Photos dates an upload by the upload day. The
-date is the modified time rather than one read from the image's own
-metadata, which would need a reader per container, and NVIDIA's JPEG XR
-captures carry no date. The segment goes right after JFIF, before XMP,
+All three plugins' JPEGs say in EXIF how they were made (`exif.rs`):
+Software is Theia and its version, and ImageDescription the plugin and its
+settings, under the image's own description if it has one, so a file made
+in steps lists them. The date (since 2026-12-13) is the image's own
+DateTimeOriginal, or without one its modified time, as NVIDIA's JPEG XR
+captures carry no date: DateTime, DateTimeOriginal and DateTimeDigitized in
+the local time then, and EXIF 2.32's OffsetTime tags. Without it Google
+Photos dates an upload by the upload day. The camera and the exposure are
+passed on too (since 2026-12-29). The location, the thumbnail, the
+Orientation, which is applied already, and the maker's own data are not.
+The segment goes right after JFIF, before XMP,
 ISO 21496-1 and MPF, as libultrahdr orders them, and the encoder adds it
 before MPF's offsets are worked out, so they count it; EXIF added to a
 finished file would break them. `jiff`, which theia-gui already built
@@ -730,10 +734,21 @@ original in the compare view.
 | --- | --- | --- |
 | JPEG XR, scRGB float | NVIDIA and Windows HDR captures | Implemented with the `jxr` crate (pure Rust, MIT or Apache-2.0), the decoder inside hdrshot. Float files are linear scRGB, stored as 16-bit float (32-bit values beyond its range are clamped); 8-bit RGB files are sRGB or their ICC profile. The file's orientation is applied. Fixed-point, 16-bit integer, gray and RGBE files are reported as unsupported, not damaged. A test checks an NVIDIA capture against the Windows imaging codec's decode. A 4K capture decodes in about 0.15 s. |
 | AVIF, 8 to 12-bit, CICP | hdrshot output, other HDR AVIF | Implemented with `rav1d` (BSD-2) and a container reader adapted from hdrshot (Apache-2.0). Reads CICP, ICC, content light level, mastering display, grids, rotation, mirroring and alpha. |
-| PNG, 8 and 16-bit | SDR images, HDR with `cICP` | Implemented, including `cICP`, ICC, sRGB and gAMA chunks. |
-| JPEG, WebP | SDR images | Implemented. |
+| PNG, 8 and 16-bit | SDR images, HDR with `cICP` | Implemented, including `cICP`, ICC, sRGB and gAMA chunks. EXIF's orientation is applied. |
+| JPEG, WebP | SDR images | Implemented. EXIF's orientation is applied. |
 | Ultra HDR gain-map JPEG | hdrshot sharing copies, phone HDR photos | Implemented with a reader adapted from hdrshot (Apache-2.0). Reads ISO 21496-1 and `hdrgm` XMP metadata, and the base through its ICC profile. The map stays as stored and the shader applies it, weighted by the display's headroom. Apple's own gain maps are left out. |
 | Gain-map AVIF | Phone HDR photos | Deferred. |
+
+EXIF (added on 2026-12-29) is read in all of them by Theia's own reader,
+`exif/` in theia-codecs, as part of decoding: it takes microseconds, and
+the orientation is needed then. `container.rs` finds it: JPEG's APP1, PNG's
+`eXIf`, WebP's `EXIF` chunk, AVIF's `Exif` item, and in JPEG XR, which is
+laid out like TIFF itself, the file's own directories, without the tags
+that only describe the pixels. A file from anywhere may lie, so every
+offset is checked, directories go three deep at most, and the tags and
+bytes kept are limited. An AVIF's EXIF orientation isn't applied: the
+format says it with `irot` and `imir`. Tests read files Pillow wrote
+(`scripts/make_exif_assets.py`) as a second opinion.
 
 ## Current Code Versus Target
 

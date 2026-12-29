@@ -3,7 +3,8 @@
 //! FR-5.5). The views only lay these out.
 
 use theia_codecs::analysis::LUMINANCE;
-use theia_codecs::{Analysis, DecodedImage, GainMap, Samples};
+use theia_codecs::exif::Group;
+use theia_codecs::{Analysis, DecodedImage, Exif, GainMap, Samples};
 use theia_core::color::{
     ColorDescription, ColorOrigin, Luminance, Output, Primaries, SCRGB_WHITE_NITS,
     SDR_LOOK_PEAK_CAP_NITS, SdrHighlights, SdrLook, Transfer, Viewing, sdr_look_peak,
@@ -681,6 +682,84 @@ pub fn file_size(bytes: u64) -> String {
         format!("{:.1} MB", bytes / KB / KB)
     } else {
         format!("{:.2} GB", bytes / KB / KB / KB)
+    }
+}
+
+/// The EXIF people look for, each row only when the file has it.
+pub fn exif_rows(exif: &Exif) -> Vec<(&'static str, String)> {
+    // A phone puts only its system's version in Software, so the camera
+    // goes with it.
+    let made_with: Vec<String> = [exif.camera(), exif.software().map(str::to_owned)]
+        .into_iter()
+        .flatten()
+        .collect();
+    let mut rows = Vec::new();
+    if !made_with.is_empty() {
+        rows.push(("Made with", shortened(&made_with.join(" · "))));
+    }
+    if let Some(description) = exif.description() {
+        rows.push(("Description", shortened(description)));
+    }
+    if let Some(taken) = exif.taken() {
+        // "2026:06:14 18:32:05": the date with dashes, the time without
+        // seconds.
+        let (date, time) = taken.split_at(10);
+        rows.push(("Taken", format!("{}{}", date.replace(':', "-"), &time[..6])));
+    }
+    if exif.has_location() {
+        // Where it is shows only in the list, so that a glance at the
+        // details, or a screenshot of them, doesn't give it away.
+        rows.push(("Location", "Saved in this file".to_owned()));
+    }
+    rows
+}
+
+/// The heading over a group's tags in the list of all, if it has one.
+pub fn exif_heading(group: Group) -> Option<&'static str> {
+    match group {
+        Group::Image | Group::Photo | Group::Interop => None,
+        Group::Location => Some("Location"),
+        Group::Thumbnail => Some("Thumbnail"),
+    }
+}
+
+/// Every tag as text, a line each, for the clipboard.
+pub fn exif_text(exif: &Exif) -> String {
+    let mut text = String::new();
+    let mut above = None;
+    for tag in &exif.tags {
+        let heading = exif_heading(tag.group);
+        if above != Some(heading) {
+            if above.is_some() {
+                text.push('\n');
+            }
+            if let Some(heading) = heading {
+                text.push_str(heading);
+                text.push('\n');
+            }
+            above = Some(heading);
+        }
+        text.push_str(&format!("{}: {}\n", tag.name(), tag.text()));
+    }
+    text
+}
+
+/// `text`, or its start when it is too long to show.
+pub fn shortened(text: &str) -> String {
+    const MOST_CHARS: usize = 1000;
+    const MOST_LINES: usize = 40;
+    let mut lines = 1;
+    let end = text
+        .char_indices()
+        .enumerate()
+        .find(|&(count, (_, c))| {
+            lines += usize::from(c == '\n');
+            count >= MOST_CHARS || lines > MOST_LINES
+        })
+        .map(|(_, (at, _))| at);
+    match end {
+        Some(end) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
     }
 }
 

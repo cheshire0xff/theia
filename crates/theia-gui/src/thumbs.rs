@@ -31,8 +31,8 @@ use tracing::{debug, warn};
 const MAGIC: &[u8; 8] = b"THEIATHB";
 /// Raised whenever the layout or the thumbnails' making changes. 2: gain-map
 /// JPEGs hold their HDR light and count as HDR files. 3: files in linear
-/// light count as HDR files too.
-pub const VERSION: u16 = 3;
+/// light count as HDR files too. 4: photos are turned as their EXIF says.
+pub const VERSION: u16 = 4;
 const RELATIVE: u16 = 1;
 const FAILED: u16 = 2;
 const HDR: u16 = 4;

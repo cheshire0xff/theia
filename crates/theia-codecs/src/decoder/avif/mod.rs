@@ -2,13 +2,12 @@
 //! image decoded with `rav1d` ([`av1`]), then YUV to RGB at the image's own
 //! depth, with its color description kept rather than applied.
 //!
-//! Adapted from `input/avif.rs` and the orientation code of `input/mod.rs`
-//! in hdrshot-core 2.5.0 (https://github.com/snaketech-tu/hdrshot), licensed
-//! under the Apache License, Version 2.0; see LICENSE-APACHE in this
-//! directory. Changed for Theia: samples stay normalized integers instead of
-//! becoming linear scRGB, the color description, light levels and mastering
-//! display are returned as metadata, gain maps are not read, and errors use
-//! Theia's error type.
+//! Adapted from `input/avif.rs` in hdrshot-core 2.5.0
+//! (https://github.com/snaketech-tu/hdrshot), licensed under the Apache
+//! License, Version 2.0; see LICENSE-APACHE in this directory. Changed for
+//! Theia: samples stay normalized integers instead of becoming linear scRGB,
+//! the color description, light levels and mastering display are returned as
+//! metadata, gain maps are not read, and errors use Theia's error type.
 
 mod av1;
 mod isobmff;
@@ -22,9 +21,10 @@ use theia_core::color::{Chromaticity, ColorDescription, Primaries, Transfer};
 use self::av1::Planes;
 use self::isobmff::Meta;
 use super::{
-    CicpMetadata, ContentLightLevel, DecodedImage, EngineError, MasteringDisplay, Samples,
-    SourceFormat, SourceInfo, color_from_cicp, color_from_icc,
+    CicpMetadata, ContentLightLevel, DecodedImage, EngineError, MasteringDisplay, Orientation,
+    Samples, SourceFormat, SourceInfo, color_from_cicp, color_from_icc,
 };
+use crate::exif;
 
 type Result<T> = std::result::Result<T, EngineError>;
 
@@ -65,6 +65,12 @@ struct Decoded {
 pub fn load_avif_from_path(path: &Path) -> Result<DecodedImage> {
     let bytes = std::fs::read(path)?;
     decode(path, &bytes)
+}
+
+/// The EXIF item of the AVIF in `bytes`, as stored.
+#[cfg(test)]
+pub(crate) fn exif_item(bytes: &[u8]) -> Option<Vec<u8>> {
+    Meta::parse(bytes)?.exif(bytes)
 }
 
 fn decode(path: &Path, bytes: &[u8]) -> Result<DecodedImage> {
@@ -142,6 +148,9 @@ fn decode(path: &Path, bytes: &[u8]) -> Result<DecodedImage> {
             content_light_level,
             mastering_display,
             color_evidence,
+            // Its orientation isn't the picture's: HEIF says that with
+            // `irot` and `imir`, applied above.
+            exif: meta.exif(bytes).and_then(|item| exif::in_avif_item(&item)),
             ..SourceInfo::new(SourceFormat::Avif, base.bit_depth)
         },
     })
@@ -329,13 +338,17 @@ fn decode_item(meta: &Meta, file: &[u8], id: u32, want: Want) -> Result<Decoded>
 
     let (mut width, mut height, mut samples) = (width, height, samples);
     for transform in transforms {
-        (samples, width, height) = if channels == 1 {
-            transform.apply(samples, width, height)
+        if transform.is_upright() {
+            continue;
+        }
+        samples = if channels == 1 {
+            transform.apply(&samples, width, height)
         } else {
-            let pixels: Vec<[u16; 3]> = samples.as_chunks::<3>().0.to_vec();
-            let (pixels, w, h) = transform.apply(pixels, width, height);
-            (pixels.into_flattened(), w, h)
+            transform
+                .apply(samples.as_chunks::<3>().0, width, height)
+                .into_flattened()
         };
+        (width, height) = transform.size(width, height);
     }
     Ok(Decoded {
         width,
@@ -467,46 +480,6 @@ fn convert(p: &Planes, cicp: CicpMetadata, want: Want) -> Result<Vec<u16>> {
         .into_flattened())
 }
 
-/// How to turn a stored picture to show it upright.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Orientation {
-    /// Quarter turns clockwise, after mirroring.
-    turns: u8,
-    mirror: bool,
-}
-
-impl Orientation {
-    /// Turns a `width` by `height` picture upright.
-    fn apply<T: Copy + Send + Sync>(
-        self,
-        pixels: Vec<T>,
-        width: u32,
-        height: u32,
-    ) -> (Vec<T>, u32, u32) {
-        if self.turns == 0 && !self.mirror {
-            return (pixels, width, height);
-        }
-        let (w, h) = (width as usize, height as usize);
-        let (out_w, out_h) = if self.turns % 2 == 1 { (h, w) } else { (w, h) };
-        let out = (0..out_w * out_h)
-            .into_par_iter()
-            .map(|i| {
-                let (x, y) = (i % out_w, i / out_w);
-                // Undo the turn, then the mirror.
-                let (sx, sy) = match self.turns {
-                    1 => (y, h - 1 - x),
-                    2 => (w - 1 - x, h - 1 - y),
-                    3 => (w - 1 - y, x),
-                    _ => (x, y),
-                };
-                let sx = if self.mirror { w - 1 - sx } else { sx };
-                pixels[sy * w + sx]
-            })
-            .collect();
-        (out, out_w as u32, out_h as u32)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -605,16 +578,5 @@ mod tests {
         );
         assert_eq!(color.primaries.and_then(|p| p.name()), Some("Display P3"));
         assert_eq!(evidence, "ICC profile");
-    }
-
-    #[test]
-    fn quarter_turn_swaps_dimensions() {
-        let pixels = vec![1, 2, 3, 4, 5, 6];
-        let turn = Orientation {
-            turns: 1,
-            mirror: false,
-        };
-        // 3 wide, 2 high, turned clockwise.
-        assert_eq!(turn.apply(pixels, 3, 2), (vec![4, 1, 5, 2, 6, 3], 2, 3));
     }
 }

@@ -6,7 +6,7 @@
 //! The file is named after the image and the settings, as
 //! "shot white203 peak800 q95.jpg", so files at different settings can be
 //! compared. It goes into `conversions-sdr-jpeg` next to the image, keeps
-//! the image's modified time, carries it in EXIF as the capture date, and
+//! the image's modified time, says how it was made in EXIF ([`exif`]), and
 //! is 4:4:4, as the Python plugin of step 8d wrote it.
 
 use std::fs::{File, FileTimes};
@@ -130,6 +130,21 @@ impl Settings {
         }
         parts.join(" ")
     }
+
+    /// What the file says of itself in EXIF, as "SDR JPEG, white 203, peak
+    /// 800, q95": [`Self::label`] for people.
+    pub fn description(&self) -> String {
+        let mut parts = vec![NAME.to_owned(), format!("white {}", self.sdr_white_nits)];
+        if self.look.curve.uses_peak() {
+            parts.push(format!("peak {}", self.peak_cap_nits));
+        }
+        parts.push(format!("q{}", self.quality));
+        parts.extend(self.look.changes());
+        if self.exposure_stops != 0.0 {
+            parts.push(format!("exposure {:+} EV", self.exposure_stops));
+        }
+        parts.join(", ")
+    }
 }
 
 /// Where the JPEG of `input` goes: into `folder`, or `conversions-sdr-jpeg`
@@ -158,7 +173,8 @@ pub fn convert(input: &Path, output: &Path, settings: &Settings, job: &Job) -> R
     let pixels = tone_map(&image, settings, job)?;
     job.say("Writing");
     let jpeg = encode_jpeg(&pixels, image.width, image.height, settings.quality)?;
-    write_file(output, &insert_segments(&jpeg, &dates(input)))?;
+    let exif = exif::segment(input, image.source.exif.as_ref(), &settings.description());
+    write_file(output, &insert_segments(&jpeg, &exif))?;
     keep_times(input, output);
     Ok(())
 }
@@ -331,14 +347,6 @@ pub(crate) fn srgb_encode(light: f32) -> f32 {
     }
 }
 
-/// The EXIF segment with `input`'s capture date, its modified time; empty
-/// when it has none.
-pub(crate) fn dates(input: &Path) -> Vec<u8> {
-    exif::taken(input).map_or_else(Vec::new, |(stamp, offset)| {
-        exif::date_segment(&stamp, &offset)
-    })
-}
-
 /// Where new segments go in an encoded JPEG: after its start, then after
 /// the JFIF APP0 segment and an EXIF APP1 segment, where they are. EXIF
 /// comes first after JFIF, as JPEG writers such as libultrahdr put it.
@@ -480,6 +488,7 @@ mod tests {
     fn the_name_says_the_settings() {
         let settings = Settings::default();
         assert_eq!(settings.label(), "white203 peak800 q95");
+        assert_eq!(settings.description(), "SDR JPEG, white 203, peak 800, q95");
         let input = Path::new("shots").join("shot.jxr");
         assert_eq!(
             output(&input, None, crate::DEFAULT_NAME, &settings),
@@ -553,6 +562,14 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(settings.label(), "white203 q95 aces nofade");
+        assert_eq!(
+            Settings {
+                exposure_stops: 0.5,
+                ..settings
+            }
+            .description(),
+            "SDR JPEG, white 203, q95, aces, nofade, exposure +0.5 EV"
+        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! PNG, JPEG and WebP through the `image` crate, with color metadata read
-//! from the file.
+//! from the file, turned upright as their EXIF says.
 
 use std::fs::File;
 use std::io::{BufReader, Cursor};
@@ -10,9 +10,10 @@ use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use theia_core::color::{Chromaticity, ColorDescription, ColorOrigin, Primaries, Transfer};
 
 use super::{
-    CicpMetadata, ContentLightLevel, DecodedImage, EngineError, MasteringDisplay, Samples,
-    SourceFormat, SourceInfo, color_from_cicp, color_from_icc,
+    CicpMetadata, ContentLightLevel, DecodedImage, EngineError, MasteringDisplay, Orientation,
+    Samples, SourceFormat, SourceInfo, color_from_cicp, color_from_icc,
 };
+use crate::exif::{self, Exif};
 
 pub fn load(path: &Path) -> Result<DecodedImage, EngineError> {
     let bytes = std::fs::read(path)?;
@@ -57,12 +58,33 @@ pub fn load(path: &Path) -> Result<DecodedImage, EngineError> {
         describe_color(format, png_chunks.as_ref(), icc_profile.as_deref());
     // The base decodes as any JPEG, through its ICC profile; the map is
     // applied to its linear light.
-    let (gain_map, gain_map_problem) = match format {
+    let (mut gain_map, gain_map_problem) = match format {
         SourceFormat::Jpeg => match super::gain_map::read(&bytes, width, height) {
             Ok(map) => (map, None),
             Err(problem) => (None, Some(problem)),
         },
         _ => (None, None),
+    };
+    let exif = match format {
+        SourceFormat::Png => exif::in_png(&bytes),
+        SourceFormat::WebP => exif::in_webp(&bytes),
+        _ => exif::in_jpeg(&bytes),
+    };
+    drop(bytes);
+    let orientation = exif
+        .as_ref()
+        .map_or(Orientation::UPRIGHT, Exif::orientation);
+    let (samples, [width, height]) = if orientation.is_upright() {
+        (samples, [width, height])
+    } else {
+        // The gain map lies as its base does.
+        if let Some(map) = &mut gain_map {
+            map.turn(orientation);
+        }
+        (
+            orientation.apply_to_samples(samples, width, height),
+            orientation.size(width, height).into(),
+        )
     };
     Ok(DecodedImage {
         path: path.to_owned(),
@@ -79,6 +101,7 @@ pub fn load(path: &Path) -> Result<DecodedImage, EngineError> {
             mastering_display: png_chunks.and_then(|chunks| chunks.mastering_display),
             color_evidence,
             gain_map_problem,
+            exif,
             ..SourceInfo::new(format, bit_depth)
         },
     })

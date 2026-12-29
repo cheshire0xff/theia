@@ -11,7 +11,8 @@
 //! - [`sdr_to_hdr`]: an Ultra HDR JPEG of an SDR image, whose base is the
 //!   image and whose gain map GMNet, a neural network, predicts.
 //!
-//! All three carry the image's capture date in EXIF ([`exif`]).
+//! All three say in EXIF ([`exif`]) that Theia made them and how, and
+//! carry the image's capture date, camera and exposure.
 
 use std::fmt;
 use std::path::Path;
