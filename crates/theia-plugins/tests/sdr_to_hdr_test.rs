@@ -238,6 +238,38 @@ fn the_base_carries_the_capture_date_in_exif() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A phone photo stored on its side: the copy is upright, says so by
+/// having no Orientation, and leaves the location behind.
+#[test]
+fn a_phone_photo_s_copy_is_upright_and_has_no_location() {
+    let folder = scratch("phone");
+    let input = folder.join("phone.jpg");
+    std::fs::copy(test_asset("exif/phone.jpg"), &input).unwrap();
+    assert!(load(&input).source.exif.unwrap().has_location());
+    let (written, _) = convert(&input, &folder, &Settings::default());
+    let written = written.expect("the photo converts");
+    let copy = load(&written);
+    assert_eq!((copy.width, copy.height), (24, 40));
+    let red = copy.pixel(3, 5).unwrap();
+    assert!(red[0] > 0.8 && red[1] < 0.1, "{red:?}");
+    let exif = copy.source.exif.expect("EXIF");
+    assert_eq!(
+        exif.description(),
+        Some("A test picture\nSDR to HDR with GMNet, q95, gain map q90, scale 1")
+    );
+    assert_eq!(exif.camera().as_deref(), Some("Google Pixel 9"));
+    assert_eq!(exif.taken(), Some("2026:06:14 18:32:05"));
+    assert!(
+        exif.tags
+            .iter()
+            .all(|tag| !tag.name().starts_with("GPS") && tag.name() != "Orientation")
+    );
+    // Nor anywhere else in the file.
+    let bytes = std::fs::read(&written).unwrap();
+    assert!(!bytes.windows(4).any(|window| window == [0x88, 0x25, 0, 4]));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 #[test]
 fn a_stopped_conversion_writes_nothing() {
     let folder = scratch("stopped");

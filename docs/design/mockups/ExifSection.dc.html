@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia, the EXIF section of the details</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<section aria-label="EXIF" style="width: 100%; min-height: {{least}}; box-sizing: border-box; padding: 16px {{inset}}px 24px; background: #0b0b0b; color: #ffffff; font-family: Inter, 'Segoe UI', system-ui, sans-serif; font-size: 14px; line-height: 17px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; line-height: 18px">EXIF</h2>
+<sc-if value="{{said}}" hint-placeholder-val="{{true}}">
+<dl style="margin: 0; display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{rows}}" as="row" hint-placeholder-count="3">
+<div style="min-height: 18px; display: flex; gap: 12px"><dt style="width: 96px; flex: none; color: #c4c4c4">{{row.label}}</dt><dd style="margin: 0; min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 4px"><sc-for list="{{row.lines}}" as="line" hint-placeholder-count="1"><span>{{line}}</span></sc-for></dd></div>
+</sc-for>
+</dl>
+</sc-if>
+<sc-if value="{{broken}}" hint-placeholder-val="{{false}}">
+<span style="font-size: 13px; line-height: 16px; color: #c4c4c4">This file has EXIF, but Theia can't read it.</span>
+</sc-if>
+<sc-if value="{{listed}}" hint-placeholder-val="{{true}}">
+<div style="height: 20px; display: flex; align-items: center; justify-content: space-between">
+<button type="button" onClick="{{toggle}}" aria-expanded="{{expanded}}" title="{{hint}}" style="height: 20px; padding: 0; border: 0; background: transparent; color: #40acff; font: inherit; display: flex; align-items: center; gap: 8px; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{chevron}}"></path></svg><span>{{all}}</span></button>
+<sc-if value="{{open}}" hint-placeholder-val="{{true}}">
+<button type="button" onClick="{{copy}}" title="Copy every name and value as text" style="height: 20px; padding: 0; border: 0; background: transparent; color: #40acff; font: inherit; display: flex; align-items: center; gap: 8px; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg><span>{{copyLabel}}</span></button>
+</sc-if>
+</div>
+</sc-if>
+<sc-if value="{{open}}" hint-placeholder-val="{{true}}">
+<div style="padding-top: 2px; font-size: 13px; display: flex; flex-direction: column; gap: 18px">
+<sc-for list="{{groups}}" as="group" hint-placeholder-count="1">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<sc-if value="{{group.title}}" hint-placeholder-val="{{false}}"><h3 style="margin: 0; font-size: 13px; font-weight: 600; line-height: 17px">{{group.title}}</h3></sc-if>
+<dl style="margin: 0; display: flex; flex-direction: column; gap: 5px">
+<sc-for list="{{group.tags}}" as="tag" hint-placeholder-count="5">
+<div style="display: flex; gap: 12px"><dt style="width: 164px; flex: none; color: #c4c4c4">{{tag.name}}</dt><dd style="margin: 0; min-width: 0; overflow-wrap: anywhere; white-space: pre-line">{{tag.value}}</dd></div>
+</sc-for>
+</dl>
+</div>
+</sc-for>
+</div>
+</sc-if>
+</section>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"sample":{"editor":"enum","options":["phone","upscale","steps","theia","converted","damaged"],"default":"phone"},"open":{"editor":"boolean","default":true},"flip":{"editor":null},"inside":{"editor":null,"default":false},"inset":{"editor":null,"default":24},"$preview":{"width":420,"height":1880}}'>
+class Component extends DCLogic {
+  componentWillUnmount() {
+    clearTimeout(this.timer);
+  }
+  renderVals() {
+    const p = this.props || {};
+    const s = this.state || {};
+
+    // What Theia's converters write for the date, as EXIF has it.
+    const dates = (stamp, offset) => [
+      ['ExifVersion', '0232'], ['DateTimeOriginal', stamp], ['DateTimeDigitized', stamp],
+      ['OffsetTime', offset], ['OffsetTimeOriginal', offset], ['OffsetTimeDigitized', offset]
+    ];
+    // The joiner keeps the model's name on one line.
+    const upscaled = 'Upscaled 2x with 2x-\u2060AnimeSharpV4_RCAN';
+    const hdr = 'SDR to HDR with GMNet, q95, gain map q90, scale 1';
+    const lens = 'Pixel 9 back camera 6.9mm f/1.68';
+    const files = {
+      upscale: { tags: [
+        ['ImageDescription', upscaled], ['Software', 'nn_upscale 0.1.0'], ['ExifVersion', '0232'],
+        ['DateTimeOriginal', '2026:12:27 21:14:05'], ['OffsetTimeOriginal', '+01:00']
+      ] },
+      steps: { tags: [
+        ['ImageDescription', upscaled + '\n' + hdr], ['Software', 'Theia 0.2.0'], ['DateTime', '2026:12:27 21:14:05'],
+        ...dates('2026:12:27 21:14:05', '+01:00')
+      ] },
+      theia: { tags: [
+        ['ImageDescription', 'SDR JPEG, white 203, peak 800, q95'], ['Software', 'Theia 0.2.0'], ['DateTime', '2026:06:13 15:16:16'],
+        ...dates('2026:06:13 15:16:16', '+02:00')
+      ] },
+      converted: { tags: [
+        ['ImageDescription', hdr], ['Make', 'Google'], ['Model', 'Pixel 9'], ['Software', 'Theia 0.2.0'], ['DateTime', '2026:06:14 18:32:05'],
+        ['ExposureTime', '1/1984 s'], ['FNumber', 'f/1.68'], ['PhotographicSensitivity', '45'],
+        ...dates('2026:06:14 18:32:05', '+02:00'), ['FocalLength', '6.9 mm'], ['LensModel', lens]
+      ] },
+      phone: {
+        tags: [
+          ['Make', 'Google'], ['Model', 'Pixel 9'], ['Orientation', 'Upright (1)'], ['XResolution', '72'], ['YResolution', '72'],
+          ['ResolutionUnit', 'Inch (2)'], ['Software', 'HDR+ 1.0.641377609zd'], ['DateTime', '2026:06:14 18:32:05'], ['YCbCrPositioning', 'Centered (1)'],
+          ['ExposureTime', '1/1984 s'], ['FNumber', 'f/1.68'], ['ExposureProgram', 'Normal program (2)'], ['PhotographicSensitivity', '45'],
+          ...dates('2026:06:14 18:32:05', '+02:00'),
+          ['ComponentsConfiguration', 'Y, Cb, Cr'], ['ShutterSpeedValue', '1/1984 s'], ['ApertureValue', 'f/1.68'], ['BrightnessValue', '8.6'],
+          ['ExposureBiasValue', '0 EV'], ['MaxApertureValue', 'f/1.68'], ['SubjectDistance', 'Infinity'], ['MeteringMode', 'Center-weighted average (2)'],
+          ['Flash', 'Off (16)'], ['FocalLength', '6.9 mm'], ['MakerNote', '51,386 bytes'],
+          ['SubSecTime', '112'], ['SubSecTimeOriginal', '112'], ['SubSecTimeDigitized', '112'], ['FlashpixVersion', '0100'], ['ColorSpace', 'sRGB (1)'],
+          ['PixelXDimension', '4080'], ['PixelYDimension', '3072'], ['InteroperabilityIndex', 'R98'], ['InteroperabilityVersion', '0100'],
+          ['SensingMethod', 'One-chip color area (2)'], ['SceneType', 'Directly photographed (1)'], ['CustomRendered', 'Custom (1)'],
+          ['ExposureMode', 'Auto (0)'], ['WhiteBalance', 'Auto (0)'], ['DigitalZoomRatio', '1'], ['FocalLengthIn35mmFilm', '25 mm'],
+          ['SceneCaptureType', 'Standard (0)'], ['Contrast', 'Normal (0)'], ['Saturation', 'Normal (0)'], ['Sharpness', 'Normal (0)'],
+          ['SubjectDistanceRange', 'Distant view (3)'], ['LensMake', 'Google'], ['LensModel', lens], ['CompositeImage', 'Combined while shooting (3)']
+        ],
+        location: [
+          ['GPSVersionID', '2.3.0.0'], ['GPSLatitudeRef', 'North (N)'], ['GPSLatitude', '48° 51′ 14.4″'], ['GPSLongitudeRef', 'East (E)'],
+          ['GPSLongitude', '2° 18′ 1.8″'], ['GPSAltitudeRef', 'Above sea level (0)'], ['GPSAltitude', '78.4 m'], ['GPSTimeStamp', '16:32:04'],
+          ['GPSImgDirectionRef', 'Magnetic north (M)'], ['GPSImgDirection', '312°'], ['GPSDateStamp', '2026:06:14']
+        ],
+        thumbnail: [
+          ['Compression', 'JPEG (6)'], ['Orientation', 'Upright (1)'], ['XResolution', '72'], ['YResolution', '72'], ['ResolutionUnit', 'Inch (2)'],
+          ['JPEGInterchangeFormat', '53,722'], ['JPEGInterchangeFormatLength', '17,204 bytes']
+        ]
+      },
+      damaged: { tags: [] }
+    };
+    const file = files[p.sample] ?? files.phone;
+
+    // The short rows, from the same tags as the list, each only where the
+    // file has it. Made with names the camera and the program, as a phone
+    // puts only its system's version in Software.
+    const tag = (name) => (file.tags.find((t) => t[0] === name) ?? [])[1];
+    const camera = [tag('Make'), tag('Model')].filter(Boolean).join(' ');
+    const taken = (tag('DateTimeOriginal') ?? '').split(/[: ]/);
+    const rows = [
+      ['Made with', [camera, tag('Software')].filter(Boolean).join(' · ')],
+      ['Description', tag('ImageDescription')],
+      ['Taken', taken.length > 4 ? taken.slice(0, 3).join('-') + ' ' + taken.slice(3, 5).join(':') : ''],
+      ['Location', file.location ? 'Saved in this file' : '']
+    ].filter((row) => row[1]).map((row) => ({ label: row[0], lines: row[1].split('\n') }));
+
+    // A long name breaks before a word: JPEGInterchangeFormat, then Length.
+    const shown = (tags) => tags.map((t) => ({ name: t[0].replace(/([a-z0-9])([A-Z])/g, '$1\u200b$2'), value: t[1] }));
+    const groups = [['', file.tags], ['Location', file.location], ['Thumbnail', file.thumbnail]]
+      .filter((g) => g[1]).map((g) => ({ title: g[0], tags: shown(g[1]) }));
+    const count = groups.reduce((sum, g) => sum + g.tags.length, 0);
+    const open = count > 0 && (p.flip ? !!p.open : s.open ?? p.open ?? true);
+    return {
+      inset: p.inset ?? 24, least: p.inside ? '0' : '100vh',
+      rows, said: rows.length > 0, broken: count === 0, listed: count > 0, groups, open,
+      expanded: open ? 'true' : 'false',
+      all: 'All ' + count + ' tags',
+      hint: open ? 'Hide the list' : 'Show every EXIF tag in this file',
+      chevron: open ? 'm18 15-6-6-6 6' : 'm6 9 6 6 6-6',
+      toggle: () => (p.flip ? p.flip() : this.setState({ open: !open })),
+      copyLabel: s.copied ? 'Copied' : 'Copy all',
+      copy: () => {
+        clearTimeout(this.timer);
+        this.setState({ copied: true });
+        this.timer = setTimeout(() => this.setState({ copied: false }), 2000);
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -608,7 +608,8 @@ fn image_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
         facts(ui, &rows);
     });
 
-    section(ui, true, |ui| {
+    let exif = image.source.exif.as_ref();
+    section(ui, exif.is_none(), |ui| {
         heading(ui, "File");
         facts(
             ui,
@@ -627,6 +628,10 @@ fn image_tab(ui: &mut Ui, frame: &mut Frame<'_>) {
             ui.ctx().copy_text(path);
         }
     });
+
+    if let Some(exif) = exif {
+        super::exif::show(ui, accent, frame.session, &image.path, exif);
+    }
 }
 
 /// What reports the display's values: Windows' display settings, or on
@@ -656,8 +661,9 @@ fn peak_note(system_peak: Option<f32>, output: Output) -> String {
     }
 }
 
-/// Label and value rows: labels 96 px wide and muted, values wrapping.
-fn facts(ui: &mut Ui, rows: &[(&str, String)]) {
+/// Label and value rows: labels 96 px wide and muted, values wrapping. The
+/// lines of a value are as far apart as rows.
+pub(super) fn facts(ui: &mut Ui, rows: &[(&str, String)]) {
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
         for (label, value) in rows {
@@ -672,7 +678,13 @@ fn facts(ui: &mut Ui, rows: &[(&str, String)]) {
                     theme::text(theme::BODY),
                     tone::MUTED,
                 );
-                ui.add(egui::Label::new(egui::RichText::new(value).color(tone::TEXT)).wrap());
+                ui.vertical(|ui| {
+                    for line in value.lines() {
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(line).color(tone::TEXT)).wrap(),
+                        );
+                    }
+                });
             });
         }
     });

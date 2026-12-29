@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use egui::{Event, Key, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
 use egui_wgpu::wgpu;
+use theia_codecs::Exif;
+use theia_codecs::exif::{Group, IMAGE_DESCRIPTION, SOFTWARE, Tag, Value};
 use theia_codecs::{
     DecodedImage, Samples, SourceFormat, SourceInfo, THUMBNAIL_MAX, make_thumbnail,
 };
@@ -2316,6 +2318,72 @@ fn gain_map_screenshots() {
         1.0,
         Vec::new(),
     );
+}
+
+/// The details' Image tab with EXIF: the short rows, the list open and
+/// scrolled, a file made in steps, and damaged EXIF.
+#[test]
+#[ignore = "writes screenshots for checking the layout by eye"]
+fn exif_screenshots() {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let asset =
+        |name: &str| decode(&workspace.join("test_assets").join(name)).expect("the asset decodes");
+    // Images are known by their paths, so each needs its own.
+    let with_exif = |name: &str, exif: Exif| {
+        let mut loaded = asset("exif/phone.jpg");
+        let image = Arc::get_mut(&mut loaded.image).expect("a fresh image has one owner");
+        image.source.exif = Some(exif);
+        renamed(loaded, PathBuf::from(name))
+    };
+    let text = |id: u16, text: &str| Tag {
+        group: Group::Image,
+        id,
+        value: Value::Text(text.to_owned()),
+    };
+    let images = vec![
+        asset("exif/phone.jpg"),
+        asset("R2020-sRGB-color-ring.jpg"),
+        with_exif(
+            "/captures/steps.jpg",
+            Exif {
+                tags: vec![
+                    text(
+                        IMAGE_DESCRIPTION,
+                        "Upscaled 2x with 2x-AnimeSharpV4_RCAN\n\
+                     SDR to HDR with GMNet, q95, gain map q90, scale 1",
+                    ),
+                    text(SOFTWARE, "Theia 0.2.0"),
+                ],
+                damaged: false,
+            },
+        ),
+        with_exif(
+            "/captures/damaged.jpg",
+            Exif {
+                tags: Vec::new(),
+                damaged: true,
+            },
+        ),
+    ];
+    let Some(mut shooter) = Shooter::with(images, workspace.join("target/screenshots")) else {
+        eprintln!("no GPU adapter: no screenshots");
+        return;
+    };
+    for (index, open, size, name) in [
+        (0, false, [1440.0, 900.0], "exif-closed"),
+        (0, true, [1440.0, 1200.0], "exif-open"),
+        (1, true, [1440.0, 1200.0], "exif-thumbnail"),
+        (2, true, [1440.0, 900.0], "exif-steps"),
+        (3, false, [1440.0, 900.0], "exif-damaged"),
+        (0, true, [900.0, 700.0], "exif-small-window"),
+    ] {
+        let mut session = shooter.session(Page::Image, 0);
+        session.index = index;
+        session.details_open = true;
+        session.tab = DetailsTab::Image;
+        session.exif_open = open;
+        shooter.shoot(name, &mut session, size, 1.0, Vec::new());
+    }
 }
 
 /// `loaded`, named `path` instead of where it was read from.

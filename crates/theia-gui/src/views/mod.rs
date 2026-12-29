@@ -9,6 +9,7 @@ mod controls;
 mod details;
 pub mod dialog;
 mod difference;
+mod exif;
 mod go_to;
 mod histogram;
 mod image;

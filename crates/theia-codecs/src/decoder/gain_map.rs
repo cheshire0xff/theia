@@ -9,12 +9,15 @@
 //! Apache License, Version 2.0; see LICENSE-APACHE in the `avif` directory.
 //! Changed for Theia: the map is returned as stored rather than applied,
 //! the base image is decoded elsewhere through its ICC profile, Apple's
-//! own gain maps and the orientation are left out, a map the file announces
-//! but doesn't hold is reported, and errors use Theia's messages.
+//! own gain maps are left out, the orientation is applied by the caller, a
+//! map the file announces but doesn't hold is reported, and errors use
+//! Theia's messages.
 
 use image::{DynamicImage, ImageFormat};
 
 use theia_core::color::GainMapParams;
+
+use super::Orientation;
 
 const XMP_NAMESPACE: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
 const ISO_NAMESPACE: &[u8] = b"urn:iso:std:iso:ts:21496:-1\0";
@@ -56,6 +59,19 @@ impl GainMap {
     /// Bytes per pixel in [`Self::samples`].
     pub const fn bytes_per_pixel(&self) -> usize {
         if self.channels == 1 { 1 } else { 4 }
+    }
+
+    /// Turns the map with its image.
+    pub(super) fn turn(&mut self, orientation: Orientation) {
+        let (width, height) = (self.width, self.height);
+        self.samples = if self.channels == 1 {
+            orientation.apply(&self.samples, width, height)
+        } else {
+            orientation
+                .apply(self.samples.as_chunks::<4>().0, width, height)
+                .into_flattened()
+        };
+        (self.width, self.height) = orientation.size(width, height);
     }
 
     /// The map's values (0 to 1) at the center of pixel (`x`, `y`) of a

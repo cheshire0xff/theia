@@ -154,6 +154,11 @@ pub struct Session {
     /// What About copied last, by its row's name, to say "Copied" on its
     /// button until Settings closes.
     pub about_copied: Option<&'static str>,
+    /// Whether the details list every EXIF tag. It stays while stepping.
+    pub exif_open: bool,
+    /// The image whose EXIF was copied last, and when, in egui's time, to
+    /// say "Copied" for a moment.
+    pub exif_copied: Option<(PathBuf, f64)>,
     /// The plugin dialog, while it shows (step 10b).
     pub dialog: Option<Dialog>,
 }
@@ -207,6 +212,8 @@ impl Session {
             settings_tool: Some(0),
             settings_tab: SettingsTab::Tools,
             about_copied: None,
+            exif_open: false,
+            exif_copied: None,
             dialog: None,
         }
     }

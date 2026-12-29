@@ -9,10 +9,13 @@ pub mod avif;
 pub mod gain_map;
 pub mod icc;
 mod jpeg_xr;
+mod orientation;
 mod raster;
 
 use self::gain_map::GainMap;
 use self::icc::parse_icc_colorimetry;
+pub(crate) use self::orientation::Orientation;
+use crate::exif::Exif;
 
 #[derive(Debug)]
 pub enum EngineError {
@@ -203,6 +206,9 @@ pub struct SourceInfo {
     /// Why a gain map the file announces isn't shown, such as "announced,
     /// but the file holds no gain map". The image shows as SDR.
     pub gain_map_problem: Option<String>,
+    /// What the file says about how it was made. The pixels are turned as
+    /// its orientation says already.
+    pub exif: Option<Exif>,
 }
 
 impl SourceInfo {
@@ -219,6 +225,7 @@ impl SourceInfo {
             mastering_display: None,
             color_evidence: String::new(),
             gain_map_problem: None,
+            exif: None,
         }
     }
 }

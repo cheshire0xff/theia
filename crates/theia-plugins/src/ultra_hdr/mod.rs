@@ -14,7 +14,7 @@
 //! The file is named after the image and the settings, as
 //! "shot white203 peak800 q95 gm90 s1.jpg", goes into
 //! `conversions-ultra-hdr` next to the image, and keeps the image's
-//! modified time. The base carries it in EXIF as the capture date: put in
+//! modified time. The base says how it was made in EXIF ([`exif`]), put in
 //! by the encoder, before the MPF index, whose offsets count it.
 
 mod container;
@@ -25,6 +25,7 @@ use rayon::prelude::*;
 use theia_codecs::{DecodedImage, load_image_from_path};
 use theia_core::color::srgb_eotf;
 
+use crate::exif;
 use crate::sdr_jpeg::{self, Toning};
 use crate::{Error, Job, Page, Setting, Values, file_name, is_same_file};
 use container::{Gains, OFFSET};
@@ -163,6 +164,14 @@ impl Settings {
         )
     }
 
+    /// What the file says of itself in EXIF: [`Self::label`] for people.
+    pub fn description(&self) -> String {
+        format!(
+            "{NAME}, white {}, peak {}, q{}, gain map q{}, scale {}",
+            self.sdr_white_nits, self.peak_cap_nits, self.quality, self.map_quality, self.map_scale
+        )
+    }
+
     /// How the two JPEGs are written.
     pub(crate) fn jpegs(&self) -> Jpegs {
         Jpegs {
@@ -206,7 +215,8 @@ pub fn convert(input: &Path, output: &Path, settings: &Settings, job: &Job) -> R
     job.say("Reading");
     let image = load_image_from_path(input).map_err(|error| Error::Read(error.to_string()))?;
     job.check()?;
-    let file = encode(&image, settings, &sdr_jpeg::dates(input), job)?;
+    let exif = exif::segment(input, image.source.exif.as_ref(), &settings.description());
+    let file = encode(&image, settings, &exif, job)?;
     job.say("Writing");
     sdr_jpeg::write_file(output, &file)?;
     sdr_jpeg::keep_times(input, output);
@@ -402,6 +412,10 @@ mod tests {
         assert_eq!(page().settings.len(), 5);
         let settings = Settings::default();
         assert_eq!(settings.label(), "white203 peak800 q95 gm90 s1");
+        assert_eq!(
+            settings.description(),
+            "Ultra HDR, white 203, peak 800, q95, gain map q90, scale 1"
+        );
         assert_eq!(Settings::from_values(&page().defaults()), settings);
         assert_eq!(Settings::from_values(&settings.values()), settings);
         let input = Path::new("shots").join("shot 1.jxr");

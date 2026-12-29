@@ -19,9 +19,9 @@ prototype; its first phase was done on 2026-12-12, and
   add; one opened from Explorer or a drop only shows under Recent, so
   Theia works as an everyday viewer too.
 * **Image view:** zoom and pan, pixel values in nits, a histogram on a nits
-  scale, statistics and pinned pixels. SDR preview (S) shows an HDR image
-  as an SDR copy of it would look, or with everything above SDR white
-  clipped, to see what SDR loses.
+  scale, statistics, pinned pixels and the file's EXIF. SDR preview (S)
+  shows an HDR image as an SDR copy of it would look, or with everything
+  above SDR white clipped, to see what SDR loses.
 * **Versions of a shot:** ↑ and ↓ step through the files of the folder that
   show the same thing, by their names: `run4_lake` and `run5_lake`, the
   comparison set `01a …`, `01b …`, or one capture as JPEG XR and AVIF. Zoom
@@ -69,7 +69,7 @@ Theia builds with stable Rust on Windows and Linux.
 # The viewer, optionally with an image or folder to open.
 cargo run --release -p theia-gui -- [path]
 
-# The inspector: a file's metadata and color description.
+# The inspector: a file's metadata, color description and EXIF.
 cargo run --release -p theia-cli -- inspect <file>
 
 # SDR JPEGs of a folder of captures, with Theia's SDR look. Run it again

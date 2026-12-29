@@ -91,6 +91,9 @@ sharing (section 7).
   headroom. Honor the base image's ICC profile, which may be wide-gamut with a
   non-sRGB curve. Lowest priority in phase 1; until then these files show as
   SDR.
+* **FR-1.8 (Upright Photos):** Turn an image as its file says it lies:
+  EXIF's Orientation in JPEG, PNG and WebP, with the gain map, and the
+  format's own rotation in AVIF and JPEG XR. (Added on 2026-12-29.)
 
 ### 2. Color Management (shared, `theia-core`)
 
@@ -176,6 +179,12 @@ sharing (section 7).
   stay listed while the cursor moves. Keep the pins while stepping through
   images of the same size. The compare view has no pins: its pixel inspector
   lists every image on screen.
+* **FR-5.6 (EXIF):** Read EXIF in every format. Show what made the file,
+  its description, when it was taken and whether it holds a location, and
+  every tag on request, in the viewer and in `theia-cli inspect`. The
+  plugins write what they did and pass on the capture date, camera and
+  exposure, never the location. Theia doesn't edit a file's EXIF. (Added
+  on 2026-12-29.)
 
 ### 6. Comparison (viewer, compare view)
 
@@ -378,13 +387,6 @@ Opened since:
   alpha, so a transparent image's alpha is dropped, and the base is
   sRGB, so colors outside it, in an Adobe RGB or Display P3 image, are
   clipped.
-* **EXIF orientation is ignored in JPEG, WebP and PNG.** Their reader
-  doesn't apply the Orientation tag, as the JPEG XR and AVIF readers
-  apply theirs, so a phone photo taken upright shows on its side in the
-  viewer. SDR to HDR then writes its base on its side
-  too, without the tag, so every viewer shows the copy turned. The fix
-  is in the reader, and the gain-map reader would have to turn its map
-  the same way.
 * **SDR to HDR runs on the processor only.** GMNet in Theia has no GPU
   path; at about 0.5 seconds a megapixel, a folder of photos is a batch
   to leave running rather than a wait.

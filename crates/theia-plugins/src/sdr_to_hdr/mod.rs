@@ -12,8 +12,8 @@
 //!
 //! The file is named after the image and the settings, as
 //! "photo gmnet q95 gm90 s1.jpg", goes into `conversions-sdr-to-hdr` next
-//! to the image, and keeps the image's modified time, which its base
-//! carries in EXIF as the capture date.
+//! to the image, and keeps the image's modified time. Its base says how it
+//! was made in EXIF ([`exif`]).
 
 mod gmnet;
 mod layers;
@@ -25,6 +25,7 @@ use rayon::prelude::*;
 use theia_codecs::{DecodedImage, load_image_from_path};
 use theia_core::color::{Primaries, Transfer};
 
+use crate::exif;
 use crate::sdr_jpeg::{self, srgb_encode};
 use crate::ultra_hdr::{self, Jpegs, Pictures};
 use crate::{Error, Job, Page, Setting, Values, file_name, is_same_file};
@@ -125,6 +126,14 @@ impl Settings {
         )
     }
 
+    /// What the file says of itself in EXIF: [`Self::label`] for people.
+    pub fn description(&self) -> String {
+        format!(
+            "{NAME} with GMNet, q{}, gain map q{}, scale {}",
+            self.quality, self.map_quality, self.map_scale
+        )
+    }
+
     fn jpegs(&self) -> Jpegs {
         Jpegs {
             quality: self.quality,
@@ -157,7 +166,8 @@ pub fn convert(input: &Path, output: &Path, settings: &Settings, job: &Job) -> R
     job.say("Reading");
     let image = load_image_from_path(input).map_err(|error| Error::Read(error.to_string()))?;
     job.check()?;
-    let file = encode(&image, settings, &sdr_jpeg::dates(input), job)?;
+    let exif = exif::segment(input, image.source.exif.as_ref(), &settings.description());
+    let file = encode(&image, settings, &exif, job)?;
     job.say("Writing");
     sdr_jpeg::write_file(output, &file)?;
     sdr_jpeg::keep_times(input, output);
@@ -262,6 +272,10 @@ mod tests {
         assert_eq!(page().settings.len(), 3);
         let settings = Settings::default();
         assert_eq!(settings.label(), "gmnet q95 gm90 s1");
+        assert_eq!(
+            settings.description(),
+            "SDR to HDR with GMNet, q95, gain map q90, scale 1"
+        );
         assert_eq!(Settings::from_values(&page().defaults()), settings);
         assert_eq!(Settings::from_values(&settings.values()), settings);
         let input = Path::new("pictures").join("photo 1.png");

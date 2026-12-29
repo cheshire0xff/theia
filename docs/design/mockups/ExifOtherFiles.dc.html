@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Theia, the EXIF section for other files</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 720px; box-sizing: border-box; padding: 0 24px; background: #151515; color: #ffffff; font-family: Inter, 'Segoe UI', system-ui, sans-serif; font-size: 14px; line-height: 18px; display: flex; flex-direction: column; justify-content: center; gap: 32px">
+<div style="display: flex; justify-content: space-between">
+<section aria-label="Made by Theia" style="width: 420px; flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">Made by Theia</span><span style="height: 36px; font-size: 13px; color: #c4c4c4">The converter, its settings and the capture date, so they're still there after a rename.</span></div>
+<div style="height: 220px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #6a6a6a transparent; background: #0b0b0b"><dc-import name="ExifSection" sample="theia" open="{{ false }}" inside="{{ true }}" hint-size="420px,170px"></dc-import></div>
+</section>
+<section aria-label="Upscaled, then made HDR by Theia" style="width: 420px; flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">Upscaled, then made HDR by Theia</span><span style="height: 36px; font-size: 13px; color: #c4c4c4">The description keeps each step, the first one on top.</span></div>
+<div style="height: 220px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #6a6a6a transparent; background: #0b0b0b"><dc-import name="ExifSection" sample="steps" open="{{ false }}" inside="{{ true }}" hint-size="420px,210px"></dc-import></div>
+</section>
+<section aria-label="A phone photo" style="width: 420px; flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">A phone photo</span><span style="height: 36px; font-size: 13px; color: #c4c4c4">Location says only that there is one. The full list shows where.</span></div>
+<div style="height: 220px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #6a6a6a transparent; background: #0b0b0b"><dc-import name="ExifSection" sample="phone" open="{{ false }}" inside="{{ true }}" hint-size="420px,170px"></dc-import></div>
+</section>
+</div>
+<div style="display: flex; justify-content: space-between">
+<section aria-label="The same photo, converted by Theia" style="width: 420px; flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">The same photo, converted by Theia</span><span style="height: 36px; font-size: 13px; color: #c4c4c4">The date, the camera and the exposure come along. The location doesn't.</span></div>
+<div style="height: 220px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #6a6a6a transparent; background: #0b0b0b"><dc-import name="ExifSection" sample="converted" open="{{ false }}" inside="{{ true }}" hint-size="420px,190px"></dc-import></div>
+</section>
+<section aria-label="No EXIF" style="width: 420px; flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">No EXIF</span><span style="height: 36px; font-size: 13px; color: #c4c4c4">The tab ends at File, as it does now. Most game captures are like this.</span></div>
+<div style="height: 220px; box-sizing: border-box; padding: 16px 24px; background: #0b0b0b; line-height: 17px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-size: 15px; font-weight: 600; line-height: 18px">File</h2>
+<dl style="margin: 0; display: flex; flex-direction: column; gap: 4px">
+<div style="min-height: 18px; display: flex; gap: 12px"><dt style="width: 96px; flex: none; color: #c4c4c4">Format</dt><dd style="margin: 0">JPEG XR, 16-bit float</dd></div>
+<div style="min-height: 18px; display: flex; gap: 12px"><dt style="width: 96px; flex: none; color: #c4c4c4">Size</dt><dd style="margin: 0">3840 × 2160 · 32.6 MB</dd></div>
+</dl>
+<span style="font-size: 13px; line-height: 16px; color: #c4c4c4">D:\Pictures\Mixed\coast road.jxr</span>
+<button type="button" style="align-self: flex-start; height: 20px; padding: 0; border: 0; background: transparent; color: #40acff; font: inherit; display: flex; align-items: center; gap: 8px; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>Copy path</button>
+</div>
+</section>
+<section aria-label="Damaged EXIF" style="width: 420px; flex: none; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">Damaged EXIF</span><span style="height: 36px; font-size: 13px; color: #c4c4c4">Theia says so, as the file may still hold a location.</span></div>
+<div style="height: 220px; background: #0b0b0b"><dc-import name="ExifSection" sample="damaged" inside="{{ true }}" hint-size="420px,80px"></dc-import></div>
+</section>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
