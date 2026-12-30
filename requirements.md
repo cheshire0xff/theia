@@ -142,7 +142,8 @@ sharing (section 7).
 ### 4. Library View (viewer)
 
 * **FR-4.1 (Library Folder):** Open a folder, such as the NVIDIA screenshots
-  folder, and list supported images sorted by name or capture time.
+  folder, and list supported images sorted by name or capture time. Links
+  to images and folders show as what they lead to (2026-12-31).
 * **FR-4.2 (Thumbnail Grid):** Show a thumbnail grid backed by an on-disk
   thumbnail cache. Invalidate a cache entry when its source file's path, size or
   modification time changes.
@@ -427,6 +428,9 @@ Opened since:
 * **Versions are looked for in one folder (FR-4.6, 2026-12-23).** A
   conversion in its own `conversions-…` folder isn't found as a version of
   its original. The run's notice compares the two.
+* **Links are followed in the library, not everywhere (FR-4.1,
+  2026-12-31).** Go to folder doesn't look inside linked folders, and a
+  `theia-cli` batch over a folder skips linked images.
 * **Folders with the same name share a temporary folder (FR-7.6).**
   Theia's temporary folder sorts files by the name of the image's
   folder alone, so two folders with the same name, such as two games'

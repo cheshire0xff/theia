@@ -185,6 +185,20 @@ pub fn natural_order(a: &str, b: &str) -> Ordering {
     }
 }
 
+/// Make `link` a link to the file `to`, for tests. False on Windows for a
+/// user who may not make links.
+#[cfg(test)]
+pub fn link_file(to: &Path, link: &Path) -> bool {
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_file(to, link).is_ok();
+    #[cfg(not(windows))]
+    let linked = {
+        std::os::unix::fs::symlink(to, link).expect("the link was made");
+        true
+    };
+    linked
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

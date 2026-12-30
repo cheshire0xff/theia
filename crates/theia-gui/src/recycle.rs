@@ -245,7 +245,7 @@ fn move_all(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Option<Problem>) {
     }
     // What left its place went; a failure can leave some behind.
     let (left, moved): (Vec<PathBuf>, Vec<PathBuf>) =
-        allowed.into_iter().partition(|path| path.exists());
+        allowed.into_iter().partition(|path| is_there(path));
     let failed: Vec<PathBuf> = refused.into_iter().chain(missing).chain(left).collect();
     let problem = (!failed.is_empty()).then(|| Problem {
         paths: failed,
@@ -302,7 +302,7 @@ fn put_back_all(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Option<Problem>) {
                     .zip(path.parent())
                     .is_some_and(|(a, b)| same_file(a, b))
         });
-        path.exists() && !clashed
+        is_there(path) && !clashed
     });
     let problem = (!failed.is_empty()).then(|| Problem {
         paths: failed,
@@ -310,6 +310,13 @@ fn put_back_all(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Option<Problem>) {
         putting_back: true,
     });
     (restored, problem)
+}
+
+/// Whether something is at `path`. A link counts even when it leads
+/// nowhere: the trash takes the link, not the image it leads to, which can
+/// be gone or in the trash itself.
+fn is_there(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
 }
 
 /// The image in the same folder with the same name in another format.
@@ -425,6 +432,52 @@ mod tests {
         recycle.put_back();
         assert_eq!(wait_for(&mut recycle), [Done::PutBack(vec![jxr.clone()])]);
         assert_eq!(std::fs::read(&jxr).unwrap(), b"jxr");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Moving a link takes the link: the image it leads to stays. Both
+    /// marked at once go and come back too, though the link leads nowhere
+    /// while its image is gone.
+    #[test]
+    fn a_link_goes_to_the_bin_without_its_image() {
+        let folder =
+            std::env::temp_dir().join(format!("theia-recycle-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let image = folder.join("theia test real.png");
+        let link = folder.join("theia test link.png");
+        std::fs::write(&image, b"image").unwrap();
+        if !folder::link_file(&image, &link) {
+            let _ = std::fs::remove_dir_all(&folder);
+            return;
+        }
+
+        let mut recycle = Recycle::new(Arc::new(|| {}));
+        recycle.move_to_bin(vec![link.clone()], false);
+        assert_eq!(wait_for(&mut recycle), [Done::Moved(vec![link.clone()])]);
+        assert!(!is_there(&link));
+        assert_eq!(std::fs::read(&image).unwrap(), b"image", "it stays");
+        recycle.put_back();
+        assert_eq!(wait_for(&mut recycle), [Done::PutBack(vec![link.clone()])]);
+        assert_eq!(std::fs::read(&link).unwrap(), b"image");
+
+        let both = vec![image.clone(), link.clone()];
+        recycle.move_to_bin(both.clone(), false);
+        assert_eq!(wait_for(&mut recycle), [Done::Moved(both.clone())]);
+        assert!(!is_there(&image) && !is_there(&link));
+        assert_eq!(recycle.notice().unwrap().problem, None);
+        recycle.put_back();
+        assert_eq!(wait_for(&mut recycle), [Done::PutBack(both)]);
+        assert_eq!(std::fs::read(&image).unwrap(), b"image");
+        assert_eq!(std::fs::read(&link).unwrap(), b"image");
+
+        // Its image gone meanwhile, the link still comes back.
+        recycle.move_to_bin(vec![link.clone()], false);
+        assert_eq!(wait_for(&mut recycle), [Done::Moved(vec![link.clone()])]);
+        std::fs::remove_file(&image).unwrap();
+        recycle.put_back();
+        assert_eq!(wait_for(&mut recycle), [Done::PutBack(vec![link.clone()])]);
+        assert_eq!(recycle.notice(), None);
         let _ = std::fs::remove_dir_all(&folder);
     }
 

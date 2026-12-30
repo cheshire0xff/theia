@@ -185,7 +185,7 @@ impl Listing {
                 images: Vec::new(),
                 error: None,
             },
-            Place::Folder(path) => match read_folder(path) {
+            Place::Folder(path) => match read_folder(path, LinkedFolders::Shown) {
                 Ok((folders, images)) => Self {
                     place: place.clone(),
                     folders: folders
@@ -209,18 +209,43 @@ impl Listing {
     }
 }
 
-/// A folder's visible subfolders and its supported images.
-fn read_folder(path: &Path) -> io::Result<(Vec<PathBuf>, Vec<ImageFile>)> {
+/// Whether reading a folder lists the links to folders in it, and
+/// Windows' junctions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LinkedFolders {
+    /// For the library's tiles, which look only a level or two down.
+    Shown,
+    /// For Go to folder's index, which looks at any depth: a link back to
+    /// a folder above would lead it round in circles.
+    Skipped,
+}
+
+/// A folder's visible subfolders and its supported images. A link counts
+/// as what it leads to, with the size and time of the image there, as its
+/// thumbnail has; one that leads nowhere is left out.
+fn read_folder(
+    path: &Path,
+    linked_folders: LinkedFolders,
+) -> io::Result<(Vec<PathBuf>, Vec<ImageFile>)> {
     let mut folders = Vec::new();
     let mut images = Vec::new();
     for entry in fs::read_dir(path)? {
         let Ok(entry) = entry else { continue };
-        let Ok(metadata) = entry.metadata() else {
+        // The entry's own metadata: a link's isn't what it leads to.
+        let Ok(mut metadata) = entry.metadata() else {
             continue;
         };
         let path = entry.path();
+        let linked = metadata.is_symlink();
+        if linked {
+            let Ok(target) = fs::metadata(&path) else {
+                continue;
+            };
+            metadata = target;
+        }
         if metadata.is_dir() {
-            if !is_hidden(&path) {
+            let skipped = linked && linked_folders == LinkedFolders::Skipped;
+            if !skipped && !is_hidden(&path) {
                 folders.push(path);
             }
         } else if metadata.is_file() && folder::is_supported(&path) {
@@ -244,7 +269,7 @@ fn is_hidden(path: &Path) -> bool {
 
 /// A folder's tile, looking `depth` levels into subfolders for theirs.
 fn summarize(path: &Path, depth: u32) -> io::Result<FolderTile> {
-    let (folders, images) = read_folder(path)?;
+    let (folders, images) = read_folder(path, LinkedFolders::Shown)?;
     let newest_image = images.iter().max_by_key(|image| image.modified);
     let mut tile = FolderTile {
         path: path.to_owned(),
@@ -757,7 +782,7 @@ const INDEX_DEPTH: usize = 64;
 /// Every folder with images, at any depth, under the library's folders,
 /// for Go to folder, and the recent folders outside the library, each by
 /// itself. The library's folders are in it even when empty or gone.
-/// Hidden folders are skipped, and links and junctions aren't followed.
+/// Hidden folders are skipped, and so are links and junctions to folders.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FolderIndex {
     /// The opened folders it was read for.
@@ -796,9 +821,7 @@ impl FolderIndex {
 /// A folder's tile, adding it and every folder with images under it to
 /// `index`, subfolders first.
 fn index_folder(path: &Path, depth: usize, index: &mut Vec<FolderTile>) -> io::Result<FolderTile> {
-    // read_folder doesn't follow links or junctions: a directory entry's
-    // own metadata calls them neither folders nor files.
-    let (folders, images) = read_folder(path)?;
+    let (folders, images) = read_folder(path, LinkedFolders::Skipped)?;
     let newest_image = images.iter().max_by_key(|image| image.modified);
     let mut tile = FolderTile {
         path: path.to_owned(),
@@ -1985,6 +2008,77 @@ mod tests {
         assert_eq!(library.recent, [converted.join("Cyberpunk 2077")]);
     }
 
+    /// A folder kept as links, such as favorites from other folders, shows
+    /// as any other does. A link's size and time are its image's, which
+    /// its thumbnail goes by.
+    #[test]
+    fn links_show_as_what_they_lead_to() {
+        let tree = Tree::new("links", &["Kept/a.png", "Kept/b.png"]);
+        let (kept, shots) = (tree.0.join("Kept"), tree.0.join("Shots"));
+        let favs = shots.join("Favs");
+        fs::create_dir_all(&favs).unwrap();
+        fs::write(kept.join("a.png"), b"twelve bytes").unwrap();
+        if !folder::link_file(&kept.join("a.png"), &favs.join("fav.png")) {
+            return;
+        }
+        folder::link_file(&kept.join("gone.png"), &favs.join("gone.png"));
+        folder::link_file(&kept, &favs.join("folder.png"));
+        link_folder(&kept, &shots.join("Linked"));
+        // Back to the folder it is in, which must not go on for ever.
+        link_folder(&shots, &shots.join("Loop"));
+
+        let listing = Listing::read(&Place::Folder(favs.clone()), &[], &[]);
+        let real = fs::metadata(kept.join("a.png")).unwrap();
+        assert_eq!(
+            listing.images,
+            [ImageFile {
+                path: favs.join("fav.png"),
+                size: 12,
+                modified: nanos(real.modified().unwrap()),
+            }],
+            "one that leads nowhere is left out"
+        );
+
+        let listing = Listing::read(&Place::Folder(shots.clone()), &[], &[]);
+        let mut tiles: Vec<String> = listing
+            .folders
+            .iter()
+            .map(|tile| format!("{} {}", tile.name(), tile.count()))
+            .collect();
+        tiles.sort();
+        // folder.png leads to a folder, so it is one.
+        assert_eq!(
+            tiles,
+            [
+                "Favs 1 folder · 1 image",
+                "Linked 2 images",
+                "Loop 2 folders"
+            ]
+        );
+
+        // Go to folder finds the folder of links, but not through links.
+        let index = FolderIndex::read(std::slice::from_ref(&shots), &[]);
+        let mut found: Vec<String> = index.folders.iter().map(FolderTile::name).collect();
+        found.sort();
+        assert_eq!(found, ["Favs", "Shots"]);
+    }
+
+    /// A junction on Windows, which any user can make; a link elsewhere.
+    fn link_folder(to: &Path, link: &Path) {
+        #[cfg(windows)]
+        let linked = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(link)
+            .arg(to)
+            .output()
+            .is_ok_and(|output| output.status.success());
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(to, link).is_ok();
+        assert!(linked, "the link was made");
+    }
+
     #[test]
     fn the_index_skips_hidden_folders_and_links() {
         let tree = Tree::new(
@@ -1999,21 +2093,8 @@ mod tests {
             ],
         );
         let nvidia = tree.0.join("NVIDIA");
-        // A junction (a link elsewhere) back to NVIDIA: followed, it would
-        // never end.
-        let link = nvidia.join("Forza Horizon 5").join("Loop");
-        #[cfg(windows)]
-        let linked = std::process::Command::new("cmd")
-            .arg("/C")
-            .arg("mklink")
-            .arg("/J")
-            .arg(&link)
-            .arg(&nvidia)
-            .output()
-            .is_ok_and(|output| output.status.success());
-        #[cfg(unix)]
-        let linked = std::os::unix::fs::symlink(&nvidia, &link).is_ok();
-        assert!(linked, "the link was made");
+        // A link back to NVIDIA: followed, it would never end.
+        link_folder(&nvidia, &nvidia.join("Forza Horizon 5").join("Loop"));
 
         let index = FolderIndex::read(std::slice::from_ref(&nvidia), &[]);
         let mut found: Vec<String> = index
