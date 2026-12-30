@@ -231,9 +231,15 @@ impl Session {
             Some(parent) => folder::list_images(parent).unwrap_or_default(),
             None => Vec::new(),
         };
+        // The path itself first: another file here can be a link to the
+        // same image.
+        let index = files
+            .iter()
+            .position(|file| file == path)
+            .or_else(|| files.iter().position(|file| same_file(file, path)));
         // An unlisted file, such as one with an unusual extension, is still
         // opened on its own.
-        let index = match files.iter().position(|file| same_file(file, path)) {
+        let index = match index {
             Some(index) => index,
             None => {
                 files = vec![path.to_owned()];
@@ -796,6 +802,25 @@ mod tests {
             .map(|index| PathBuf::from(format!("{index:02}.png")))
             .collect();
         session
+    }
+
+    /// Two links to one image are two files: opening the second shows it,
+    /// not the first.
+    #[test]
+    fn opening_a_link_shows_that_link() {
+        let folder = std::env::temp_dir().join(format!("theia-session-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let image = folder.join("a.png");
+        let link = folder.join("b.png");
+        std::fs::write(&image, b"").unwrap();
+        if folder::link_file(&image, &link) {
+            let mut session = Session::new(Viewing::default());
+            session.open(&link);
+            assert_eq!(session.files, [image, link.clone()]);
+            assert_eq!(session.current(), Some(link.as_path()));
+        }
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

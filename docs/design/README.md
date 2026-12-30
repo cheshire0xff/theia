@@ -311,8 +311,8 @@ Approved on 2026-12-05.
   in a narrow window), in the field tone with the floating bars' border,
   shadow and 8 px radius.
 - **What it searches:** every folder with images, at any depth, under
-  every library folder, and the visits in Recent (since 2026-12-21). It skips the folders the library hides and doesn't
-  follow links or junctions. The list is read in the background at start
+  every library folder, and the visits in Recent (since 2026-12-21). It skips the folders the library hides, and
+  links and junctions to folders. The list is read in the background at start
   and read again each time it opens.
 - **Rows,** 52 px:
   - the folder's cover, its newest capture, 64 × 36, in SDR: thumbnails
@@ -506,6 +506,10 @@ Redesigned and approved on 2026-12-04.
     a tile for each.
   - **A folder of images.**
   - A folder with both shows its folders first.
+  - Links to images and folders, and Windows' junctions, show as what they
+    lead to (since 2026-12-31), so a folder of links to favorites is a
+    folder like any other. One that leads nowhere is left out. Move to
+    Recycle Bin takes the link, never the image it leads to.
   - There is no view that merges subfolders.
 - **Start:**
   - Theia opens the folder last open.

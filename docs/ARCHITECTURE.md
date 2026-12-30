@@ -251,8 +251,10 @@ Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
   for a change still to be written.
 * **Index thread.** It reads Go to folder's index, every folder with images
   under the library's folders at any depth, and the visits themselves, at
-  start, when those change and each time Go to folder opens. It skips hidden folders and
-  doesn't follow links or junctions.
+  start, when those change and each time Go to folder opens. It skips hidden
+  folders, and links and junctions to folders, which could lead it round in
+  circles. The library's tiles do show those: they look at most two levels
+  down. A linked image counts as the image it leads to in both.
 * **Display thread (Linux).** It waits for the Wayland compositor's color
   management messages, on a queue of Theia's over winit's connection, and
   wakes the UI thread when the window's display changes. winit can't do
