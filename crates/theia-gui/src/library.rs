@@ -2022,7 +2022,7 @@ mod tests {
             return;
         }
         folder::link_file(&kept.join("gone.png"), &favs.join("gone.png"));
-        folder::link_file(&kept, &favs.join("folder.png"));
+        link_folder(&kept, &favs.join("folder.png"));
         link_folder(&kept, &shots.join("Linked"));
         // Back to the folder it is in, which must not go on for ever.
         link_folder(&shots, &shots.join("Loop"));
