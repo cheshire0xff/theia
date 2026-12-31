@@ -378,7 +378,7 @@ impl Shooter {
             place: library.place.clone(),
             folders: subfolders.clone(),
             recent: Vec::new(),
-            images: images.clone(),
+            images: images.clone().into(),
             error: None,
         });
         // Go to folder's index: the opened folders, their subfolders, and
@@ -421,7 +421,7 @@ impl Shooter {
             place: Place::Home,
             folders: roots,
             recent,
-            images: Vec::new(),
+            images: std::sync::Arc::default(),
             error: None,
         });
         self.thumbs.clear();
@@ -508,7 +508,7 @@ impl Shooter {
             .library
             .listing
             .iter()
-            .flat_map(|listing| &listing.images)
+            .flat_map(|listing| listing.images.iter())
             .map(|image| image.path.clone())
             .collect::<Vec<_>>();
         for index in marked {
@@ -1715,7 +1715,7 @@ fn sets_screenshots() {
             place,
             folders: Vec::new(),
             recent: Vec::new(),
-            images: files.collect(),
+            images: files.collect::<Vec<_>>().into(),
             error: None,
         }),
         ..Library::default()
@@ -2657,7 +2657,7 @@ fn readme_screenshots() {
             place,
             folders: Vec::new(),
             recent: Vec::new(),
-            images: listing_images,
+            images: listing_images.into(),
             error: None,
         }),
         // Larger tiles, to fill the window with the few photos.

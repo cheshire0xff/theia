@@ -51,12 +51,15 @@ pub struct Loaded {
 pub struct ThumbJob {
     pub path: PathBuf,
     pub pixels: bool,
+    /// Whether to make it when the cache doesn't have it.
+    pub make: bool,
 }
 
 /// A thumbnail read or made.
 pub struct Thumbed {
     pub path: PathBuf,
-    pub made: Made,
+    /// None when it has to be made and the job said not to.
+    pub made: Option<Made>,
 }
 
 #[derive(Default)]
@@ -64,6 +67,10 @@ struct Queue {
     waiting: VecDeque<PathBuf>,
     running: HashSet<PathBuf>,
     thumbs_waiting: VecDeque<ThumbJob>,
+    /// Read for their facts only, after every other job.
+    ahead: VecDeque<PathBuf>,
+    /// Those of them left out because another job had them.
+    passed: HashSet<PathBuf>,
     thumbs_running: HashSet<PathBuf>,
     closed: bool,
 }
@@ -149,6 +156,21 @@ impl Loader {
         self.shared.work.notify_all();
     }
 
+    /// Replace the images whose facts are read once nothing else waits:
+    /// the rest of a folder, which can be tens of thousands. So they are
+    /// handed over once, not each time the thumbnails on screen change.
+    pub fn read_ahead(&self, paths: Vec<PathBuf>) {
+        let mut queue = self
+            .shared
+            .queue
+            .lock()
+            .expect("the queue lock is never poisoned");
+        queue.ahead = paths.into();
+        queue.passed.clear();
+        drop(queue);
+        self.shared.work.notify_all();
+    }
+
     /// The next thumbnail read or made, if any.
     pub fn try_next_thumbnail(&self) -> Option<Thumbed> {
         self.thumbs.try_recv().ok()
@@ -196,6 +218,7 @@ impl Drop for Loader {
             queue.closed = true;
             queue.waiting.clear();
             queue.thumbs_waiting.clear();
+            queue.ahead.clear();
         }
         self.shared.work.notify_all();
         // A decode in progress is not interrupted; don't wait for it.
@@ -222,6 +245,18 @@ fn work(shared: &Shared, senders: &Senders, wake: &(dyn Fn() + Send + Sync)) {
                     queue.thumbs_running.insert(job.path.clone());
                     break Job::Thumb(job);
                 }
+                if let Some(path) = queue.ahead.pop_front() {
+                    // Its facts come with the other job, if that has them.
+                    if !queue.thumbs_running.insert(path.clone()) {
+                        queue.passed.insert(path);
+                        continue;
+                    }
+                    break Job::Thumb(ThumbJob {
+                        path,
+                        pixels: false,
+                        make: true,
+                    });
+                }
                 queue = shared
                     .work
                     .wait(queue)
@@ -241,12 +276,15 @@ fn work(shared: &Shared, senders: &Senders, wake: &(dyn Fn() + Send + Sync)) {
             }
             Job::Thumb(job) => {
                 let made = thumbnail(&shared.cache, &job);
-                shared
+                let mut queue = shared
                     .queue
                     .lock()
-                    .expect("the queue lock is never poisoned")
-                    .thumbs_running
-                    .remove(&job.path);
+                    .expect("the queue lock is never poisoned");
+                queue.thumbs_running.remove(&job.path);
+                if queue.passed.remove(&job.path) && made.is_none() {
+                    queue.ahead.push_front(job.path.clone());
+                }
+                drop(queue);
                 senders
                     .thumbs
                     .send(Thumbed {
@@ -264,29 +302,34 @@ fn work(shared: &Shared, senders: &Senders, wake: &(dyn Fn() + Send + Sync)) {
 }
 
 /// A thumbnail from the cache, or made from the decoded image and stored,
-/// turning a panic into the file's error.
-fn thumbnail(cache: &Cache, job: &ThumbJob) -> Made {
+/// turning a panic into the file's error. None when it has to be made and
+/// the job says not to.
+fn thumbnail(cache: &Cache, job: &ThumbJob) -> Option<Made> {
     let start = Instant::now();
     let made = catch_unwind(AssertUnwindSafe(|| {
-        cache.get_or_make(&job.path, job.pixels, |path| {
+        if !job.make {
+            return cache.kept(&job.path, job.pixels);
+        }
+        Some(cache.get_or_make(&job.path, job.pixels, |path| {
             decode(path).map(|loaded| loaded.image)
-        })
+        }))
     }))
     .unwrap_or_else(|panic| {
         let message = panic_message(panic.as_ref());
         warn!(path = %job.path.display(), %message, "making the thumbnail failed");
-        Made {
+        Some(Made {
             entry: Entry::Failed(format!("making its thumbnail failed: {message}")),
             // Made again only once the file changes. Without a stamp it
             // would count as a file that was missing, made again each time
             // the folder is read.
             stamp: Stamp::of(&job.path).ok(),
             fresh: false,
-        }
+        })
     });
     debug!(
         path = %job.path.display(),
-        fresh = made.fresh,
+        kept = made.is_some(),
+        fresh = made.as_ref().is_some_and(|made| made.fresh),
         elapsed = ?start.elapsed(),
         "thumbnail"
     );
@@ -462,6 +505,7 @@ mod tests {
         loader.request_thumbnails(vec![ThumbJob {
             path: chart.clone(),
             pixels: true,
+            make: true,
         }]);
         loader.request(std::slice::from_ref(&chart), |_| false);
         let shared = Arc::clone(&loader.shared);
@@ -481,9 +525,10 @@ mod tests {
             .recv_timeout(Duration::from_secs(60))
             .expect("the thumbnail");
         let thumbed = thumb_results.try_recv().expect("then the thumbnail");
-        assert!(thumbed.made.fresh);
-        assert!(thumbed.made.stamp.is_some());
-        let Entry::Made { facts, pixels } = thumbed.made.entry else {
+        let made = thumbed.made.expect("it was made");
+        assert!(made.fresh);
+        assert!(made.stamp.is_some());
+        let Entry::Made { facts, pixels } = made.entry else {
             panic!("the chart has a thumbnail");
         };
         assert!(facts.hdr_file);
@@ -491,5 +536,93 @@ mod tests {
         drop(loader);
         worker.join().unwrap();
         std::fs::remove_file(cache.entry_path(&chart)).ok();
+    }
+
+    /// The rest of a folder waits for the thumbnails on screen, and an image
+    /// being made already isn't read a second time beside it.
+    #[test]
+    fn the_rest_of_a_folder_is_read_last() {
+        let (woke, woken) = channel();
+        let missing = |name: &str| PathBuf::from("no such folder").join(name);
+        let loader = Loader::new(0, cache(), || {});
+        loader.read_ahead(
+            ["rest.png", "running.png", "last.png"]
+                .map(missing)
+                .to_vec(),
+        );
+        loader.request_thumbnails(vec![ThumbJob {
+            path: missing("shown.png"),
+            pixels: true,
+            make: true,
+        }]);
+        let shared = Arc::clone(&loader.shared);
+        let running = missing("running.png");
+        shared.queue.lock().unwrap().thumbs_running.insert(running);
+        let (images, _images) = channel();
+        let (thumbs, results) = channel();
+        let worker = std::thread::spawn(move || {
+            work(&shared, &Senders { images, thumbs }, &move || {
+                woke.send(()).ok();
+            });
+        });
+        for name in ["shown.png", "rest.png", "last.png"] {
+            woken
+                .recv_timeout(Duration::from_secs(60))
+                .expect("a thumbnail");
+            assert_eq!(results.try_recv().unwrap().path, missing(name));
+        }
+        drop(loader);
+        worker.join().unwrap();
+    }
+
+    /// Scrolling fast asks only for thumbnails already kept. One that isn't
+    /// comes back unmade, and the rest of the folder still gets to it.
+    #[test]
+    fn a_thumbnail_can_be_asked_for_only_if_kept() {
+        let (woke, woken) = channel();
+        let cache = cache();
+        let image = asset("hdr-chart-ultrahdr.jpg");
+        std::fs::remove_file(cache.entry_path(&image)).ok();
+        let loader = Loader::new(0, Arc::clone(&cache), || {});
+        loader.request_thumbnails(vec![ThumbJob {
+            path: image.clone(),
+            pixels: true,
+            make: false,
+        }]);
+        // As if the other worker had come to it meanwhile.
+        let shared = Arc::clone(&loader.shared);
+        shared.queue.lock().unwrap().passed.insert(image.clone());
+        let (images, _images) = channel();
+        let (thumbs, results) = channel();
+        let worker = std::thread::spawn(move || {
+            work(&shared, &Senders { images, thumbs }, &move || {
+                woke.send(()).ok();
+            });
+        });
+        let next = || {
+            woken
+                .recv_timeout(Duration::from_secs(60))
+                .expect("an answer");
+            results.try_recv().unwrap().made
+        };
+        assert!(next().is_none(), "it isn't kept yet");
+        assert!(next().expect("made for the folder").fresh);
+        loader.request_thumbnails(vec![ThumbJob {
+            path: image.clone(),
+            pixels: true,
+            make: false,
+        }]);
+        let kept = next().expect("kept now");
+        assert!(!kept.fresh);
+        assert!(matches!(
+            kept.entry,
+            Entry::Made {
+                pixels: Some(_),
+                ..
+            }
+        ));
+        drop(loader);
+        worker.join().unwrap();
+        std::fs::remove_file(cache.entry_path(&image)).ok();
     }
 }

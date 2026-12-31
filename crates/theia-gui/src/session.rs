@@ -674,12 +674,19 @@ impl Session {
 
     /// Why C would not open the compare view, or None when it would, so
     /// that Compare in the top bar is faint, with a tooltip saying what is
-    /// missing, when a click would do nothing.
-    pub fn compare_missing(&self, current: Option<&Path>, files: &[PathBuf]) -> Option<Missing> {
-        if self.set_to_compare(current).is_some() {
+    /// missing, when a click would do nothing. `current` is one of `count`
+    /// images: asked every frame, it doesn't look through them.
+    pub fn compare_missing(&self, current: Option<&Path>, count: usize) -> Option<Missing> {
+        let marks = self.marks();
+        if self.set_to_compare(current).is_some() || marks.len() >= 2 {
             return None;
         }
-        self.to_mark(current, files).err()
+        let Some(current) = current else {
+            return Some(Missing::Image);
+        };
+        // Another marked image is the partner; else any other will do.
+        let marked = marks.first().is_some_and(|marked| *marked != current);
+        (!marked && count < 2).then_some(Missing::Partner)
     }
 
     /// The set C opens, with nothing marked.
@@ -690,7 +697,7 @@ impl Session {
 
     /// [`Self::compare_missing`] for C in the image view.
     pub fn start_comparing_missing(&self) -> Option<Missing> {
-        self.compare_missing(self.current(), &self.files)
+        self.compare_missing(self.current(), self.files.len())
     }
 
     /// What C marks before comparing: the current image and its partner
@@ -962,7 +969,8 @@ mod tests {
                     size: 1,
                     modified,
                 })
-                .collect(),
+                .collect::<Vec<_>>()
+                .into(),
             error: None,
         };
         let next_to_it = |session: &Session| session.wanted().contains(&files[2]);
@@ -1147,8 +1155,11 @@ mod tests {
         let mut session = session_with(3);
         let files = session.files.clone();
         let first = Some(files[0].as_path());
-        let missing =
-            |session: &Session, current, files: &[PathBuf]| session.compare_missing(current, files);
+        let missing = |session: &Session, current, files: &[PathBuf]| {
+            let missing = session.compare_missing(current, files.len());
+            assert_eq!(missing, session.to_mark(current, files).err(), "as C does");
+            missing
+        };
         // Home: no images and no focus, with nothing or one marked.
         assert_eq!(missing(&session, None, &[]), Some(Missing::Image));
         session.toggle_mark_of(&files[0]);

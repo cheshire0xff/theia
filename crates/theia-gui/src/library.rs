@@ -6,16 +6,30 @@
 //! matching are here too, away from the UI. See docs/design/README.md,
 //! Library, Recent and Visits, and Go to Folder.
 
+use std::cell::{OnceCell, RefCell};
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::rc::Rc;
+use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
 
 use crate::folder::{self, natural_order};
 use crate::thumbs::nanos;
+
+/// The most images a folder has for all of them to be read ahead.
+const READ_AHEAD: usize = 1000;
+/// How often the HDR and SDR filters take in what was read meanwhile, in a
+/// folder of more than [`READ_AHEAD`] images: going through them all takes
+/// longer than a frame has.
+const FILTERED_EVERY: Duration = Duration::from_millis(500);
+/// How long thumbnails are missing before a tile shows its spinner and a big
+/// folder its progress bar. Scrolling past, neither would do more than
+/// flash.
+pub const LOADING_SHOWS_AFTER: Duration = Duration::from_millis(300);
 
 /// Where the library is.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -150,7 +164,8 @@ pub struct Listing {
     /// At All folders, the recent folders that aren't the library's own,
     /// newest first. Those that can't be read are left out.
     pub recent: Vec<FolderTile>,
-    pub images: Vec<ImageFile>,
+    /// Shared, so that the tiles' order can be kept while it is the same.
+    pub images: Arc<Vec<ImageFile>>,
     /// Why the folder couldn't be read.
     pub error: Option<String>,
 }
@@ -182,7 +197,7 @@ impl Listing {
                         })
                     })
                     .collect(),
-                images: Vec::new(),
+                images: Arc::default(),
                 error: None,
             },
             Place::Folder(path) => match read_folder(path, LinkedFolders::Shown) {
@@ -194,14 +209,14 @@ impl Listing {
                         .filter(|tile| tile.images > 0 || tile.folders > 0)
                         .collect(),
                     recent: Vec::new(),
-                    images,
+                    images: Arc::new(images),
                     error: None,
                 },
                 Err(error) => Self {
                     place: place.clone(),
                     folders: Vec::new(),
                     recent: Vec::new(),
-                    images: Vec::new(),
+                    images: Arc::default(),
                     error: Some(error.to_string()),
                 },
             },
@@ -317,6 +332,235 @@ pub const DEFAULT_TILE_WIDTH: f32 = 270.0;
 /// turns a notch into 40 points of scrolling and zooms by e^(points / 200).
 const ZOOM_NOTCH: f32 = 0.2;
 
+/// A folder's images as the tiles show them: sorted and filtered.
+#[derive(Debug, Default)]
+pub struct ImageTiles {
+    files: Vec<ImageFile>,
+    /// Where each is, made when first asked for.
+    places: OnceCell<HashMap<PathBuf, usize>>,
+}
+
+impl ImageTiles {
+    pub fn new(files: Vec<ImageFile>) -> Self {
+        Self {
+            files,
+            places: OnceCell::new(),
+        }
+    }
+
+    pub fn position(&self, path: &Path) -> Option<usize> {
+        let places = self.places.get_or_init(|| {
+            let files = self.files.iter().enumerate();
+            files.map(|(at, file)| (file.path.clone(), at)).collect()
+        });
+        places.get(path).copied()
+    }
+}
+
+impl std::ops::Deref for ImageTiles {
+    type Target = [ImageFile];
+
+    fn deref(&self) -> &[ImageFile] {
+        &self.files
+    }
+}
+
+/// What is known of the images' brightness: a number that changes whenever
+/// a thumbnail is made or forgotten, and SDR white. While both are the
+/// same, so are the HDR filter's images and the HDR count.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Known {
+    pub version: u64,
+    pub sdr_white_nits: f32,
+}
+
+/// The tiles of the last frame. Sorting tens of thousands of images takes
+/// longer than a frame has, so it is done again only when something it
+/// depends on changes.
+#[derive(Default)]
+pub struct Kept {
+    sorted: Option<Sorted>,
+    filtered: Option<Filtered>,
+    hdr_count: Option<HdrCount>,
+}
+
+struct Sorted {
+    of: Arc<Vec<ImageFile>>,
+    sort: Sort,
+    filter: String,
+    tiles: Rc<ImageTiles>,
+}
+
+struct Filtered {
+    of: Rc<ImageTiles>,
+    kind: Kind,
+    known: Known,
+    tiles: Rc<ImageTiles>,
+}
+
+struct HdrCount {
+    of: Arc<Vec<ImageFile>>,
+    known: Known,
+    count: Option<usize>,
+}
+
+/// What is left of [`Library::read_ahead`]. Kept between frames and
+/// followed thumbnail by thumbnail: a folder can have tens of thousands of
+/// images, too many to go through each frame.
+#[derive(Default)]
+pub struct ReadAhead {
+    /// The listing it is of, and whether it is read whole.
+    of: Option<(Arc<Vec<ImageFile>>, bool)>,
+    missing: HashSet<PathBuf>,
+    total: usize,
+    /// The version of what is known that the filters go by, and since when.
+    shown: Option<(u64, Instant)>,
+}
+
+impl ReadAhead {
+    /// Follow the library. When what it reads ahead has changed, returns
+    /// what of it isn't `known`, in order, for the loader.
+    pub fn follow(
+        &mut self,
+        library: &Library,
+        known: impl Fn(&Path) -> bool,
+    ) -> Option<Vec<PathBuf>> {
+        let listing = library.current_listing();
+        let whole = library.reads_whole();
+        let same = match (&self.of, listing) {
+            (Some((images, was_whole)), Some(listing)) => {
+                Arc::ptr_eq(images, &listing.images) && *was_whole == whole
+            }
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return None;
+        }
+        self.of = listing.map(|listing| (listing.images.clone(), whole));
+        // A folder's cover can be one of the images too.
+        let mut seen = HashSet::new();
+        let ahead = library.read_ahead().filter(|path| seen.insert(*path));
+        let mut total = 0;
+        let missing: Vec<PathBuf> = ahead
+            .inspect(|_| total += 1)
+            .filter(|path| !known(path))
+            .cloned()
+            .collect();
+        self.total = total;
+        self.missing = missing.iter().cloned().collect();
+        Some(missing)
+    }
+
+    /// The thumbnail of `path` is known now.
+    pub fn read(&mut self, path: &Path) {
+        self.missing.remove(path);
+    }
+
+    /// A thumbnail was forgotten or has to be made again: go through them
+    /// all at the next [`Self::follow`].
+    pub fn again(&mut self) {
+        self.of = None;
+        self.missing.clear();
+        self.total = 0;
+    }
+
+    /// Done and in all, while some are missing.
+    pub fn progress(&self) -> Option<[usize; 2]> {
+        let missing = self.missing.len();
+        (missing > 0).then_some([self.total - missing, self.total])
+    }
+
+    /// The version of what is known for the filters to go by: `version`
+    /// itself, but while a big folder is read, a new one only every
+    /// [`FILTERED_EVERY`].
+    pub fn version(&mut self, version: u64, now: Instant) -> u64 {
+        let reading = self.total > READ_AHEAD && !self.missing.is_empty();
+        match self.shown {
+            Some((shown, _)) if shown == version => shown,
+            Some((shown, since)) if reading && now - since < FILTERED_EVERY => shown,
+            _ => {
+                self.shown = Some((version, now));
+                version
+            }
+        }
+    }
+}
+
+/// Whether the grid is scrolled so fast that thumbnails can't be made in
+/// time to be seen: by more than a screen a second.
+#[derive(Clone, Debug, Default)]
+pub struct Scrolling {
+    /// The grid, how far down it was and when, in egui's seconds.
+    from: Option<(egui::Id, f32, f64)>,
+    fast: bool,
+}
+
+impl Scrolling {
+    /// The time its speed is taken over: a frame alone says little, as a
+    /// turn of the wheel moves the grid in steps.
+    pub const OVER: Duration = Duration::from_millis(100);
+
+    /// The grid is at `offset` now, on a screen `height` high. Another
+    /// `grid`, such as another folder's, begins at rest.
+    pub fn follow(&mut self, grid: egui::Id, offset: f32, height: f32, time: f64) -> bool {
+        match self.from {
+            Some((of, from, since)) if of == grid => {
+                let took = time - since;
+                if took >= Self::OVER.as_secs_f64() {
+                    self.fast = f64::from((offset - from).abs()) > f64::from(height) * took;
+                    self.from = Some((grid, offset, time));
+                }
+            }
+            _ => {
+                self.fast = false;
+                self.from = Some((grid, offset, time));
+            }
+        }
+        self.fast
+    }
+}
+
+/// The thumbnails on or near the screen, and when a big folder's progress
+/// bar shows for them. Each row scrolled to starts its count again, so it
+/// waits until they have stayed the same for [`LOADING_SHOWS_AFTER`].
+#[derive(Default)]
+pub struct Near {
+    pub paths: Vec<PathBuf>,
+    /// Since when these have been the ones, with some missing.
+    since: Option<Instant>,
+}
+
+impl Near {
+    /// The ones of this frame. Their order, nearest first, can change
+    /// without any coming or going.
+    pub fn follow(&mut self, paths: Vec<PathBuf>) {
+        let same = self.paths == paths
+            || self.paths.iter().collect::<HashSet<_>>() == paths.iter().collect();
+        if !same {
+            self.since = None;
+        }
+        self.paths = paths;
+    }
+
+    /// Whether some are `missing` at `now`. Returns when the bar will show,
+    /// if it doesn't yet: a frame has to be drawn then.
+    pub fn wait(&mut self, missing: bool, now: Instant) -> Option<Instant> {
+        if !missing {
+            self.since = None;
+            return None;
+        }
+        let shows = *self.since.get_or_insert(now) + LOADING_SHOWS_AFTER;
+        (shows > now).then_some(shows)
+    }
+
+    /// Whether the wait is over.
+    pub fn shows(&self, now: Instant) -> bool {
+        self.since
+            .is_some_and(|since| now >= since + LOADING_SHOWS_AFTER)
+    }
+}
+
 pub struct Library {
     /// The library's folders, most recent first: the folders added to it.
     pub opened: Vec<PathBuf>,
@@ -365,6 +609,8 @@ pub struct Library {
     /// recent ones outside it, once read.
     pub index: Option<FolderIndex>,
     pub go_to: GoTo,
+    pub kept: RefCell<Kept>,
+    pub scrolling: Scrolling,
 }
 
 impl Default for Library {
@@ -391,6 +637,8 @@ impl Default for Library {
             recent: Vec::new(),
             index: None,
             go_to: GoTo::default(),
+            kept: RefCell::default(),
+            scrolling: Scrolling::default(),
         }
     }
 }
@@ -401,6 +649,45 @@ impl Library {
         self.listing
             .as_ref()
             .filter(|listing| listing.place == self.place)
+    }
+
+    /// The images of the place to read before they come near the screen:
+    /// all of them, then its folders' covers. The HDR count and the HDR and
+    /// SDR filters need to know every image. A folder of more than
+    /// [`READ_AHEAD`] images goes without the count, and is read only while
+    /// a filter asks: reading it takes minutes, and its thumbnails would
+    /// push the rest out of the cache.
+    pub fn read_ahead(&self) -> impl Iterator<Item = &PathBuf> {
+        let listing = self.current_listing();
+        let images = listing
+            .map(|listing| &listing.images[..])
+            .filter(|_| self.reads_whole())
+            .unwrap_or_default();
+        let folders = listing.map_or(&[][..], |listing| &listing.folders);
+        images
+            .iter()
+            .map(|image| &image.path)
+            .chain(folders.iter().filter_map(|folder| folder.cover.as_ref()))
+    }
+
+    /// Whether every image of the place is read, not only those near the
+    /// screen.
+    pub fn reads_whole(&self) -> bool {
+        self.kind != Kind::All
+            || self
+                .current_listing()
+                .is_none_or(|listing| listing.images.len() <= READ_AHEAD)
+    }
+
+    /// Thumbnails done and in all, while some are still being made, in a
+    /// place not read whole: its folders' covers and those `near` the
+    /// screen. `known` says which are done. [`ReadAhead`] counts for a
+    /// place read whole.
+    pub fn making(&self, near: &[PathBuf], known: impl Fn(&Path) -> bool) -> Option<[usize; 2]> {
+        // A folder's cover can be in both.
+        let needed: HashSet<&PathBuf> = self.read_ahead().chain(near).collect();
+        let done = needed.iter().filter(|path| known(path)).count();
+        (done < needed.len()).then_some([done, needed.len()])
     }
 
     /// The library folder a path is in, the innermost if several.
@@ -653,27 +940,93 @@ impl Library {
     /// The image tiles in order: sorted, and filtered by name and kind.
     /// `is_hdr` says whether an image is brighter than SDR white, once
     /// known; the HDR and SDR filters leave out images not yet known.
-    pub fn image_tiles(&self, is_hdr: impl Fn(&Path) -> Option<bool>) -> Vec<&ImageFile> {
+    pub fn image_tiles(
+        &self,
+        known: Known,
+        is_hdr: impl Fn(&Path) -> Option<bool>,
+    ) -> Rc<ImageTiles> {
         let Some(listing) = self.current_listing() else {
-            return Vec::new();
+            return Rc::default();
         };
-        let mut tiles: Vec<&ImageFile> = listing
-            .images
-            .iter()
-            .filter(|image| matches(&image.name(), &self.filter))
-            .filter(|image| match self.kind {
-                Kind::All => true,
-                Kind::Hdr => is_hdr(&image.path) == Some(true),
-                Kind::Sdr => is_hdr(&image.path) == Some(false),
-            })
-            .collect();
-        tiles.sort_by(|a, b| {
-            self.sort.order(
-                (&folder::file_name(&a.path), a.modified),
-                (&folder::file_name(&b.path), b.modified),
-            )
+        let kept = &mut *self.kept.borrow_mut();
+        let sorted = match &kept.sorted {
+            Some(sorted)
+                if Arc::ptr_eq(&sorted.of, &listing.images)
+                    && sorted.sort == self.sort
+                    && sorted.filter == self.filter =>
+            {
+                sorted.tiles.clone()
+            }
+            _ => {
+                let tiles = Rc::new(ImageTiles::new(self.sorted(&listing.images)));
+                kept.sorted = Some(Sorted {
+                    of: listing.images.clone(),
+                    sort: self.sort,
+                    filter: self.filter.clone(),
+                    tiles: tiles.clone(),
+                });
+                tiles
+            }
+        };
+        let wanted = match self.kind {
+            Kind::All => return sorted,
+            Kind::Hdr => Some(true),
+            Kind::Sdr => Some(false),
+        };
+        if let Some(filtered) = &kept.filtered
+            && Rc::ptr_eq(&filtered.of, &sorted)
+            && (filtered.kind, filtered.known) == (self.kind, known)
+        {
+            return filtered.tiles.clone();
+        }
+        let files = sorted.iter().filter(|image| is_hdr(&image.path) == wanted);
+        let tiles = Rc::new(ImageTiles::new(files.cloned().collect()));
+        kept.filtered = Some(Filtered {
+            of: sorted,
+            kind: self.kind,
+            known,
+            tiles: tiles.clone(),
         });
         tiles
+    }
+
+    /// The images whose names match the filter, sorted.
+    fn sorted(&self, images: &[ImageFile]) -> Vec<ImageFile> {
+        let mut named: Vec<(String, &ImageFile)> = images
+            .iter()
+            .filter(|image| matches(&image.name(), &self.filter))
+            .map(|image| (folder::file_name(&image.path), image))
+            .collect();
+        named.sort_by(|(a_name, a), (b_name, b)| {
+            self.sort.order((a_name, a.modified), (b_name, b.modified))
+        });
+        named.into_iter().map(|(_, image)| image.clone()).collect()
+    }
+
+    /// How many of the place's images are brighter than SDR white, once
+    /// `is_hdr` knows them all. A folder of more than [`READ_AHEAD`] images
+    /// goes without.
+    pub fn hdr_count(&self, known: Known, is_hdr: impl Fn(&Path) -> Option<bool>) -> Option<usize> {
+        let images = &self.current_listing()?.images;
+        if images.len() > READ_AHEAD {
+            return None;
+        }
+        let kept = &mut *self.kept.borrow_mut();
+        if let Some(count) = &kept.hdr_count
+            && Arc::ptr_eq(&count.of, images)
+            && count.known == known
+        {
+            return count.count;
+        }
+        let count = images.iter().try_fold(0, |count, image| {
+            is_hdr(&image.path).map(|hdr| count + usize::from(hdr))
+        });
+        kept.hdr_count = Some(HdrCount {
+            of: images.clone(),
+            known,
+            count,
+        });
+        count
     }
 
     /// Size steps for Ctrl+wheel's zoom this frame, bigger tiles positive:
@@ -1500,16 +1853,23 @@ mod tests {
             place: library.place.clone(),
             folders: Vec::new(),
             recent: Vec::new(),
-            images: vec![
+            images: Arc::new(vec![
                 image("shot 10.jxr", 3),
                 image("shot 9.jxr", 1),
                 image("Forza 2.avif", 2),
-            ],
+            ]),
             error: None,
         });
+        // What is known changes each time.
+        let version = std::cell::Cell::new(0);
         let names = |library: &Library, is_hdr: &dyn Fn(&Path) -> Option<bool>| {
+            version.set(version.get() + 1);
+            let known = Known {
+                version: version.get(),
+                sdr_white_nits: 203.0,
+            };
             library
-                .image_tiles(is_hdr)
+                .image_tiles(known, is_hdr)
                 .iter()
                 .map(|image| image.name())
                 .collect::<Vec<_>>()
@@ -1529,6 +1889,238 @@ mod tests {
         library.kind = Kind::Sdr;
         assert_eq!(names(&library, &hdr), ["Forza 2"]);
         assert!(names(&library, &all).is_empty(), "unknown images wait");
+    }
+
+    /// The tiles stay as they are while nothing they depend on changes, and
+    /// follow each thing that does.
+    #[test]
+    fn tiles_are_kept_between_frames() {
+        let files = |names: &[&str]| {
+            let files = names.iter().map(|name| ImageFile {
+                path: PathBuf::from(name),
+                size: 1,
+                modified: 1,
+            });
+            Some(Listing {
+                place: Place::Folder(PathBuf::from(".")),
+                folders: Vec::new(),
+                recent: Vec::new(),
+                images: Arc::new(files.collect()),
+                error: None,
+            })
+        };
+        let mut library = Library {
+            place: Place::Folder(PathBuf::from(".")),
+            listing: files(&["b.jxr", "a.jxr"]),
+            ..Library::default()
+        };
+        let known = |version| Known {
+            version,
+            sdr_white_nits: 203.0,
+        };
+        let is_a = |path: &Path| Some(path == Path::new("a.jxr"));
+        let none = |_: &Path| None;
+        let first = library.image_tiles(known(1), is_a);
+        assert_eq!(first.position(Path::new("b.jxr")), Some(1));
+        assert_eq!(first.position(Path::new("c.jxr")), None);
+        // What is known of the images matters only to the filters.
+        assert!(Rc::ptr_eq(&first, &library.image_tiles(known(2), none)));
+        library.kind = Kind::Hdr;
+        let hdr = library.image_tiles(known(2), is_a);
+        assert_eq!(hdr.len(), 1);
+        assert!(Rc::ptr_eq(&hdr, &library.image_tiles(known(2), is_a)));
+        assert!(library.image_tiles(known(3), none).is_empty());
+        library.kind = Kind::Sdr;
+        assert_eq!(library.image_tiles(known(3), is_a)[0].name(), "b");
+        library.kind = Kind::All;
+        // The count waits until every image is known.
+        assert_eq!(library.hdr_count(known(3), none), None);
+        assert_eq!(library.hdr_count(known(4), is_a), Some(1));
+        // The same images read again, another sort, another filter.
+        library.listing = files(&["b.jxr", "a.jxr", "c.jxr"]);
+        assert_eq!(library.image_tiles(known(4), is_a).len(), 3);
+        library.sort = Sort::NameDown;
+        assert_eq!(library.image_tiles(known(4), is_a)[0].name(), "c");
+        library.filter = "b".to_owned();
+        assert_eq!(library.image_tiles(known(4), is_a).len(), 1);
+    }
+
+    /// A folder of up to 1,000 images is read whole, for its HDR count. A
+    /// bigger one waits until the HDR or SDR filter needs it, though its
+    /// folders' covers don't.
+    #[test]
+    fn big_folders_are_not_read_ahead() {
+        let mut library = Library {
+            place: Place::Folder(PathBuf::from(".")),
+            ..Library::default()
+        };
+        let mut read = |count: usize, kind: Kind| {
+            library.kind = kind;
+            library.listing = Some(Listing {
+                place: library.place.clone(),
+                folders: vec![FolderTile {
+                    path: PathBuf::from("folder"),
+                    images: 1,
+                    folders: 0,
+                    cover: Some(PathBuf::from("cover.jxr")),
+                    newest: 1,
+                    error: None,
+                }],
+                recent: Vec::new(),
+                images: Arc::new(
+                    (0..count)
+                        .map(|index| ImageFile {
+                            path: PathBuf::from(format!("{index}.jxr")),
+                            size: 1,
+                            modified: 1,
+                        })
+                        .collect(),
+                ),
+                error: None,
+            });
+            library.read_ahead().count()
+        };
+        assert_eq!(read(1000, Kind::All), 1001);
+        assert_eq!(read(1001, Kind::All), 1, "only the cover");
+        assert_eq!(read(1001, Kind::Hdr), 1002);
+        assert_eq!(read(1001, Kind::Sdr), 1002);
+
+        // The progress bar counts what is being read: here the cover and
+        // the two images near the screen, or with a filter, everything.
+        let near = ["cover.jxr", "0.jxr", "1.jxr"].map(PathBuf::from);
+        let one = |path: &Path| path == Path::new("0.jxr");
+        library.kind = Kind::All;
+        assert_eq!(library.making(&near, one), Some([1, 3]));
+        assert_eq!(library.making(&near, |_| true), None);
+        library.kind = Kind::Hdr;
+        let mut ahead = ReadAhead::default();
+        assert_eq!(ahead.follow(&library, one).map(|all| all.len()), Some(1001));
+        assert_eq!(ahead.progress(), Some([1, 1002]));
+    }
+
+    #[test]
+    fn fast_scrolling_is_told_from_slow() {
+        let (grid, other) = (egui::Id::new("grid"), egui::Id::new("other"));
+        let mut scrolling = Scrolling::default();
+        assert!(!scrolling.follow(grid, 5000.0, 800.0, 10.0), "at rest");
+        // 400 points a second, then 8,000, on a screen of 800.
+        assert!(!scrolling.follow(grid, 5050.0, 800.0, 10.125));
+        assert!(!scrolling.follow(grid, 5500.0, 800.0, 10.1875), "too soon");
+        assert!(scrolling.follow(grid, 6050.0, 800.0, 10.25));
+        assert!(scrolling.follow(grid, 6050.0, 800.0, 10.3125), "too soon");
+        assert!(!scrolling.follow(grid, 6050.0, 800.0, 10.375), "it stopped");
+        // Up counts as down does.
+        assert!(scrolling.follow(grid, 5050.0, 800.0, 10.5));
+        assert!(
+            !scrolling.follow(other, 0.0, 800.0, 10.625),
+            "another folder"
+        );
+    }
+
+    /// The progress bar waits until the scrolling stops, and starts to wait
+    /// again when it goes on.
+    #[test]
+    fn the_bar_waits_for_the_scrolling() {
+        let paths = |names: &[&str]| names.iter().map(PathBuf::from).collect::<Vec<_>>();
+        let start = Instant::now();
+        let after = |millis: u64| start + Duration::from_millis(millis);
+        let mut near = Near::default();
+        near.follow(paths(&["a", "b"]));
+        assert_eq!(near.wait(true, start), Some(after(300)));
+        assert!(!near.shows(after(299)));
+        // The next row came near before the wait was over.
+        near.follow(paths(&["b", "c"]));
+        assert_eq!(near.wait(true, after(200)), Some(after(500)));
+        assert!(!near.shows(after(400)));
+        // Only their order changed.
+        near.follow(paths(&["c", "b"]));
+        assert_eq!(near.wait(true, after(450)), Some(after(500)));
+        assert!(near.shows(after(500)));
+        assert_eq!(near.wait(true, after(500)), None, "it shows already");
+        assert_eq!(near.wait(false, after(600)), None);
+        assert!(!near.shows(after(600)), "all are made");
+    }
+
+    /// What is read ahead is gone through once, then followed thumbnail by
+    /// thumbnail, until the place, the filter or a file changes.
+    #[test]
+    fn reading_ahead_is_followed() {
+        let place = Place::Folder(PathBuf::from("."));
+        let listing = |count: usize| {
+            let images = (0..count).map(|index| ImageFile {
+                path: PathBuf::from(format!("{index}.jxr")),
+                size: 1,
+                modified: 1,
+            });
+            Some(Listing {
+                place: place.clone(),
+                folders: vec![FolderTile {
+                    path: PathBuf::from("folder"),
+                    images: 1,
+                    folders: 0,
+                    // Also one of the images: it counts once.
+                    cover: Some(PathBuf::from("0.jxr")),
+                    newest: 1,
+                    error: None,
+                }],
+                recent: Vec::new(),
+                images: Arc::new(images.collect()),
+                error: None,
+            })
+        };
+        let paths = |numbers: std::ops::Range<usize>| -> Vec<PathBuf> {
+            let names = numbers.map(|number| PathBuf::from(format!("{number}.jxr")));
+            names.collect()
+        };
+        let none = |_: &Path| false;
+        let mut library = Library {
+            place: place.clone(),
+            listing: listing(3),
+            ..Library::default()
+        };
+        let mut ahead = ReadAhead::default();
+        assert_eq!(ahead.follow(&library, none), Some(paths(0..3)));
+        assert_eq!(ahead.follow(&library, none), None, "nothing changed");
+        assert_eq!(ahead.progress(), Some([0, 3]));
+        ahead.read(Path::new("1.jxr"));
+        ahead.read(Path::new("1.jxr"));
+        ahead.read(Path::new("elsewhere.jxr"));
+        assert_eq!(ahead.progress(), Some([1, 3]));
+        ahead.read(Path::new("0.jxr"));
+        ahead.read(Path::new("2.jxr"));
+        assert_eq!(ahead.progress(), None);
+
+        // A thumbnail forgotten, though the listing is the same.
+        ahead.again();
+        let two = |path: &Path| path != Path::new("2.jxr");
+        assert_eq!(ahead.follow(&library, two), Some(paths(2..3)));
+        // Another place, still being read.
+        library.place = Place::Home;
+        assert_eq!(ahead.follow(&library, none), Some(Vec::new()));
+        assert_eq!(ahead.progress(), None);
+
+        // A big folder: only the cover, until a filter needs the rest.
+        library.place = place.clone();
+        library.listing = listing(READ_AHEAD + 1);
+        assert_eq!(ahead.follow(&library, none), Some(paths(0..1)));
+        library.kind = Kind::Hdr;
+        assert_eq!(ahead.follow(&library, none), Some(paths(0..READ_AHEAD + 1)));
+        // The filters take in what is read twice a second, and at once
+        // when all of it is.
+        let start = Instant::now();
+        assert_eq!(ahead.version(1, start), 1);
+        assert_eq!(ahead.version(2, start + FILTERED_EVERY / 2), 1);
+        assert_eq!(ahead.version(3, start + FILTERED_EVERY), 3);
+        for path in paths(0..READ_AHEAD + 1) {
+            ahead.read(&path);
+        }
+        assert_eq!(ahead.version(4, start + FILTERED_EVERY), 4);
+        library.kind = Kind::All;
+        let known = Known {
+            version: 4,
+            sdr_white_nits: 203.0,
+        };
+        assert_eq!(library.hdr_count(known, |_| Some(true)), None);
     }
 
     #[test]
@@ -2030,7 +2622,7 @@ mod tests {
         let listing = Listing::read(&Place::Folder(favs.clone()), &[], &[]);
         let real = fs::metadata(kept.join("a.png")).unwrap();
         assert_eq!(
-            listing.images,
+            *listing.images,
             [ImageFile {
                 path: favs.join("fav.png"),
                 size: 12,
