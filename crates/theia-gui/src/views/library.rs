@@ -5,7 +5,9 @@
 //! Thumbnails are drawn beneath the UI, as the image view's image is, in
 //! the rectangles this view reports; the tiles leave them uncovered.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{
@@ -23,7 +25,9 @@ use crate::folder;
 use crate::icons::Icon;
 use crate::inspect;
 use crate::launch::Target;
-use crate::library::{self, FolderTile, ImageFile, Kind, Place, Sort, TILE_WIDTHS};
+use crate::library::{
+    self, FolderTile, ImageFile, ImageTiles, Kind, Place, Scrolling, Sort, TILE_WIDTHS,
+};
 use crate::session::Missing;
 use crate::theme::{self, Accent, tone};
 use crate::widgets::{self, text_width};
@@ -72,7 +76,7 @@ struct Tiles {
     /// At All folders, Recent's one row.
     recent: Vec<FolderTile>,
     folders: Vec<FolderTile>,
-    images: Vec<ImageFile>,
+    images: Rc<ImageTiles>,
     /// The folder's images before filtering.
     all_images: usize,
 }
@@ -80,12 +84,6 @@ struct Tiles {
 impl Tiles {
     fn of(frame: &Frame<'_>) -> Self {
         let library = &*frame.library;
-        let thumbs = frame.thumbs;
-        let white = frame.session.viewing.sdr_white_nits;
-        let is_hdr = |path: &Path| match thumbs.get(path) {
-            Some(Thumb::Ready { facts, .. }) => Some(facts.brighter_than_sdr_white(white)),
-            _ => None,
-        };
         // Recent as read, without what has left it since.
         let recent = match library.current_listing() {
             Some(listing) if library.place == Place::Home => listing
@@ -102,7 +100,7 @@ impl Tiles {
         Self {
             recent,
             folders: library.folder_tiles().into_iter().cloned().collect(),
-            images: library.image_tiles(is_hdr).into_iter().cloned().collect(),
+            images: library.image_tiles(frame.known(), |path| frame.is_hdr(path)),
             all_images: library
                 .current_listing()
                 .map_or(0, |listing| listing.images.len()),
@@ -136,8 +134,7 @@ impl Tiles {
             })
             .or_else(|| {
                 self.images
-                    .iter()
-                    .position(|image| image.path == path)
+                    .position(path)
                     .map(|index| index + recent + self.folders.len())
             })
     }
@@ -311,6 +308,26 @@ impl Grid {
         }
     }
 
+    /// The first `count` tiles from `top` to `bottom`. Asked every frame,
+    /// so it doesn't look at each of them: a tile further on is never
+    /// higher up.
+    fn tiles_between(&self, top: f32, bottom: f32, count: usize) -> Range<usize> {
+        let first = |past: &dyn Fn(Rect) -> bool| {
+            let (mut low, mut high) = (0, count);
+            while low < high {
+                let middle = low + (high - low) / 2;
+                if past(self.tile_of(middle)) {
+                    high = middle;
+                } else {
+                    low = middle + 1;
+                }
+            }
+            low
+        };
+        let start = first(&|tile| tile.bottom() >= top);
+        start..first(&|tile| tile.top() > bottom).max(start)
+    }
+
     /// The "Add folder…" tile, after the library's folders.
     fn add_tile(&self) -> Rect {
         self.tile(self.recent + self.folders)
@@ -440,26 +457,26 @@ fn keys(ctx: &egui::Context, frame: &mut Frame<'_>, tiles: &Tiles) {
 /// C, and Compare on the marking bar and the top bar: as in the image view,
 /// with the focused image as the current one among the images shown.
 pub(super) fn compare(frame: &mut Frame<'_>) {
-    let files = Tiles::of(frame).image_paths();
-    let current = focused_image(frame, &files);
-    frame.session.compare_at(current.as_deref(), &files);
+    let tiles = Tiles::of(frame);
+    let current = focused_image(frame, &tiles);
+    frame
+        .session
+        .compare_at(current.as_deref(), &tiles.image_paths());
 }
 
 /// Why [`compare`] would not open the compare view, such as in Home, which
 /// has no images, or None when it would.
 fn compare_missing(frame: &Frame<'_>, tiles: &Tiles) -> Option<Missing> {
-    let files = tiles.image_paths();
-    let current = focused_image(frame, &files);
-    frame.session.compare_missing(current.as_deref(), &files)
+    let current = focused_image(frame, tiles);
+    frame
+        .session
+        .compare_missing(current.as_deref(), tiles.images.len())
 }
 
-/// The focused tile, when it is one of `files`.
-fn focused_image(frame: &Frame<'_>, files: &[PathBuf]) -> Option<PathBuf> {
-    frame
-        .library
-        .focus
-        .clone()
-        .filter(|focus| files.contains(focus))
+/// The focused tile, when it is an image.
+fn focused_image(frame: &Frame<'_>, tiles: &Tiles) -> Option<PathBuf> {
+    let focus = frame.library.focus.as_ref()?;
+    tiles.images.position(focus).map(|_| focus.clone())
 }
 
 /// The focus ring moves on from a tile moved to the Recycle Bin: to the
@@ -576,7 +593,8 @@ fn top_bar(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
 }
 
 /// "312 images · 268 HDR", "9 of 312 images" while filtering, or "5
-/// folders". The HDR count shows once every image is known.
+/// folders". The HDR count shows once every image is known, and not in a big
+/// folder ([`library::Library::hdr_count`]).
 fn count_text(frame: &Frame<'_>, tiles: &Tiles) -> Option<String> {
     let listing = frame.library.current_listing()?;
     let plural = |count: usize, one: &str, many: &str| {
@@ -590,18 +608,15 @@ fn count_text(frame: &Frame<'_>, tiles: &Tiles) -> Option<String> {
     if filtering {
         return Some(format!("{} of {images}", tiles.images.len()));
     }
-    let white = frame.session.viewing.sdr_white_nits;
-    let mut hdr = 0;
-    for image in &listing.images {
-        match frame.thumbs.get(&image.path) {
-            Some(Thumb::Ready { facts, .. }) => {
-                hdr += usize::from(facts.brighter_than_sdr_white(white))
-            }
-            Some(Thumb::Failed(_)) => {}
-            None => return Some(images),
-        }
-    }
-    Some(format!("{images} · {hdr} HDR"))
+    // An image that can't be read isn't HDR.
+    let hdr = frame.library.hdr_count(frame.known(), |path| {
+        let thumb = frame.thumbs.get(path)?;
+        Some(matches!(thumb, Thumb::Ready { .. }) && frame.is_hdr(path) == Some(true))
+    });
+    Some(match hdr {
+        Some(hdr) => format!("{images} · {hdr} HDR"),
+        None => images,
+    })
 }
 
 /// "Making thumbnails · 9 of 312" and a bar, or in the narrowest window,
@@ -1253,7 +1268,11 @@ fn body(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
         let filter = frame.library.filter.trim().to_owned();
         let filtered = !filter.is_empty() || frame.library.kind != Kind::All;
         if filtered && (tiles.all_images > 0 || !listing.folders.is_empty()) {
-            let title = if filter.is_empty() {
+            // The filter leaves out images not read yet.
+            let reading = frame.library.kind != Kind::All && frame.making.is_some();
+            let title = if reading {
+                format!("No {} images yet", frame.library.kind.label())
+            } else if filter.is_empty() {
                 format!("No {} images", frame.library.kind.label())
             } else {
                 format!("No names contain “{filter}”")
@@ -1266,7 +1285,11 @@ fn body(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
             match message(
                 ui,
                 &title,
-                "The filter looks at file names in this folder, not in its subfolders.",
+                if reading {
+                    "Theia is still reading this folder's images. They show here as they are found."
+                } else {
+                    "The filter looks at file names in this folder, not in its subfolders."
+                },
                 accent,
                 &buttons,
             ) {
@@ -1406,6 +1429,14 @@ fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
                     );
                 }
                 let clip = ui.clip_rect();
+                let time = ui.input(|input| input.time);
+                let offset = clip.top() - area.top();
+                let scrolling = &mut frame.library.scrolling;
+                frame.scrolled_fast = scrolling.follow(id, offset, clip.height(), time);
+                if frame.scrolled_fast {
+                    // To see it stop.
+                    ui.ctx().request_repaint_after(Scrolling::OVER);
+                }
                 // Tiles within a screen of the view get their thumbnails.
                 let near = clip.expand2(vec2(0.0, clip.height()));
                 if frame.library.reveal_focus {
@@ -1420,20 +1451,23 @@ fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
                         ui.scroll_to_rect(rect.expand(16.0), None);
                     }
                 }
-                for index in 0..tiles.len() {
+                let shown = grid.tiles_between(
+                    near.top() - area.top(),
+                    near.bottom() - area.top(),
+                    tiles.len(),
+                );
+                let mut wanted = Vec::new();
+                for index in shown {
                     let rect = grid.tile_of(index).translate(area.min.to_vec2());
                     let Some(tile) = tiles.get(index) else {
                         continue;
                     };
-                    let wanted = match &tile {
+                    let picture = match &tile {
                         Tile::Folder(folder) => folder.cover.clone(),
                         Tile::Image(image) => Some(image.path.clone()),
                     };
-                    if let Some(wanted) = wanted
-                        && near.intersects(rect)
-                    {
-                        frame.thumbs_wanted.push(wanted);
-                    }
+                    let away = (clip.top() - rect.bottom()).max(rect.top() - clip.bottom());
+                    wanted.extend(picture.map(|picture| (away.max(0.0), picture)));
                     if !clip.intersects(rect) {
                         continue;
                     }
@@ -1452,6 +1486,10 @@ fn grid(ui: &mut Ui, frame: &mut Frame<'_>, tiles: &Tiles) {
                         action = Some((tile, done));
                     }
                 }
+                // Those on screen are made first, then the nearest to it.
+                wanted.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+                let wanted = wanted.into_iter().map(|(_, picture)| picture);
+                frame.thumbs_wanted.extend(wanted);
                 if home {
                     let rect = grid.add_tile().translate(area.min.to_vec2());
                     if clip.intersects(rect) && add_folder_tile(ui, rect) {
@@ -1649,7 +1687,10 @@ fn image_tile(
                 }
                 _ => {
                     let spinner = Rect::from_center_size(inner.center(), Vec2::splat(24.0));
-                    if clip.contains_rect(spinner) {
+                    if !frame.scrolled_fast
+                        && widgets::still_loading(ui.ctx(), id)
+                        && clip.contains_rect(spinner)
+                    {
                         ui.put(spinner, egui::Spinner::new().size(24.0).color(tone::MARK));
                     }
                 }
@@ -2594,6 +2635,190 @@ mod tests {
         assert_eq!(Grid::new(100.0, 270.0, [0, 0, 3], false).columns, 1);
     }
 
+    /// The tiles between two heights are found without looking at each, and
+    /// are those a look at each finds.
+    #[test]
+    fn tiles_are_found_by_height() {
+        for (tiles, home) in [
+            ([0, 0, 200], false),
+            ([0, 7, 200], false),
+            ([3, 12, 0], true),
+        ] {
+            let grid = Grid::new(1392.0, 270.0, tiles, home);
+            let count = tiles.iter().sum();
+            for step in -10..(grid.height() / 37.0) as i32 + 40 {
+                let (top, bottom) = (step as f32 * 37.0, step as f32 * 37.0 + 500.0);
+                let each: Vec<usize> = (0..count)
+                    .filter(|&index| {
+                        let tile = grid.tile_of(index);
+                        tile.bottom() >= top && tile.top() <= bottom
+                    })
+                    .collect();
+                let found: Vec<usize> = grid.tiles_between(top, bottom, count).collect();
+                assert_eq!(found, each, "{tiles:?} from {top}");
+            }
+        }
+    }
+
+    /// Jumping into the middle of a folder, the thumbnails on screen are
+    /// asked for before those a screen above it.
+    #[test]
+    fn thumbnails_on_screen_come_first() {
+        use std::collections::HashMap;
+
+        use theia_core::color::Viewing;
+
+        use crate::library::{Library, Listing};
+        use crate::session::{Page, Session};
+
+        let folder = PathBuf::from("captures");
+        let images: Vec<ImageFile> = (0..500)
+            .map(|index| ImageFile {
+                path: folder.join(format!("{index}.png")),
+                size: 0,
+                modified: 0,
+            })
+            .collect();
+        let at = |path: &PathBuf| images.iter().position(|image| image.path == *path);
+        let mut library = Library {
+            opened: vec![folder.clone()],
+            place: Place::Folder(folder.clone()),
+            focus: Some(images[250].path.clone()),
+            reveal_focus: true,
+            ..Library::default()
+        };
+        library.listing = Some(Listing {
+            place: library.place.clone(),
+            folders: Vec::new(),
+            recent: Vec::new(),
+            images: images.clone().into(),
+            error: None,
+        });
+        let mut session = Session::new(Viewing::default());
+        session.page = Page::Library;
+        let thumbs = HashMap::new();
+        let ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&ctx);
+        theme::install(&ctx, Accent::from_rgb([0x00, 0x78, 0xd4]));
+        let mut wanted = Vec::new();
+        for step in 0..30 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1440.0, 900.0))),
+                time: Some(f64::from(step) * 0.1),
+                ..egui::RawInput::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let mut frame = Frame::test(&mut session, &mut library, &thumbs);
+                crate::views::show(ui, &mut frame);
+                wanted = std::mem::take(&mut frame.thumbs_wanted);
+            });
+            output.textures_delta.clear();
+        }
+        let places: Vec<usize> = wanted.iter().filter_map(at).collect();
+        // Six rows of five on screen, the focus among them, then a row
+        // below or above in turn.
+        let on_screen: Vec<usize> = (places[0]..places[0] + 30).collect();
+        assert_eq!(places[..30], on_screen);
+        assert!(on_screen.contains(&250), "{places:?}");
+        let mut next = places[30..40].to_vec();
+        next.sort();
+        let beside = (places[0] - 5..places[0]).chain(places[0] + 30..places[0] + 35);
+        assert_eq!(next, beside.collect::<Vec<_>>());
+    }
+
+    /// Flung past, tiles show no spinner and thumbnails not made yet are
+    /// left for later. Once the scrolling stops they are wanted, and tiles
+    /// still without one after a moment show the spinner.
+    #[test]
+    fn scrolling_fast_holds_thumbnails_and_spinners() {
+        use std::collections::HashMap;
+
+        use theia_core::color::Viewing;
+
+        use crate::library::{Library, Listing};
+        use crate::session::{Page, Session};
+
+        let folder = PathBuf::from("captures");
+        let images: Vec<ImageFile> = (0..2000)
+            .map(|index| ImageFile {
+                path: folder.join(format!("{index}.png")),
+                size: 0,
+                modified: 0,
+            })
+            .collect();
+        let mut library = Library {
+            opened: vec![folder.clone()],
+            place: Place::Folder(folder),
+            ..Library::default()
+        };
+        library.listing = Some(Listing {
+            place: library.place.clone(),
+            folders: Vec::new(),
+            recent: Vec::new(),
+            images: images.into(),
+            error: None,
+        });
+        let mut session = Session::new(Viewing::default());
+        session.page = Page::Library;
+        let thumbs = HashMap::new();
+        let ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&ctx);
+        theme::install(&ctx, Accent::from_rgb([0x00, 0x78, 0xd4]));
+        let mut time = 0.0;
+        // Frames of 1/64 s, each scrolling by `points`: whether they were
+        // scrolled fast in the last, and its spinners.
+        let mut run = |frames: usize, points: f32| {
+            let mut last = (false, 0);
+            for _ in 0..frames {
+                time += 1.0 / 64.0;
+                let mut events = vec![egui::Event::PointerMoved(pos2(700.0, 500.0))];
+                if points != 0.0 {
+                    events.push(egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: vec2(0.0, -points),
+                        phase: egui::TouchPhase::Move,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1440.0, 900.0))),
+                    time: Some(time),
+                    events,
+                    ..egui::RawInput::default()
+                };
+                let mut fast = false;
+                let mut output = ctx.run_ui(input, |ui| {
+                    let mut frame = Frame::test(&mut session, &mut library, &thumbs);
+                    crate::views::show(ui, &mut frame);
+                    fast = frame.scrolled_fast;
+                    assert!(!frame.thumbs_wanted.is_empty());
+                });
+                output.textures_delta.clear();
+                let spinner = |shape: &egui::Shape| {
+                    let mark = egui::epaint::ColorMode::Solid(tone::MARK);
+                    matches!(shape, egui::Shape::Path(path) if path.stroke.color == mark)
+                };
+                let shapes = output.shapes.iter();
+                last = (
+                    fast,
+                    shapes.filter(|clipped| spinner(&clipped.shape)).count(),
+                );
+            }
+            last
+        };
+        assert_eq!(run(10, 0.0), (false, 0), "too soon for spinners");
+        let (fast, spinners) = run(20, 0.0);
+        assert!(!fast && spinners >= 15, "{spinners} spinners");
+        // Slowly: those still on screen keep theirs.
+        let (fast, spinners) = run(30, 2.0);
+        assert!(!fast && spinners >= 15, "{spinners} spinners");
+        assert_eq!(run(30, 100.0), (true, 0), "flung past");
+        // It stops, and the wait begins again.
+        assert_eq!(run(25, 0.0), (false, 0));
+        let (fast, spinners) = run(25, 0.0);
+        assert!(!fast && spinners >= 15, "{spinners} spinners");
+    }
+
     #[test]
     fn each_size_step_is_a_column_count() {
         // A 1440 px window's grid: 8 columns of the narrowest tiles to 2 of
@@ -2674,7 +2899,7 @@ mod tests {
                 place: library.place.clone(),
                 folders: Vec::new(),
                 recent: Vec::new(),
-                images: images.clone(),
+                images: images.clone().into(),
                 error: None,
             });
             let mut session = Session::new(Viewing::default());
@@ -2723,6 +2948,61 @@ mod tests {
         }
     }
 
+    /// The HDR filter leaves out images not read yet, so while Theia reads
+    /// them an empty page doesn't claim there are none.
+    #[test]
+    fn an_hdr_filter_still_reading_says_so() {
+        use std::collections::HashMap;
+
+        use theia_core::color::Viewing;
+
+        use crate::library::{Library, Listing};
+        use crate::session::{Page, Session};
+
+        let folder = PathBuf::from("captures");
+        let mut library = Library {
+            opened: vec![folder.clone()],
+            place: Place::Folder(folder.clone()),
+            kind: Kind::Hdr,
+            ..Library::default()
+        };
+        library.listing = Some(Listing {
+            place: library.place.clone(),
+            folders: Vec::new(),
+            recent: Vec::new(),
+            images: vec![ImageFile {
+                path: folder.join("shot.png"),
+                size: 0,
+                modified: 0,
+            }]
+            .into(),
+            error: None,
+        });
+        let mut session = Session::new(Viewing::default());
+        session.page = Page::Library;
+        let thumbs = HashMap::new();
+        let ctx = egui::Context::default();
+        egui_extras::install_image_loaders(&ctx);
+        theme::install(&ctx, Accent::from_rgb([0x00, 0x78, 0xd4]));
+        let mut says = |making: Option<[usize; 2]>, title: &str| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1440.0, 900.0))),
+                ..egui::RawInput::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let mut frame = Frame::test(&mut session, &mut library, &thumbs);
+                frame.making = making;
+                crate::views::show(ui, &mut frame);
+            });
+            output.textures_delta.clear();
+            output.shapes.iter().any(|clipped| {
+                matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.text() == title)
+            })
+        };
+        assert!(says(Some([0, 1]), "No HDR images yet"));
+        assert!(says(None, "No HDR images"));
+    }
+
     /// Compare in the library pairs the one marked image with the focused
     /// one, not with the image view's.
     #[test]
@@ -2755,7 +3035,8 @@ mod tests {
                     size: 0,
                     modified: 0,
                 })
-                .collect(),
+                .collect::<Vec<_>>()
+                .into(),
             error: None,
         });
         let mut session = Session::new(Viewing::default());
@@ -2808,13 +3089,15 @@ mod tests {
         let tiles = Tiles {
             recent: Vec::new(),
             folders: folders("f", 3),
-            images: (0..7)
-                .map(|index| ImageFile {
-                    path: PathBuf::from(format!("i{index}.png")),
-                    size: 0,
-                    modified: 0,
-                })
-                .collect(),
+            images: Rc::new(ImageTiles::new(
+                (0..7)
+                    .map(|index| ImageFile {
+                        path: PathBuf::from(format!("i{index}.png")),
+                        size: 0,
+                        modified: 0,
+                    })
+                    .collect(),
+            )),
             all_images: 7,
         };
         // Five columns: folders 0 to 2, then images 3 to 7 and 8 to 9.
@@ -2829,7 +3112,7 @@ mod tests {
         let home = Tiles {
             recent: folders("r", 3),
             folders: folders("f", 7),
-            images: Vec::new(),
+            images: Rc::default(),
             all_images: 0,
         };
         assert_eq!(

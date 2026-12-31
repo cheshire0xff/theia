@@ -236,8 +236,13 @@ Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
   versions, the way last stepped first, then thumbnails: with their
   pixels for the tiles and previews on screen or near it, then only the
   facts (size and peak) of the rest of the folder, for its HDR count and
-  filter. A new
-  request replaces its queue, and a decoder panic becomes that file's error.
+  filter. In a folder of more than 1,000 images that last part waits until
+  the HDR or SDR filter is picked (since 2026-12-31), so opening it neither
+  reads for minutes nor fills the thumbnail cache. The tiles on screen come
+  first, then those nearest to it. While the grid is scrolled by more than
+  a screen a second, its thumbnails are only read from the cache: one made
+  then would be off the screen again. A new request replaces its queue, and
+  a decoder panic becomes that file's error.
   Results return to the UI thread through a channel, and the UI thread
   uploads textures.
 * **Watcher thread.** It reads the library's place when it changes, then
@@ -300,6 +305,16 @@ Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
   map completes, when the folder changes on disk, and during animations
   only.
   The viewer does not redraw every frame.
+* **A big folder costs a frame no more than a small one.** At 240 Hz a
+  frame has about 4 ms, and sorting 28,500 images took 58. So the library
+  keeps its tiles, sorted and filtered, and its HDR count between frames
+  (`Kept` in `library.rs`), and works them out again only when the listing,
+  the sort, a filter or what is known of the images changes. The grid
+  finds the tiles near the screen without going through the rest. What is
+  left to read of the folder is handed to the workers once, and followed
+  thumbnail by thumbnail (`ReadAhead`). While a filter reads a big folder,
+  the tiles take in what was read twice a second. Nothing drawn each frame
+  may go through every image of the folder.
 * **Layouts settle.** A frame's layout must not change what it lays out.
   Something whose height shrinks with its width, such as the library's 16:9
   tiles, takes its width from outside its scroll area, leaving the scroll

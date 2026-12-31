@@ -30,7 +30,7 @@ use theia_core::color::Output;
 use crate::accepts::Kind;
 use crate::difference::{Couple, Maps};
 use crate::launch::Launch;
-use crate::library::Library;
+use crate::library::{Known, Library};
 use crate::loader::LoadedImage;
 use crate::runs::RunView;
 use crate::session::{Page, Session};
@@ -126,10 +126,13 @@ pub struct Frame<'a> {
     pub library: &'a mut Library,
     /// The thumbnails known, by path.
     pub thumbs: &'a HashMap<PathBuf, Thumb>,
+    /// Goes up when what is known of the images' brightness changes.
+    pub thumbs_version: u64,
     /// Go to folder's covers in SDR, by path: its list floats over the
     /// library, where thumbnails drawn beneath the UI can't show.
     pub covers: &'a HashMap<PathBuf, egui::TextureHandle>,
-    /// Thumbnails made of those the place needs: done and in all, while
+    /// Thumbnails made of those the place needs, or in a big folder those
+    /// near the screen: done and in all, while
     /// some are still being made.
     pub making: Option<[usize; 2]>,
     pub current: Current<'a>,
@@ -164,6 +167,8 @@ pub struct Frame<'a> {
     pub thumb_draws: Vec<ThumbDraw>,
     /// Thumbnails they want soon: those on screen or near it.
     pub thumbs_wanted: Vec<PathBuf>,
+    /// Whether they are scrolled past too fast to make those not made yet.
+    pub scrolled_fast: bool,
     /// The covers Go to folder shows this frame, made or not.
     pub covers_shown: Vec<PathBuf>,
     /// The tools file as last read (step 8).
@@ -182,6 +187,24 @@ pub struct Frame<'a> {
 }
 
 impl Frame<'_> {
+    /// Whether an image is brighter than SDR white somewhere, once known.
+    pub fn is_hdr(&self, path: &Path) -> Option<bool> {
+        match self.thumbs.get(path)? {
+            Thumb::Ready { facts, .. } => {
+                Some(facts.brighter_than_sdr_white(self.session.viewing.sdr_white_nits))
+            }
+            Thumb::Failed(_) => None,
+        }
+    }
+
+    /// What [`Self::is_hdr`]'s answers depend on.
+    pub fn known(&self) -> Known {
+        Known {
+            version: self.thumbs_version,
+            sdr_white_nits: self.session.viewing.sdr_white_nits,
+        }
+    }
+
     /// What the image at `path` is, as far as Theia knows it.
     pub fn kind_of(&self, path: &Path) -> Kind {
         let image = match self.current {
@@ -232,6 +255,15 @@ pub enum Action {
     DismissRecycled,
 }
 
+/// A version of the thumbnails no other frame has, for tests, which change
+/// them between frames.
+#[cfg(test)]
+pub fn new_version() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 #[cfg(test)]
 impl<'a> Frame<'a> {
     /// A frame for tests: nothing loaded, HDR output, nothing focused.
@@ -244,6 +276,7 @@ impl<'a> Frame<'a> {
             session,
             library,
             thumbs,
+            thumbs_version: new_version(),
             covers: Box::leak(Box::default()),
             making: None,
             current: Current::None,
@@ -263,6 +296,7 @@ impl<'a> Frame<'a> {
             maps: Box::leak(Box::default()),
             thumb_draws: Vec::new(),
             thumbs_wanted: Vec::new(),
+            scrolled_fast: false,
             covers_shown: Vec::new(),
             tools: Box::leak(Box::default()),
             runs: &[],

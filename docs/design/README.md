@@ -519,7 +519,11 @@ Redesigned and approved on 2026-12-04.
 - **Top bar, on the right:**
   - "Making thumbnails · 9 of 312" with a progress bar, while thumbnails
     are being made, "9 of 312" in the narrowest window;
-  - the count ("312 images · 268 HDR", "5 folders");
+  - the count ("312 images · 268 HDR", "5 folders"). A folder of more than
+    1,000 images shows no HDR count: only the thumbnails on screen or near
+    it are made, and "Making thumbnails" counts only those (approved on
+    2026-12-31). Each row scrolled to starts that count again, so there the
+    bar waits until the scrolling has stopped for 0.3 seconds;
   - the sort, a flat drop-down: Name A–Z, Name Z–A, Newest first, Oldest
     first. In a folder of folders, the newest first is the game captured
     last.
@@ -534,7 +538,9 @@ Redesigned and approved on 2026-12-04.
   - **Filter by name,** with a funnel icon, so it doesn't look like Go to
     folder, and ✕ to clear it (Esc).
   - **All, HDR or SDR:** HDR keeps images brighter than SDR white
-    somewhere.
+    somewhere. In a folder of more than 1,000 images, picking HDR or SDR
+    reads the rest of it, with the progress bar. Until the first is found,
+    the page says "No HDR images yet".
   - **The Names switch,** off by default.
   - **Thumbnail size:** a slider with a step for each column count the
     window fits, from tiles of at least 160 px to as few columns as fit
@@ -597,9 +603,13 @@ Redesigned and approved on 2026-12-04.
   view's ⋯ menu (both added on 2026-12-06). It has names only, so the
   tooltip of a greyed tool says why it is greyed (since 2026-12-28; see
   Tools That Take Only Some Images below).
-- **Thumbnails being made** show a spinner and fade in when ready. A file
-  that can't be read gets a tile saying why, such as "Can't read this file:
-  it ends early".
+- **Thumbnails being made** show a spinner and fade in when ready. The
+  spinner waits 0.3 seconds, so tiles scrolled past don't flash (asked for
+  on 2026-12-31). A file that can't be read gets a tile saying why, such as
+  "Can't read this file: it ends early".
+- **Scrolling fast,** by more than a screen a second, shows only the
+  thumbnails made before. The others stay plain, without a spinner, and are
+  made once the scrolling slows down (asked for on 2026-12-31).
 - **No matches:** "No names contain “forza”", a note that the filter looks
   at this folder only, Clear the filter, and Find folders named “forza”,
   which opens Go to folder with the name typed in.

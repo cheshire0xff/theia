@@ -866,7 +866,9 @@ impl Strip {
                 let icon = Rect::from_center_size(preview.rect.center(), Vec2::splat(16.0));
                 match thumb {
                     Some(Thumb::Failed(_)) => Icon::Warning.paint(&above, icon, tone::ERROR),
-                    _ if self.words() > 0.0 => {
+                    _ if self.words() > 0.0
+                        && widgets::still_loading(ui.ctx(), Id::new(("preview", path))) =>
+                    {
                         Spinner::new().color(tone::MARK).paint_at(&above, icon);
                     }
                     _ => {}

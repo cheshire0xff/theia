@@ -1,11 +1,14 @@
 //! The design's controls, painted in code as egui widgets.
 
+use std::time::Duration;
+
 use egui::{
-    Align2, Color32, CornerRadius, CursorIcon, EventFilter, FontId, Galley, Key, Pos2, Rect,
-    Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, EventFilter, FontId, Galley, Id, IdMap, Key, Pos2,
+    Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
 use crate::icons::Icon;
+use crate::library::LOADING_SHOWS_AFTER;
 use crate::theme::{self, Accent, tone};
 
 /// The 2 px accent ring around a control with keyboard focus. egui moves
@@ -40,6 +43,40 @@ pub fn scroll<R>(ui: &mut Ui, area: egui::ScrollArea, add: impl FnOnce(&mut Ui) 
         .inner
     })
     .inner
+}
+
+/// What is loading on screen, and since when.
+#[derive(Clone, Default)]
+struct Loading {
+    frame: u64,
+    before: IdMap<f64>,
+    now: IdMap<f64>,
+}
+
+/// Whether what `id` names has been loading for long enough to show a
+/// spinner: a wait of [`LOADING_SHOWS_AFTER`], so one doesn't flash on
+/// everything scrolled past. Asked in each frame while it loads on screen;
+/// after a frame without, the wait starts again.
+pub fn still_loading(ctx: &egui::Context, id: Id) -> bool {
+    let frame = ctx.cumulative_frame_nr();
+    let time = ctx.input(|input| input.time);
+    let since = ctx.data_mut(|data| {
+        let loading = data.get_temp_mut_or_default::<Loading>(Id::new("still loading"));
+        if loading.frame != frame {
+            let last = std::mem::take(&mut loading.now);
+            let follows = loading.frame + 1 == frame;
+            loading.before = if follows { last } else { IdMap::default() };
+            loading.frame = frame;
+        }
+        let since = loading.before.get(&id).copied().unwrap_or(time);
+        loading.now.insert(id, since);
+        since
+    });
+    let left = LOADING_SHOWS_AFTER.as_secs_f64() - (time - since);
+    if left > 0.0 {
+        ctx.request_repaint_after(Duration::from_secs_f64(left));
+    }
+    left <= 0.0
 }
 
 /// The width `text` takes on one line.

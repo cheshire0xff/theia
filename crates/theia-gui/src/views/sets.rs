@@ -368,7 +368,7 @@ mod tests {
             place,
             folders: Vec::new(),
             recent: Vec::new(),
-            images: images.collect(),
+            images: images.collect::<Vec<_>>().into(),
             error: None,
         });
         window.session.page = Page::Library;

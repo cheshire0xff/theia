@@ -248,6 +248,29 @@ impl Cache {
         Ok(removed)
     }
 
+    /// The thumbnail of `source` when nothing has to be decoded for it:
+    /// from the cache when it is current, or the error of a file that isn't
+    /// there.
+    pub fn kept(&self, source: &Path, with_pixels: bool) -> Option<Made> {
+        self.look_up(source, with_pixels).ok()
+    }
+
+    /// [`Self::kept`], or the version of the file to make it of.
+    fn look_up(&self, source: &Path, with_pixels: bool) -> Result<Made, Stamp> {
+        let (entry, stamp) = match Stamp::of(source) {
+            Ok(stamp) => {
+                let entry = self.read(source, stamp, with_pixels).ok_or(stamp)?;
+                (entry, Some(stamp))
+            }
+            Err(error) => (Entry::Failed(error.to_string()), None),
+        };
+        Ok(Made {
+            entry,
+            stamp,
+            fresh: false,
+        })
+    }
+
     /// The thumbnail of `source`: from the cache when it is current,
     /// otherwise decoded, made and stored. `decode` reads the image.
     /// Returns the entry, the version of the file it is of, and whether it
@@ -258,23 +281,10 @@ impl Cache {
         with_pixels: bool,
         decode: impl FnOnce(&Path) -> Result<Arc<DecodedImage>, String>,
     ) -> Made {
-        let stamp = match Stamp::of(source) {
-            Ok(stamp) => stamp,
-            Err(error) => {
-                return Made {
-                    entry: Entry::Failed(error.to_string()),
-                    stamp: None,
-                    fresh: false,
-                };
-            }
+        let stamp = match self.look_up(source, with_pixels) {
+            Ok(made) => return made,
+            Err(stamp) => stamp,
         };
-        if let Some(entry) = self.read(source, stamp, with_pixels) {
-            return Made {
-                entry,
-                stamp: Some(stamp),
-                fresh: false,
-            };
-        }
         let entry = match decode(source) {
             Ok(image) => {
                 let thumbnail = make_thumbnail(&image, &image.color, THUMBNAIL_MAX);

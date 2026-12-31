@@ -1910,7 +1910,8 @@ mod tests {
                 path: input.clone(),
                 size: 0,
                 modified: 0,
-            }],
+            }]
+            .into(),
             error: None,
         });
         let mut session = crate::session::Session::new(theia_core::color::Viewing::default());

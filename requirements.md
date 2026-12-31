@@ -431,6 +431,11 @@ Opened since:
 * **Links are followed in the library, not everywhere (FR-4.1,
   2026-12-31).** Go to folder doesn't look inside linked folders, and a
   `theia-cli` batch over a folder skips linked images.
+* **A link can come back from the Trash as a copy (FR-4.1, 2026-12-31).**
+  On Linux, a link on a drive whose top folder can't be written to, and
+  which has no Trash of its own, goes to the home Trash as a copy of its
+  image. Put back then restores the copy, not the link. The image the link
+  led to isn't touched.
 * **Folders with the same name share a temporary folder (FR-7.6).**
   Theia's temporary folder sorts files by the name of the image's
   folder alone, so two folders with the same name, such as two games'
@@ -440,3 +445,13 @@ Opened since:
   image. Captures named by date and time rarely meet this. A short hash
   of the folder's whole path in the name would end it, at the cost of a
   longer path in the dialog.
+* **The HDR and SDR filters move the page in a big folder (2026-12-31).**
+  In a folder of more than 1,000 images, picking one makes the thumbnail
+  of every image, as only that tells how bright an image is. The images
+  join the page as they are read, each in its sorted place, so those on
+  screen are pushed down and the scroll bar moves until the folder is
+  read. The start of a file may be enough to tell that an image is SDR,
+  which would spare most thumbnails; that isn't tried, nor is how long
+  28,500 files would take. Holding the images on screen in place as the
+  page grows would end the jumping alone. Left as it is by the user's
+  choice.

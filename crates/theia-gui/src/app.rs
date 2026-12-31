@@ -32,7 +32,7 @@ use crate::front;
 use crate::gpu::{self, FrameDraw, Gpu};
 use crate::indexer::Indexer;
 use crate::instance::{Inbox, Instance, Request};
-use crate::library::{Library, Place};
+use crate::library::{Known, Library, Near, Place, ReadAhead};
 use crate::loader::{Analyzer, Loader, Measured, ThumbJob, Thumbed};
 use crate::recycle::{Done, Recycle};
 use crate::remembered::{self, Remembered};
@@ -182,12 +182,29 @@ struct Running {
     covers_white: f32,
     /// The thumbnails known, as the views see them.
     thumbs: HashMap<PathBuf, Thumb>,
+    /// Goes up whenever an image's facts change or a listing comes, so what
+    /// is worked out from all of them can be kept.
+    thumbs_version: u64,
+    /// The version the views go by, behind that one while a big folder is
+    /// read ([`ReadAhead::version`]).
+    known_version: u64,
     /// The version of each file its thumbnail is of.
     thumb_stamps: HashMap<PathBuf, Stamp>,
     thumb_textures: HashMap<PathBuf, ThumbTexture>,
     /// What the loader was last asked for, so it is asked again only when
     /// that changes.
     thumbs_requested: Vec<ThumbJob>,
+    /// The thumbnails the library's grid had on or near the screen in the
+    /// last frame.
+    thumbs_near: Near,
+    /// Whether the grid was scrolled too fast in the last frame to make
+    /// thumbnails for it: only those in the cache are read.
+    thumbs_held: bool,
+    /// Those the cache turned out not to have since, not asked for again
+    /// until the scrolling slows down.
+    thumbs_unmade: HashSet<PathBuf>,
+    /// What is left to read of the library's place.
+    ahead: ReadAhead,
     /// Frames drawn, for the thumbnails' last use.
     frames: u64,
     /// Whether a frame has reached the screen yet, logged once to time the
@@ -375,9 +392,15 @@ impl ApplicationHandler<AppEvent> for App {
             covers_wanted: HashSet::new(),
             covers_white: sdr_white_nits,
             thumbs: HashMap::new(),
+            thumbs_version: 0,
+            known_version: 0,
             thumb_stamps: HashMap::new(),
             thumb_textures: HashMap::new(),
             thumbs_requested: Vec::new(),
+            thumbs_near: Near::default(),
+            thumbs_held: false,
+            thumbs_unmade: HashSet::new(),
+            ahead: ReadAhead::default(),
             frames: 0,
             first_frame_shown: false,
             timings: self.options.timings.then(Timings::default),
@@ -672,7 +695,7 @@ impl Running {
         // one put back from the Recycle Bin.
         let wanted_before = self.session.wanted();
         let mut rewritten = false;
-        for image in &listing.images {
+        for image in listing.images.iter() {
             let changed = match self.thumb_stamps.get(&image.path) {
                 Some(stamp) => (stamp.size, stamp.modified) != (image.size, image.modified),
                 None => matches!(self.thumbs.get(&image.path), Some(Thumb::Failed(_))),
@@ -689,6 +712,7 @@ impl Running {
             Place::Folder(path) if self.session.folder.as_ref() == Some(path)
         );
         self.library.listing = Some(listing);
+        self.thumbs_version += 1;
         if steps_here {
             self.refresh_files();
         }
@@ -724,11 +748,15 @@ impl Running {
     /// order: a new capture joins it, and the current image stays.
     fn refresh_files(&mut self) {
         let white = self.session.viewing.sdr_white_nits;
+        let known = Known {
+            version: self.known_version,
+            sdr_white_nits: white,
+        };
         let thumbs = &self.thumbs;
         let files: Vec<PathBuf> = self
             .library
-            .image_tiles(|path| is_hdr(thumbs, path, white))
-            .into_iter()
+            .image_tiles(known, |path| is_hdr(thumbs, path, white))
+            .iter()
             .map(|image| image.path.clone())
             .collect();
         // An image opened on its own that the library leaves out, such as
@@ -745,6 +773,8 @@ impl Running {
 
     fn forget_thumbnail(&mut self, path: &Path) {
         self.thumbs.remove(path);
+        self.thumbs_version += 1;
+        self.ahead.again();
         self.thumb_stamps.remove(path);
         self.thumb_textures.remove(path);
         self.covers.remove(path);
@@ -758,18 +788,27 @@ impl Running {
             // result thrown away below, or one without the pixels wanted
             // since, would otherwise never be asked for again.
             self.thumbs_requested.clear();
+            let Some(made) = made else {
+                self.thumbs_unmade.insert(path);
+                continue;
+            };
+            self.thumbs_unmade.remove(&path);
             // The file changed while it was being made: make it again.
             let listed = self
                 .library
                 .listing
                 .iter()
-                .flat_map(|listing| &listing.images)
-                .find(|image| image.path == path);
+                .flat_map(|listing| listing.images.iter())
+                // As text: several come each frame while scrolling, and
+                // comparing paths part by part is slower.
+                .find(|image| image.path.as_os_str() == path.as_os_str());
             if let (Some(image), Some(stamp)) = (listed, made.stamp)
                 && (stamp.size, stamp.modified) != (image.size, image.modified)
             {
+                self.ahead.again();
                 continue;
             }
+            self.ahead.read(&path);
             if let Some(stamp) = made.stamp {
                 self.thumb_stamps.insert(path.clone(), stamp);
             }
@@ -807,6 +846,7 @@ impl Running {
                             }
                             Err(error) => {
                                 self.thumbs.insert(path, Thumb::Failed(error.to_string()));
+                                self.thumbs_version += 1;
                                 continue;
                             }
                         }
@@ -818,7 +858,16 @@ impl Running {
                 }
                 Entry::Failed(error) => Thumb::Failed(error),
             };
-            self.thumbs.insert(path, thumb);
+            // Its pixels coming for facts known before change no filter.
+            let facts = |thumb: &Thumb| match thumb {
+                Thumb::Ready { facts, .. } => Some(*facts),
+                Thumb::Failed(_) => None,
+            };
+            let now = facts(&thumb);
+            let before = self.thumbs.insert(path, thumb);
+            if before.is_none_or(|before| facts(&before) != now) {
+                self.thumbs_version += 1;
+            }
         }
         self.trim_thumbnail_textures();
     }
@@ -853,7 +902,8 @@ impl Running {
 
     /// Ask the loader for the covers Go to folder shows and doesn't have
     /// and the thumbnails the library shows or will soon, with their
-    /// pixels, then the facts of the rest of its place.
+    /// pixels, then the facts of the rest of its place, unless it is too
+    /// big to read ahead ([`Library::read_ahead`]).
     fn request_thumbnails(&mut self, wanted: &[PathBuf], covers: &[PathBuf]) {
         for path in wanted {
             if let Some(thumb) = self.thumb_textures.get_mut(path) {
@@ -870,37 +920,39 @@ impl Running {
                 jobs.push(ThumbJob {
                     path: path.clone(),
                     pixels: true,
+                    make: true,
                 });
             }
+        }
+        if !self.thumbs_held {
+            self.thumbs_unmade.clear();
         }
         for path in wanted {
             let ready = matches!(
                 self.thumbs.get(path),
                 Some(Thumb::Failed(_) | Thumb::Ready { drawable: true, .. })
             );
-            if !ready && asked.insert(path) {
+            if !ready && !self.thumbs_unmade.contains(path) && asked.insert(path) {
                 jobs.push(ThumbJob {
                     path: path.clone(),
                     pixels: true,
-                });
-            }
-        }
-        for path in self
-            .library
-            .current_listing()
-            .iter()
-            .flat_map(|listing| place_thumbnails(listing))
-        {
-            if !self.thumbs.contains_key(path) && asked.insert(path) {
-                jobs.push(ThumbJob {
-                    path: path.clone(),
-                    pixels: false,
+                    make: !self.thumbs_held,
                 });
             }
         }
         if jobs != self.thumbs_requested {
             self.loader.request_thumbnails(jobs.clone());
             self.thumbs_requested = jobs;
+        }
+        self.read_ahead();
+    }
+
+    /// Have the loader read what the library's place needs beyond the
+    /// screen ([`Library::read_ahead`]), when that has changed.
+    fn read_ahead(&mut self) {
+        let known = |path: &Path| self.thumbs.contains_key(path);
+        if let Some(missing) = self.ahead.follow(&self.library, known) {
+            self.loader.read_ahead(missing);
         }
     }
 
@@ -938,16 +990,34 @@ impl Running {
         }
     }
 
-    /// Thumbnails done and needed for the library's place, while some are
-    /// still being made.
-    fn making(&self) -> Option<[usize; 2]> {
-        let listing = self.library.current_listing()?;
-        let needed: Vec<&PathBuf> = place_thumbnails(listing).collect();
-        let done = needed
-            .iter()
-            .filter(|path| self.thumbs.contains_key(**path))
-            .count();
-        (done < needed.len()).then_some([done, needed.len()])
+    /// Thumbnails done and needed, while some are still being made
+    /// ([`ReadAhead::progress`], [`Library::making`]). In a big folder it
+    /// waits for the scrolling to stop ([`Near`]).
+    fn making(&self, now: Instant) -> Option<[usize; 2]> {
+        if self.library.reads_whole() {
+            return self.ahead.progress();
+        }
+        if !self.thumbs_near.shows(now) {
+            return None;
+        }
+        self.missing_near()
+    }
+
+    /// Thumbnails done and in all of those a big folder needs, while some
+    /// are missing.
+    fn missing_near(&self) -> Option<[usize; 2]> {
+        let known = |path: &Path| self.thumbs.contains_key(path);
+        self.library.making(&self.thumbs_near.paths, known)
+    }
+
+    /// Follow the thumbnails near the screen, and draw a frame when the
+    /// progress bar is due: nothing else may ask for one.
+    fn follow_near(&mut self, near: Vec<PathBuf>) {
+        self.thumbs_near.follow(near);
+        let missing = !self.library.reads_whole() && self.missing_near().is_some();
+        if let Some(at) = self.thumbs_near.wait(missing, Instant::now()) {
+            self.repaint_at = Some(self.repaint_at.map_or(at, |earlier| earlier.min(at)));
+        }
     }
 
     /// Keep the library between runs. Not while dragging, such as the size
@@ -1153,9 +1223,11 @@ impl Running {
         let output = self.output();
         let ui_white_nits = self.ui_white_nits();
         let peak_nits = self.peak_nits();
+        self.read_ahead();
+        self.known_version = self.ahead.version(self.thumbs_version, started);
+        let making = self.making(started);
         let (current, stats) = draw::current(&self.session, &self.images);
         let compared = draw::compared(&self.session, &self.images);
-        let making = self.making();
         let runs = self.runs.views();
         let recycled = self.recycle.notice().cloned();
         self.about.surface = self.gpu.surface();
@@ -1173,6 +1245,7 @@ impl Running {
             session: &mut self.session,
             library: &mut self.library,
             thumbs: &self.thumbs,
+            thumbs_version: self.known_version,
             covers: &self.covers,
             making,
             current,
@@ -1199,6 +1272,7 @@ impl Running {
             maps: &self.mapper.maps,
             thumb_draws: Vec::new(),
             thumbs_wanted: Vec::new(),
+            scrolled_fast: false,
             covers_shown: Vec::new(),
         };
         let mut full_output = self.egui.run_ui(raw_input, |ui| views::show(ui, &mut view));
@@ -1213,6 +1287,7 @@ impl Running {
         let thumb_draws = std::mem::take(&mut view.thumb_draws);
         let thumbs_wanted = std::mem::take(&mut view.thumbs_wanted);
         let covers_shown = std::mem::take(&mut view.covers_shown);
+        self.thumbs_held = view.scrolled_fast;
         drop(view);
 
         self.egui_state.handle_platform_output(
@@ -1244,6 +1319,11 @@ impl Running {
         }
         self.keep_covers(&covers_shown);
         self.request_thumbnails(&thumbs_wanted, &covers_shown);
+        self.follow_near(if self.session.page == Page::Library {
+            thumbs_wanted
+        } else {
+            Vec::new()
+        });
         self.save_library();
 
         let ui = started.elapsed();
@@ -1626,16 +1706,6 @@ fn trim_in_background(cache: Arc<Cache>) {
     if let Err(error) = spawned {
         warn!(%error, "the cache trimming thread did not start");
     }
-}
-
-/// The thumbnails a place needs: its images', then its folders' covers.
-fn place_thumbnails(listing: &crate::library::Listing) -> impl Iterator<Item = &PathBuf> {
-    listing.images.iter().map(|image| &image.path).chain(
-        listing
-            .folders
-            .iter()
-            .filter_map(|folder| folder.cover.as_ref()),
-    )
 }
 
 /// Whether an image is brighter than SDR white somewhere, once known.
