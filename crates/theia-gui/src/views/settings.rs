@@ -20,6 +20,7 @@ use crate::about::{self, Mark, Row, Shown};
 use crate::accepts::{self, Kind};
 use crate::folder;
 use crate::icons::Icon;
+use crate::own_settings::{DEFAULT_LIMIT, Limit};
 use crate::remembered::{self, Remembered};
 use crate::session::SettingsTab;
 use crate::theme::{self, Accent, tone};
@@ -234,12 +235,15 @@ fn about_page(ui: &mut Ui, frame: &mut Frame<'_>, full: f32) {
                 for row in &section.rows {
                     let copied = copied == Some(row.name);
                     match (about_row(ui, accent, row, copied, width), &row.folder) {
-                        (Some(Folder::Open), Some(folder)) => {
+                        (Some(Asked::Open), Some(folder)) => {
                             frame.actions.push(Action::OpenFolder(folder.clone()));
                         }
-                        (Some(Folder::Copy), Some(folder)) => {
+                        (Some(Asked::Copy), Some(folder)) => {
                             ui.ctx().copy_text(folder.display().to_string());
                             frame.session.about_copied = Some(row.name);
+                        }
+                        (Some(Asked::Limit(gb)), _) => {
+                            frame.actions.push(Action::SetThumbnailLimit(gb));
                         }
                         _ => {}
                     }
@@ -290,15 +294,143 @@ fn section_heading(
 
 /// What a folder's row was asked to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Folder {
+enum Asked {
     Open,
     Copy,
+    /// Keep up to this many GB of thumbnails.
+    Limit(u64),
+}
+
+/// The thumbnails' limits to choose from, in GB.
+const LIMITS: [u64; 4] = [1, 5, 10, 20];
+
+/// The thumbnails' limit as About's row shows it (since 2027-01-02): "Keep
+/// up to", a button for each limit, about how many images the chosen one
+/// holds, and under them a mistake in settings.toml. Laid out before the
+/// row, whose height it sets; the places are from its top left.
+struct LimitChoice {
+    label: std::sync::Arc<egui::Galley>,
+    /// Each limit in GB, and its button.
+    buttons: Vec<(u64, Rect)>,
+    chosen: Option<u64>,
+    holds: Option<(egui::Pos2, std::sync::Arc<egui::Galley>)>,
+    problem: Option<(f32, std::sync::Arc<egui::Galley>)>,
+    height: f32,
+}
+
+impl LimitChoice {
+    const BUTTON: f32 = 30.0;
+    /// Under the note, and between the label, the buttons and the count.
+    const TOP: f32 = 8.0;
+    const GAP: f32 = 12.0;
+    /// The warning icon and the space after it.
+    const ICON: f32 = 14.0 + 8.0;
+
+    fn new(ui: &Ui, limit: &Limit, width: f32) -> Self {
+        let chosen = limit.as_ref().ok().copied();
+        // One typed in settings.toml gets a button of its own, in its place.
+        let mut limits = LIMITS.to_vec();
+        limits.extend(chosen.filter(|gb| !LIMITS.contains(gb)));
+        limits.sort_unstable();
+        let text = |text: String, size, color, width| {
+            ui.painter().layout(text, theme::text(size), color, width)
+        };
+        let label = text("Keep up to".to_owned(), theme::BODY, tone::TEXT, width);
+        let widths: Vec<f32> = limits
+            .iter()
+            .map(|gb| widgets::segment_width(ui, &format!("{gb} GB"), chosen == Some(*gb)))
+            .collect();
+        let group = widths.iter().sum::<f32>() + widgets::SEGMENT_GAP * (widths.len() - 1) as f32;
+        let (mut x, mut y) = (label.size().x + Self::GAP, Self::TOP);
+        let line = Self::BUTTON + widgets::SEGMENT_GAP;
+        // In a narrow window the buttons go under the label, together.
+        if x + group > width {
+            (x, y) = (0.0, y + line);
+        }
+        let mut buttons = Vec::new();
+        for (gb, button) in limits.into_iter().zip(widths) {
+            if x > 0.0 && x + button > width {
+                (x, y) = (0.0, y + line);
+            }
+            let size = vec2(button, Self::BUTTON);
+            buttons.push((gb, Rect::from_min_size(pos2(x, y), size)));
+            x += button + widgets::SEGMENT_GAP;
+        }
+        x += Self::GAP - widgets::SEGMENT_GAP;
+        let holds = chosen.map(|gb| {
+            // A thumbnail takes about 280 KB.
+            let thousands = (gb as f32 * 3.7).round() * 1000.0;
+            let holds = text(
+                format!("About {} images", super::library::thousands(thousands)),
+                theme::SMALL,
+                tone::MUTED,
+                width,
+            );
+            if x + holds.size().x > width {
+                (x, y) = (0.0, y + line);
+            }
+            (pos2(x, y + (Self::BUTTON - holds.size().y) / 2.0), holds)
+        });
+        let mut height = y + Self::BUTTON;
+        let problem = limit.as_ref().err().map(|problem| {
+            let problem = text(
+                format!("{problem} Fix it there, or choose one here."),
+                theme::SMALL,
+                tone::WARN,
+                width - Self::ICON,
+            );
+            let top = height + 6.0;
+            height = top + problem.size().y;
+            (top, problem)
+        });
+        Self {
+            label,
+            buttons,
+            chosen,
+            holds,
+            problem,
+            height,
+        }
+    }
+
+    /// Draw it with its top left at `at`. Returns the limit clicked.
+    fn show(self, ui: &Ui, accent: Accent, at: egui::Pos2) -> Option<u64> {
+        let at = at.to_vec2();
+        let label_y = Self::TOP + (Self::BUTTON - self.label.size().y) / 2.0;
+        ui.painter()
+            .galley(pos2(0.0, label_y) + at, self.label, tone::TEXT);
+        let mut clicked = None;
+        for (gb, rect) in self.buttons {
+            let id = ui.id().with(("thumbnail limit", gb));
+            let response = ui.interact(rect.translate(at), id, Sense::click());
+            let on = self.chosen == Some(gb);
+            widgets::paint_segment(ui, accent, &response, &format!("{gb} GB"), on, true);
+            let hint = if gb == DEFAULT_LIMIT {
+                "What Theia starts with".to_owned()
+            } else {
+                format!("Let thumbnails take up to {gb} GB of disk space")
+            };
+            if response.on_hover_text(hint).clicked() && !on {
+                clicked = Some(gb);
+            }
+        }
+        if let Some((place, holds)) = self.holds {
+            ui.painter().galley(place + at, holds, tone::MUTED);
+        }
+        if let Some((top, problem)) = self.problem {
+            let icon = Rect::from_center_size(pos2(7.0, top + 9.0) + at, Vec2::splat(14.0));
+            Icon::Warning.paint(ui, icon, tone::WARN);
+            ui.painter()
+                .galley(pos2(Self::ICON, top) + at, problem, tone::WARN);
+        }
+        clicked
+    }
 }
 
 /// One of About's rows: the name in semibold, then the value over its
 /// note, both wrapped, and for a folder Open folder and Copy path at its
-/// right. Returns which of those was clicked.
-fn about_row(ui: &mut Ui, accent: Accent, row: &Row, copied: bool, width: f32) -> Option<Folder> {
+/// right; the thumbnails' limit goes under the note. Returns which of those was clicked.
+fn about_row(ui: &mut Ui, accent: Accent, row: &Row, copied: bool, width: f32) -> Option<Asked> {
     const PAD: f32 = 12.0;
     let body = theme::text(theme::BODY);
     let copy_label = if copied { "Copied" } else { "Copy path" };
@@ -337,7 +469,12 @@ fn about_row(ui: &mut Ui, accent: Accent, row: &Row, copied: bool, width: f32) -
         value_width,
     );
     let value_height = value.size().y.max(20.0);
-    let block = value_height + 2.0 + note.size().y;
+    let text_height = value_height + 2.0 + note.size().y;
+    let limit = row
+        .limit
+        .as_ref()
+        .map(|limit| LimitChoice::new(ui, limit, value_width));
+    let block = text_height + limit.as_ref().map_or(0.0, |limit| limit.height);
     let height = (block + 16.0).max(52.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let name = truncated(
@@ -376,6 +513,10 @@ fn about_row(ui: &mut Ui, accent: Accent, row: &Row, copied: bool, width: f32) -
         .galley(pos2(left + mark_width, value_top), value, color);
     ui.painter()
         .galley(pos2(left, top + value_height + 2.0), note, tone::MUTED);
+    let chosen = limit.and_then(|limit| limit.show(ui, accent, pos2(left, top + text_height)));
+    if let Some(gb) = chosen {
+        return Some(Asked::Limit(gb));
+    }
     let (open_width, copy_width) = buttons?;
     let folder = row.folder.as_ref()?;
     let y = rect.center().y - 17.0;
@@ -414,9 +555,9 @@ fn about_row(ui: &mut Ui, accent: Accent, row: &Row, copied: bool, width: f32) -
     .on_hover_text(format!("Copy {}", folder.display()))
     .clicked();
     if opened {
-        Some(Folder::Open)
+        Some(Asked::Open)
     } else if copied {
-        Some(Folder::Copy)
+        Some(Asked::Copy)
     } else {
         None
     }
@@ -1068,6 +1209,7 @@ mod tests {
         library: Library,
         thumbs: HashMap<PathBuf, Thumb>,
         tools: ToolsFile,
+        limit: Limit,
         shapes: Vec<egui::epaint::ClippedShape>,
         actions: Vec<Action>,
         copied: Vec<String>,
@@ -1087,6 +1229,7 @@ mod tests {
                 library: Library::default(),
                 thumbs: HashMap::new(),
                 tools: ToolsFile::default(),
+                limit: Ok(DEFAULT_LIMIT),
                 shapes: Vec::new(),
                 actions: Vec::new(),
                 copied: Vec::new(),
@@ -1106,9 +1249,14 @@ mod tests {
             let mut actions = Vec::new();
             let (session, library, thumbs) = (&mut self.session, &mut self.library, &self.thumbs);
             let tools = &self.tools;
+            let about = About {
+                thumbnail_limit: self.limit.clone(),
+                ..About::test()
+            };
             let mut output = self.ctx.run_ui(input, |ui| {
                 let mut frame = Frame {
                     tools,
+                    about: &about,
                     ..Frame::test(session, library, thumbs)
                 };
                 crate::views::show(ui, &mut frame);
@@ -1242,6 +1390,52 @@ mod tests {
         );
         harness.session.leave_settings();
         assert_eq!(harness.session.about_copied, None);
+    }
+
+    /// The thumbnails' limit is chosen in their row; the chosen one says
+    /// how much it holds, and clicking it again asks for nothing.
+    #[test]
+    fn the_thumbnail_limit_is_chosen_in_its_row() {
+        let mut harness = Harness::new();
+        harness.session.settings_tab = SettingsTab::About;
+        harness.run(Vec::new());
+        assert_eq!(harness.count("Keep up to"), 1);
+        assert_eq!(harness.count("About 4,000 images"), 1);
+        harness.click("10 GB", 0);
+        assert_eq!(harness.actions, [Action::SetThumbnailLimit(10)]);
+        harness.limit = Ok(10);
+        harness.run(Vec::new());
+        assert_eq!(harness.count("About 37,000 images"), 1);
+        harness.click("10 GB", 0);
+        assert_eq!(harness.actions, []);
+        // One typed in settings.toml has its own button.
+        assert_eq!(harness.count("50 GB"), 0);
+        harness.limit = Ok(50);
+        harness.run(Vec::new());
+        assert_eq!(harness.count("50 GB"), 1);
+        assert_eq!(harness.count("20 GB"), 1);
+    }
+
+    /// A mistake in settings.toml shows under the limits, with none chosen,
+    /// and choosing one still works.
+    #[test]
+    fn a_mistake_in_the_limit_shows_in_its_row() {
+        let mut harness = Harness::new();
+        harness.session.settings_tab = SettingsTab::About;
+        let problem = "settings.toml, line 2: thumbnail_limit has to be a whole number from 1 up.";
+        harness.limit = Err(problem.to_owned());
+        harness.run(Vec::new());
+        let texts = harness.texts();
+        assert!(
+            texts.iter().any(|text| text.starts_with(problem)),
+            "{texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|text| text.ends_with(" images")),
+            "{texts:?}"
+        );
+        harness.click("1 GB", 0);
+        assert_eq!(harness.actions, [Action::SetThumbnailLimit(1)]);
     }
 
     /// The gear opens the tab shown last; Edit tools… opens Tools.

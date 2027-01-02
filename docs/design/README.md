@@ -1259,12 +1259,21 @@ Settings has them, so that the version is easy to find.
     faster one" was left out when built: Theia doesn't look for other
     cards, which would slow its start.
   - **Data locations,** the same: Library and settings (the config
-    folder), Thumbnails (the cache, with its size against its 1 GB
-    cap) and, since 2026-12-22, Temporary folder (see Write to a
-    Temporary Folder below), each with Open folder and Copy path. Copy
-    path also says "Copied". On Linux "~" stands for the home folder, as
+    folder), Thumbnails (the cache, with its size against its limit) and,
+    since 2026-12-22, Temporary folder (see Write to a Temporary Folder
+    below), each with Open folder and Copy path. Copy path also says
+    "Copied". On Linux "~" stands for the home folder, as
     Dolphin writes it; Copy path copies the whole path. Open folder opens
     the nearest folder above one not made yet.
+  - **The thumbnails' limit** (approved on 2027-01-02), in the Thumbnails
+    row under its note: "Keep up to", then 1 GB, 5 GB, 10 GB and 20 GB as
+    a segmented choice, and about how many images the chosen one holds.
+    Theia starts with 1 GB, and a choice is kept in `settings.toml`. A
+    number typed there gets a button of its own, in its place.
+  - Over the limit, the note says that the thumbnails used longest ago go
+    when Theia next starts. With a mistake in `settings.toml`, none is
+    chosen, nothing is deleted, and the mistake shows under the buttons
+    in the warning tone, with its line.
 
 ### Move to Recycle Bin (step 8b)
 

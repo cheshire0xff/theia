@@ -38,8 +38,6 @@ const FAILED: u16 = 2;
 const HDR: u16 = 4;
 /// The fixed part, before the path.
 const HEADER: usize = 8 + 2 + 2 + 4 + 4 + 4 + 8 + 8 + 4;
-/// The cache's size before the least recently used entries are removed.
-pub const SIZE_CAP: u64 = 1 << 30;
 /// Deflate's level: 6 packs nearly as well as 9 in a fraction of the time.
 const LEVEL: u8 = 6;
 

@@ -9,9 +9,10 @@ use egui_wgpu::wgpu;
 use theia_core::color::{DEFAULT_SDR_WHITE_NITS, Output};
 use theia_render_wgpu::gfx::swapchain::SurfaceMode;
 
+use crate::folder;
 use crate::gpu::ApiChoice;
+use crate::own_settings::Limit;
 use crate::temp_folder::Usage;
-use crate::{folder, thumbs};
 
 /// The version and `git describe` of the checkout it was built from, such
 /// as "0.2.0 (b5a8315)" or "0.2.0 (b5a8315-dirty)"; the version alone
@@ -196,11 +197,14 @@ pub struct About {
     pub hdr_enabled: Option<bool>,
     /// SDR white as the system reports it for the display, in HDR mode.
     pub sdr_white_nits: Option<f32>,
-    /// The library's folder list, the tools file and the plugins' values.
+    /// The library's folder list, the tools file, Theia's settings and the
+    /// plugins' values.
     pub config_dir: Option<PathBuf>,
     pub thumbnails_dir: Option<PathBuf>,
     /// The thumbnail cache's size in bytes, once measured.
     pub thumbnails_size: Option<u64>,
+    /// How much it may hold (since 2027-01-02).
+    pub thumbnail_limit: Limit,
     /// Theia's folder in the system's temporary folder, for files from
     /// trying settings (since 2026-12-22).
     pub temp_folder: PathBuf,
@@ -235,6 +239,7 @@ impl About {
             config_dir: Some(PathBuf::from(r"C:\Users\me\AppData\Roaming\Theia")),
             thumbnails_dir: Some(PathBuf::from(r"C:\Users\me\AppData\Local\Theia\thumbnails")),
             thumbnails_size: Some(386 << 20),
+            thumbnail_limit: Ok(1),
             temp_folder: PathBuf::from(r"C:\Users\me\AppData\Local\Temp\Theia"),
             temp_usage: Some(Usage {
                 files: 23,
@@ -265,6 +270,8 @@ pub struct Row {
     pub note: String,
     /// A folder, for Open folder and Copy path.
     pub folder: Option<PathBuf>,
+    /// The thumbnails' limit, to choose under the note.
+    pub limit: Option<Limit>,
 }
 
 impl Row {
@@ -276,6 +283,7 @@ impl Row {
             mono: false,
             note: note.into(),
             folder: None,
+            limit: None,
         }
     }
 
@@ -461,29 +469,45 @@ fn folder_rows(about: &About) -> Vec<Row> {
         },
         None => Row::new(name, "None", "The system names no folder for it"),
     };
-    let cap = size_text(thumbs::SIZE_CAP);
-    let size = match about.thumbnails_size {
-        Some(size) => format!("{} of {cap}", size_text(size)),
-        None => format!("Up to {cap}"),
-    };
     vec![
         folder(
             "Library and settings",
             &about.config_dir,
-            "The library's folders and Recent, the tools file, and the plugins' last settings"
+            "The library's folders and Recent, the tools file, Theia's settings, and the plugins' \
+             last settings"
                 .to_owned(),
         ),
-        folder(
-            "Thumbnails",
-            &about.thumbnails_dir,
-            format!("{size}. When it's full, the ones used longest ago go first."),
-        ),
+        Row {
+            limit: Some(about.thumbnail_limit.clone()),
+            ..folder(
+                "Thumbnails",
+                &about.thumbnails_dir,
+                thumbnails_note(about.thumbnails_size, &about.thumbnail_limit),
+            )
+        },
         folder(
             "Temporary folder",
             &Some(about.temp_folder.clone()),
             temp_note(about.temp_usage),
         ),
     ]
+}
+
+/// What the thumbnails take, and when they go: at a start, so a lower
+/// limit deletes nothing while Theia runs.
+fn thumbnails_note(size: Option<u64>, limit: &Limit) -> String {
+    const MISTAKE: &str = "The limit in settings.toml has a mistake, so nothing is deleted.";
+    const FULL: &str = "When it's full, the ones used longest ago go first.";
+    match (size, limit) {
+        (Some(size), Err(_)) => format!("{}. {MISTAKE}", size_text(size)),
+        (None, Err(_)) => MISTAKE.to_owned(),
+        (Some(size), Ok(gb)) if size > gb.saturating_mul(1 << 30) => format!(
+            "{}, over the limit. When Theia next starts, the ones used longest ago go.",
+            size_text(size)
+        ),
+        (Some(size), Ok(gb)) => format!("{} of {gb} GB. {FULL}", size_text(size)),
+        (None, Ok(gb)) => format!("Up to {gb} GB. {FULL}"),
+    }
 }
 
 /// What the temporary folder holds, and that it empties itself.
@@ -588,6 +612,27 @@ mod tests {
         assert_eq!(size_text(386 << 20), "386 MB");
         assert_eq!(size_text(1 << 30), "1 GB");
         assert_eq!(size_text(3 << 29), "1.5 GB");
+    }
+
+    #[test]
+    fn the_thumbnails_note_follows_the_limit() {
+        let note = |size, limit| thumbnails_note(size, &limit);
+        assert_eq!(
+            note(Some(386 << 20), Ok(1)),
+            "386 MB of 1 GB. When it's full, the ones used longest ago go first."
+        );
+        assert_eq!(
+            note(None, Ok(10)),
+            "Up to 10 GB. When it's full, the ones used longest ago go first."
+        );
+        assert_eq!(
+            note(Some(5 << 30), Ok(1)),
+            "5 GB, over the limit. When Theia next starts, the ones used longest ago go."
+        );
+        assert_eq!(
+            note(Some(5 << 30), Err("no".to_owned())),
+            "5 GB. The limit in settings.toml has a mistake, so nothing is deleted."
+        );
     }
 
     /// The version names its commit and branch, and says when the build had

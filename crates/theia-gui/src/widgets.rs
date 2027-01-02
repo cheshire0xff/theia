@@ -245,57 +245,81 @@ pub fn segmented_some(
 ) -> Option<usize> {
     let mut clicked = None;
     ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.spacing_mut().item_spacing.x = SEGMENT_GAP;
         for (index, (label, tooltip)) in segments.iter().enumerate() {
             let on = chosen == Some(index);
             let usable = enabled(index);
-            let font = if on {
-                theme::strong(theme::BODY)
-            } else {
-                theme::text(theme::BODY)
-            };
-            let dim = |color: Color32| {
-                if usable {
-                    color
-                } else {
-                    color.gamma_multiply(0.4)
-                }
-            };
-            let color = dim(if on { accent.color } else { tone::TEXT });
-            let galley = ui
-                .painter()
-                .layout_no_wrap((*label).to_owned(), font, color);
-            let size = vec2(galley.size().x + 24.0, height);
             let sense = if usable {
                 Sense::click()
             } else {
                 Sense::hover()
             };
-            let (rect, response) = ui.allocate_exact_size(size, sense);
-            let fill = if on {
-                accent.fill
-            } else if usable && response.hovered() {
-                tone::HOVER
-            } else {
-                Color32::TRANSPARENT
-            };
-            let border = dim(if on { accent.color } else { tone::OUTLINE });
-            ui.painter().rect(
-                rect,
-                CornerRadius::same(4),
-                fill,
-                Stroke::new(1.0, border),
-                StrokeKind::Inside,
-            );
-            ui.painter()
-                .galley(rect.center() - galley.size() / 2.0, galley, color);
-            focus_ring(ui, response.has_focus(), rect, 4, accent);
+            let size = vec2(segment_width(ui, label, on), height);
+            let (_, response) = ui.allocate_exact_size(size, sense);
+            paint_segment(ui, accent, &response, label, on, usable);
             if response.on_hover_text(*tooltip).clicked() {
                 clicked = Some(index);
             }
         }
     });
     clicked
+}
+
+/// Between the segments of a [`segmented`] choice.
+pub const SEGMENT_GAP: f32 = 6.0;
+
+fn segment_font(on: bool) -> FontId {
+    if on {
+        theme::strong(theme::BODY)
+    } else {
+        theme::text(theme::BODY)
+    }
+}
+
+/// The width of one segment of a [`segmented`] choice.
+pub fn segment_width(ui: &Ui, label: &str, on: bool) -> f32 {
+    text_width(ui, label, &segment_font(on)) + 24.0
+}
+
+/// One segment of a [`segmented`] choice, in its `response`'s rectangle.
+pub fn paint_segment(
+    ui: &Ui,
+    accent: Accent,
+    response: &Response,
+    label: &str,
+    on: bool,
+    usable: bool,
+) {
+    let rect = response.rect;
+    let dim = |color: Color32| {
+        if usable {
+            color
+        } else {
+            color.gamma_multiply(0.4)
+        }
+    };
+    let color = dim(if on { accent.color } else { tone::TEXT });
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), segment_font(on), color);
+    let fill = if on {
+        accent.fill
+    } else if usable && response.hovered() {
+        tone::HOVER
+    } else {
+        Color32::TRANSPARENT
+    };
+    let border = dim(if on { accent.color } else { tone::OUTLINE });
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(4),
+        fill,
+        Stroke::new(1.0, border),
+        StrokeKind::Inside,
+    );
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, color);
+    focus_ring(ui, response.has_focus(), rect, 4, accent);
 }
 
 /// The usual height of the outlined controls.

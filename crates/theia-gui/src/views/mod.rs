@@ -244,6 +244,8 @@ pub enum Action {
     EditToolsFile,
     /// Open a folder in the file manager, as About's Open folder does.
     OpenFolder(PathBuf),
+    /// Keep up to this many GB of thumbnails, from About's Thumbnails row.
+    SetThumbnailLimit(u64),
     /// Move images to the Recycle Bin, or the Trash on Linux (FR-4.5).
     MoveToBin(Vec<PathBuf>),
     /// Move the image with the same name in another format too, joining

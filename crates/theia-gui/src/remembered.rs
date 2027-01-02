@@ -143,26 +143,33 @@ impl Remembered {
         let Some(path) = &self.path else {
             return;
         };
-        let text = to_text(&self.sections);
-        let mut new = path.as_os_str().to_owned();
-        new.push(".new");
-        let new = PathBuf::from(new);
-        let written = path
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&new, text))
-            .and_then(|()| std::fs::rename(&new, path));
-        match written {
+        match replace_file(path, &to_text(&self.sections)) {
             Ok(()) => self.stamp = modified(path),
             Err(error) => {
-                let _ = std::fs::remove_file(&new);
                 warn!(path = %path.display(), %error, "could not write the plugins' file");
             }
         }
     }
 }
 
-fn modified(path: &Path) -> Option<SystemTime> {
+/// Write `text` to `path` through a file beside it, making the folder if
+/// needed.
+pub fn replace_file(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut new = path.as_os_str().to_owned();
+    new.push(".new");
+    let new = PathBuf::from(new);
+    let written = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::write(&new, text))
+        .and_then(|()| std::fs::rename(&new, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
+    written
+}
+
+pub fn modified(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path)
         .and_then(|metadata| metadata.modified())
         .ok()
