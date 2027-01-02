@@ -2069,6 +2069,32 @@ command = "uv run --script ${{plugins}}/sdr_jpeg.py ${{input}}"
         1.0,
         Vec::new(),
     );
+    // The thumbnails' limit: raised, one typed in settings.toml, and a
+    // mistake there, also in the narrowest window.
+    shooter.about = About {
+        thumbnails_size: Some(7987 << 20),
+        thumbnail_limit: Ok(10),
+        ..About::test()
+    };
+    shooter.shoot("settings-about-limit", &mut session, size, 1.0, Vec::new());
+    shooter.about.thumbnail_limit = Ok(50);
+    shooter.shoot(
+        "settings-about-limit-typed-narrowest",
+        &mut session,
+        [720.0, 1200.0],
+        1.0,
+        Vec::new(),
+    );
+    shooter.about.thumbnail_limit = Err(
+        "settings.toml, line 2: thumbnail_limit has to be a whole number from 1 up.".to_owned(),
+    );
+    shooter.shoot(
+        "settings-about-limit-mistake",
+        &mut session,
+        size,
+        1.0,
+        Vec::new(),
+    );
     shooter.about = About::test();
     shooter.display = display;
     session.settings_tab = SettingsTab::Tools;

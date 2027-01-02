@@ -331,7 +331,7 @@ fn modified(path: &Path) -> Option<SystemTime> {
 }
 
 /// The line, counted from 1, of a byte offset in `text`.
-fn line_of(text: &str, offset: usize) -> usize {
+pub fn line_of(text: &str, offset: usize) -> usize {
     text.as_bytes()[..offset.min(text.len())]
         .iter()
         .filter(|byte| **byte == b'\n')

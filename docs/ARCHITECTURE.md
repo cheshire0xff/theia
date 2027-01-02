@@ -358,7 +358,8 @@ Built in steps 3, 7, 7b, 8 and 10b, and with Recent and visits.
     SDR white, so their tiles follow the SDR white setting as their images
     do; whether the file is HDR; and why a file couldn't be read, so a
     broken file isn't decoded again on every visit.
-  * **Size cap:** 1 GiB on disk, trimmed when the viewer starts; the least
+  * **Size cap:** 1 GiB on disk unless `settings.toml` says more (see
+    Theia's Own Settings), trimmed when the viewer starts; the least
     recently used entries go first. The trim measures the cache, and each
     entry written since adds to that count, which Settings' About shows.
   * **On the GPU:** about 256 MB of thumbnail textures beyond those on
@@ -565,9 +566,24 @@ converts one image. [PLUGINS.md](PLUGINS.md) describes them.
   `${plugins}` still names the folder they were written to.
 
 The config folder (`%APPDATA%\Theia`, `~/.config/theia`) holds
-`library.txt`, `tools.toml` and `plugins.toml`, `window.lock` and
-`inbox` (see One Window), and `plugins` when Theia wrote its Python
-plugins there before step 10b.
+`library.txt`, `tools.toml`, `plugins.toml` and `settings.toml`,
+`window.lock` and `inbox` (see One Window), and `plugins` when Theia wrote
+its Python plugins there before step 10b.
+
+### Theia's Own Settings
+
+Since 2027-01-02, `own_settings.rs` reads and writes `settings.toml` in
+the config folder. It holds one setting so far: `thumbnail_limit`, the
+thumbnail cache's size cap in GB, 1 without the file.
+
+* **Made when first needed:** Settings' About tab writes it when a limit is
+  chosen. Only the value is changed, so comments and other keys stay.
+* **Read again** when it changes on disk, as the tools file is. The cache
+  is trimmed only at a start, so a lower limit deletes nothing before that.
+* **A mistake** in it is shown in About, and leaves no limit to trim by, so
+  a typing error never deletes thumbnails. Choosing a limit mends it; a
+  file too broken to change one value in is first copied to
+  `settings.toml.old`.
 
 ### Write to a Temporary Folder
 

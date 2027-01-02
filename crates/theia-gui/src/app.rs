@@ -34,6 +34,7 @@ use crate::indexer::Indexer;
 use crate::instance::{Inbox, Instance, Request};
 use crate::library::{Known, Library, Near, Place, ReadAhead};
 use crate::loader::{Analyzer, Loader, Measured, ThumbJob, Thumbed};
+use crate::own_settings::{self, OwnSettings};
 use crate::recycle::{Done, Recycle};
 use crate::remembered::{self, Remembered};
 use crate::repaint_loop::{self, RepaintLoop};
@@ -224,6 +225,8 @@ struct Running {
     recycle: Recycle,
     /// What the plugins' dialogs remember, read again when it changes.
     remembered: Remembered,
+    /// Theia's own settings, read again when they change.
+    own_settings: OwnSettings,
     /// How Copy command starts its line.
     cli: String,
     /// What Settings' About tab shows; its display facts are set before
@@ -292,7 +295,10 @@ impl ApplicationHandler<AppEvent> for App {
                 .unwrap_or_else(|| std::env::temp_dir().join("theia-cache"))
                 .join("thumbnails"),
         ));
-        trim_in_background(Arc::clone(&cache));
+        let own_settings = dirs::config_dir()
+            .map(|dir| OwnSettings::load(dir.join(own_settings::FILE_NAME)))
+            .unwrap_or_default();
+        trim_in_background(Arc::clone(&cache), own_settings.thumbnail_bytes());
         // Files from trying settings go after a week.
         let temp_root = temp_folder::root();
         temp_folder::clean_in_background(temp_root.clone());
@@ -307,6 +313,7 @@ impl ApplicationHandler<AppEvent> for App {
             config_dir: dirs::config_dir(),
             thumbnails_dir: Some(cache.dir().to_owned()),
             thumbnails_size: None,
+            thumbnail_limit: own_settings.thumbnail_limit.clone(),
             temp_folder: temp_root,
             temp_usage: None,
         };
@@ -410,6 +417,7 @@ impl ApplicationHandler<AppEvent> for App {
             runs,
             recycle,
             remembered,
+            own_settings,
             cli: crate::builtins::cli_program(),
             about,
             thumb_cache,
@@ -1237,6 +1245,7 @@ impl Running {
             .sdr_white_nits
             .filter(|_| self.display.hdr_enabled == Some(true));
         self.about.thumbnails_size = self.thumb_cache.size();
+        self.about.thumbnail_limit = self.own_settings.thumbnail_limit.clone();
         // Measured only while About shows it.
         if self.session.page == Page::Settings && self.session.settings_tab == SettingsTab::About {
             self.about.temp_usage = self.temp_usage.get(&self.about.temp_folder);
@@ -1517,6 +1526,7 @@ impl Running {
                 }
             }
             Action::OpenFolder(folder) => reveal::open_folder(folder),
+            Action::SetThumbnailLimit(gb) => self.own_settings.set_thumbnail_limit(gb),
             Action::MoveToBin(paths) => self.recycle.move_to_bin(paths, false),
             Action::AlsoMoveToBin(path) => self.recycle.move_to_bin(vec![path], true),
             Action::PutBack => self.recycle.put_back(),
@@ -1527,7 +1537,7 @@ impl Running {
 
     /// Read the tools file again when it changed on disk, looking at most
     /// once a second. Settings asks for a frame each second, so its list
-    /// follows edits while it shows. plugins.toml too.
+    /// follows edits while it shows. plugins.toml and settings.toml too.
     fn check_tools(&mut self) {
         if self.tools_checked.elapsed() < Duration::from_secs(1) {
             return;
@@ -1538,6 +1548,12 @@ impl Running {
         {
             info!(path = %path.display(), "plugins.toml changed");
             self.remembered = Remembered::load(path);
+        }
+        if self.own_settings.changed()
+            && let Some(path) = self.own_settings.path().map(Path::to_owned)
+        {
+            info!(path = %path.display(), "settings.toml changed");
+            self.own_settings = OwnSettings::load(path);
         }
         if self.tools.changed()
             && let Some(path) = self.tools.path.clone()
@@ -1694,12 +1710,12 @@ fn to_let_go(held: &[(PathBuf, usize, u64)], wanted: &[PathBuf], budget: usize) 
     gone
 }
 
-/// Trim the thumbnail cache to its cap, off the event loop.
-fn trim_in_background(cache: Arc<Cache>) {
+/// Trim the thumbnail cache to `cap` bytes, off the event loop.
+fn trim_in_background(cache: Arc<Cache>, cap: u64) {
     let spawned = std::thread::Builder::new()
         .name("theia-trim".to_owned())
         .spawn(move || {
-            if let Err(error) = cache.trim(thumbs::SIZE_CAP) {
+            if let Err(error) = cache.trim(cap) {
                 debug!(%error, "the thumbnail cache was not trimmed");
             }
         });

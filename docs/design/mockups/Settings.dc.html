@@ -147,6 +147,17 @@ body{margin:0}
                     {{r.value}}
                   </span>
                   <span style="color: #c4c4c4; font-size: 13px; line-height: 18px">{{r.note}}</span>
+                  <sc-if value="{{r.hasLimit}}" hint-placeholder-val="{{false}}">
+                    <span style="padding-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+                      <span id="thumbnail-limit">Keep up to</span>
+                      <span role="group" aria-labelledby="thumbnail-limit" style="display: flex; flex-wrap: wrap; gap: 6px">
+                        <sc-for list="{{r.limits}}" as="g" hint-placeholder-count="4">
+                          <button type="button" aria-pressed="{{g.pressed}}" onClick="{{g.pick}}" title="{{g.hint}}" style="height: 30px; box-sizing: border-box; padding: 0 12px; border-radius: 4px; border: 1px solid {{g.border}}; background: {{g.bg}}; color: {{g.color}}; font: inherit; font-weight: {{g.weight}}; white-space: nowrap; cursor: pointer">{{g.label}}</button>
+                        </sc-for>
+                      </span>
+                      <span style="color: #c4c4c4; font-size: 13px">{{r.holds}}</span>
+                    </span>
+                  </sc-if>
                 </span>
                 <sc-if value="{{r.hasPath}}" hint-placeholder-val="{{false}}">
                   <span style="flex-shrink: 0; display: flex; gap: 8px">
@@ -286,7 +297,31 @@ class Component extends DCLogic {
       openHint: kde ? 'Open it in the file manager' : 'Open it in Explorer',
       copyHint: 'Copy ' + value,
       copyLabel: copied === name ? 'Copied' : 'Copy path',
-      copyPath: () => this.setState({ copied: name })
+      copyPath: () => this.setState({ copied: name }),
+      hasLimit: false, limits: [], holds: ''
+    });
+    // The thumbnails' limit (approved on 2027-01-02), in GB.
+    // Not drawn: a number typed in settings.toml gets a button of its own, in its place. With a mistake there, none is chosen and the mistake
+    // shows under the buttons in the warning tone. Over the limit, the note says the oldest go when Theia next starts.
+    const limit = this.state.limit ?? 1;
+    const withLimit = (row) => ({
+      ...row,
+      hasLimit: true,
+      // About 280 KB each.
+      holds: 'About ' + (Math.round(limit * 3.7) * 1000).toLocaleString('en-US') + ' images',
+      limits: [1, 5, 10, 20].map((gb) => {
+        const on = gb === limit;
+        return {
+          label: gb + ' GB',
+          hint: gb === 1 ? 'What Theia starts with' : 'Let thumbnails take up to ' + gb + ' GB of disk space',
+          pressed: on ? 'true' : 'false',
+          border: on ? accent : '#2b2b2b',
+          bg: on ? 'rgba(64, 172, 255, 0.14)' : 'transparent',
+          color: on ? accent : '#ffffff',
+          weight: on ? 600 : 400,
+          pick: () => this.setState({ limit: gb })
+        };
+      })
     });
     const sections = [
       { title: 'Theia', size: '20px', copies: true, rows: [
@@ -309,9 +344,9 @@ class Component extends DCLogic {
       ] },
       { title: 'Data locations', size: '15px', rows: [
         line('Library and settings', kde ? '~/.config/theia' : 'C:\\Users\\fanta\\AppData\\Roaming\\Theia',
-          "The library's folders and Recent, the tools file, and the plugins' last settings", { mono: true, path: true }),
-        line('Thumbnails', kde ? '~/.cache/theia/thumbnails' : 'C:\\Users\\fanta\\AppData\\Local\\Theia\\thumbnails',
-          "386 MB of 1 GB. When it's full, the ones used longest ago go first.", { mono: true, path: true }),
+          "The library's folders and Recent, the tools file, Theia's settings, and the plugins' last settings", { mono: true, path: true }),
+        withLimit(line('Thumbnails', kde ? '~/.cache/theia/thumbnails' : 'C:\\Users\\fanta\\AppData\\Local\\Theia\\thumbnails',
+          '386 MB of ' + limit + " GB. When it's full, the ones used longest ago go first.", { mono: true, path: true })),
         ...(trial ? [line('Temporary folder', kde ? '/tmp/theia' : 'C:\\Users\\fanta\\AppData\\Local\\Temp\\Theia',
           '23 files, 118 MB, from trying settings. Theia deletes the ones older than a week.', { mono: true, path: true })] : [])
       ] }

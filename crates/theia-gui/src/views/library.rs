@@ -2235,7 +2235,7 @@ fn pill_job(parts: &[(String, bool)]) -> LayoutJob {
 }
 
 /// Nits with a thousands separator: 1,560.
-fn thousands(value: f32) -> String {
+pub(super) fn thousands(value: f32) -> String {
     let whole = value.max(0.0).round() as u64;
     let digits = whole.to_string();
     let mut out = String::new();

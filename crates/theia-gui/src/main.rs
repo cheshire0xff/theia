@@ -23,6 +23,7 @@ mod instance;
 mod launch;
 mod library;
 mod loader;
+mod own_settings;
 mod recycle;
 mod remembered;
 mod repaint_loop;
